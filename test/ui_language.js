@@ -20,7 +20,7 @@ async function run() {
   const entryReady = (x) => !!x.document.getElementById('ratings') && openRequests(x) === 0;
   const sysReady = (x) => !!x.document.querySelector('.sys-grid > .sys-card') && openRequests(x) === 0;
 
-  group('Die sieben Waechter der Sprachdatei — 0.24.0');
+  group('Die sieben Waechter der Sprachdatei');
   {
     const spVerz = path.join(__dirname, 'public', 'languages');
     const spNames = fs.readdirSync(spVerz).filter(n => n.endsWith('.json')).sort();
@@ -30,7 +30,7 @@ async function run() {
         fs.readFileSync(path.join(spVerz, name), 'utf8')); }
       catch { spBroken.push(name); }
     }
-    check('Drei Sprachdateien: de.json, en.json und tr.json — 0.24.4',
+    check('Drei Sprachdateien: de.json, en.json und tr.json',
       equal(spNames, ['de.json', 'en.json', 'tr.json']), spNames.join(' · '));
     check('Und jede Sprachdatei ist lesbares JSON',
       spBroken.length === 0, spBroken.join(' · ') || 'alle lesbar');
@@ -235,7 +235,7 @@ async function run() {
       // Der Ort der Sprachdateien und die Lage, wenn eine fehlt
       'languages/', 'Die Sprachdatei fehlt.',
       // Auswahl im Stilblatt und fuenf Medienabfragen
-      'button, input, select, a, .bgrip',
+      'button:not(.bcaret), input, select, a, .bgrip',
       '(prefers-color-scheme: light)',
       '(prefers-reduced-motion: reduce)',
       '(max-width: 700px), (max-height: 500px) and (max-width: 960px)',
@@ -308,7 +308,7 @@ async function run() {
       restLeft.length === 0,
       restLeft.slice(0, 6).map(([t, w]) => `${JSON.stringify(t.slice(0, 40))} → ${w.join(',')}`).join(' · '));
     /* Gegenprobe: mit leerer Worttafel bliebe die Pruefung darueber immer gruen. */
-    check('Und der Leser erkennt genau die beiden Woerter, die 0.24.3 durchgelassen hat',
+    check('Und der Leser erkennt genau die beiden Woerter, die einmal durchgerutscht sind',
       restGerman('alle 5 anzeigen').length > 0 && restGerman('3 aktiv').length > 0 &&
       restGerman('show all 5').length === 0 && restGerman('GET').length === 0,
       `${JSON.stringify(restGerman('alle 5 anzeigen'))} · ${JSON.stringify(restGerman('3 aktiv'))}`);
@@ -369,7 +369,7 @@ async function run() {
     ];
     const serverTooMany = serverLeft.filter(t => !SERVER_REST_NAMED.includes(t));
     const serverMissing = SERVER_REST_NAMED.filter(t => !serverLeft.includes(t));
-    check('Restprobe server.js: kein fester deutscher Satz erreicht mehr den Bildschirm — 0.32.0',
+    check('Restprobe server.js: kein fester deutscher Satz erreicht mehr den Bildschirm',
       serverTooMany.length === 0,
       serverTooMany.slice(0, 6).map(t => JSON.stringify(t.slice(0, 50))).join(' · '));
     check('Und jeder der benannten Reste steht wirklich in einer der vier Dateien',
@@ -380,7 +380,7 @@ async function run() {
       'Für diesen Zugang ist keine E-Mail-Adresse hinterlegt.',
       'Danke. Wenn zu diesen Angaben eine Anfrage möglich war, hast du jetzt eine E-Mail ',
       'Hier gibt es noch keine Sicherung.'];
-    check('Und der Leser faengt die elf Saetze von 0.31.4 — gestellt und nachgemessen',
+    check('Und der Leser faengt elf gestellte Saetze',
       SERVER_REST_GONE.every(t => restGerman(t).length > 0) &&
       SERVER_REST_GONE.every(t => !serverLeft.includes(t)),
       SERVER_REST_GONE.filter(t => serverLeft.includes(t)).join(' · ') || 'keiner mehr da');
@@ -397,7 +397,7 @@ async function run() {
     const CONSOLE_FILES = ['server.js', 'db.js', 'auth.js', 'keys.js',
                            'batchrun.js', 'images.js', 'log.js', 'schema.js', 'backup.js'];
     /* Befehlswoerter, keine Saetze; wie die Serverbefehle in REST_GERMAN_NAMED. */
-    const CONSOLE_COMMAND_WORDS = ['rand'];
+    const CONSOLE_COMMAND_WORDS = [];
     /* Liest den ganzen Aufruf bis zur passenden Klammer; eine Meldung kann ueber
        mehrere Zeilen gehen. */
     const consoleCalls = (src) => {
@@ -439,7 +439,7 @@ async function run() {
     /* Ohne gefundene Aufrufe waere die Verneinung darunter immer wahr. */
     check('Der Waechter findet die Konsolenansagen der sechs Dateien ueberhaupt',
       consoleSeen > 50, `${consoleSeen} Rufe`);
-    check('Restprobe: keine Konsolenansage der sechs Dateien spricht noch deutsch — 0.33.0',
+    check('Restprobe: keine Konsolenansage der sechs Dateien spricht noch deutsch',
       consoleLeft.length === 0, consoleLeft.slice(0, 8).join(' · ') || 'keine');
     /* Gegenprobe: sonst bliebe die Pruefung darueber auch ohne Treffer gruen. */
     check('Und der Waechter faengt einen deutschen Ruf — gestellt und nachgemessen',
@@ -467,7 +467,7 @@ async function run() {
     /* Gegenprobe: ein Muster, das nichts trifft, liesse die Pruefung darueber immer gruen. */
     const iconProbe = (text) => [...text.matchAll(/\bt[H]?\(([^;]{0,400}?)\)\s*\}/g)]
       .map(m => m[1]).filter(a => /\bICON_[A-Z_]+\b/.test(a));
-    check('Und der Leser wuerde die Zeile aus 0.24.3 finden',
+    check('Und der Leser faengt eine gestellte Zeile',
       iconProbe("`${tH('card.restoreIcon', { restoreIcon: ICON_RESTORE })}`").length === 1 &&
       iconProbe("`${ICON_RESTORE} ${tH('card.restore')}`").length === 0,
       'der Leser trennt Zeichen im Satz und Zeichen daneben nicht');
@@ -493,10 +493,9 @@ async function run() {
       check('Und der Heuhaufen faltet mit ihr — kkl() ruft searchFold',
         /db\.function\('kkl', \{ deterministic: true \}, searchFold\);/.test(flDbCode),
         (flDbCode.match(/db\.function\('kkl'[^\n]*/) || ['(nicht gefunden)'])[0]);
-      check('Und die Nadel ebenfalls — fulltextTerm() ruft searchFold und kennt keine Locale',
-        /const fulltextTerm = \(raw\) =>[^\n]*searchFold\(raw\.trim\(\)\)/.test(flServerCode) &&
-        !/fulltextTerm\s*=\s*\([^)]*locale/.test(flServerCode),
-        (flServerCode.match(/const fulltextTerm[^\n]*/) || ['(nicht gefunden)'])[0]);
+      const flWords = (flServerCode.match(/^function searchWords\([\s\S]*?^\}/m) || ['(nicht gefunden)'])[0];
+      check('Und die Nadel ebenfalls — searchWords() ruft searchFold und kennt keine Locale',
+        /words\.map\(searchFold\)/.test(flWords) && !/locale/i.test(flWords), flWords);
       const flLocale = [...flServerCode.matchAll(/[^\n]*toLocaleLowerCase[^\n]*/g)].map(m => m[0].trim());
       check('Und keine Zeile der Suche faltet noch mit einer Locale',
         flLocale.every(z => /compareLocale/.test(z)),
@@ -541,7 +540,7 @@ async function run() {
       { minimumFractionDigits: digits, maximumFractionDigits: atMost, useGrouping: false })
       .format(Number(n));
     const tagProbe = (date) => new Date(date + 'T12:00:00').toLocaleDateString(place, { weekday: 'long' });
-    check('Und fmtDate liefert fuer de-DE den Ausdruck von 0.23.0',
+    check('Und fmtDate liefert fuer de-DE Tag, Monat und Jahr',
       fmtProbe('2026-09-05 14:02:11') === '05.09.2026, 14:02'
       && fmtProbe('2026-01-01 00:00:00') === '01.01.2026, 00:00'
       && fmtProbe('2025-12-31 23:59:00') === '31.12.2025, 23:59',
@@ -589,7 +588,7 @@ async function run() {
   }
 
   /* Die Ausgabe eines echten Servers prueft test/roundtrip.js. */
-  group('Der Anbietername im Containerprotokoll — 0.33.1');
+  group('Der Anbietername im Containerprotokoll');
   {
     const mailModule = require('./mail.js');
     /* Fragt mail.js selbst; eine abgeschriebene Liste der Namen koennte abweichen. */
@@ -613,7 +612,7 @@ async function run() {
       ownEnglish === 'Own server', JSON.stringify(ownEnglish));
   }
 
-  group('Die Zeitleiste im hellen Schema — 0.24.0');
+  group('Die Zeitleiste im hellen Schema');
   {
     const zlRaw = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '');
@@ -690,7 +689,7 @@ async function run() {
       !/background|border:/.test(regel123('.timeline')), regel123('.timeline') || '(keine Regel)');
   }
 
-  group('Keine feste Farbe im Stilblatt — 0.23.0');
+  group('Keine feste Farbe im Stilblatt');
   {
     const cssF = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
     // Erst die Kommentare entfernen, dann :root; ein Kommentar in :root koennte
@@ -732,7 +731,7 @@ async function run() {
         (cssF.match(new RegExp(`${name}:[^;]*`)) || ['(nicht gesetzt)'])[0]);
   }
 
-  group('Keine Browserfenster mehr — 0.22.0');
+  group('Keine Browserfenster mehr');
   {
     const appRaw = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     // `[^:]` schont `://` in Adressen.
@@ -792,7 +791,7 @@ async function run() {
     blW.close();
   }
 
-  group('Server-Befehle nur im Kasten — 0.22.0');
+  group('Server-Befehle nur im Kasten');
   {
     const appRaw = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const appRows = appRaw.split('\n');
@@ -880,7 +879,7 @@ async function run() {
       skEig.complete ? 'Stilregel fehlt' : 'ein Kasten ist unvollstaendig');
   }
 
-  group('Die Sternzeile — 0.22.0');
+  group('Die Sternzeile');
   {
     const stDom = buildDom(JSDOM, { hash: '#/item/1',
       settings: { filters: null, userCount: 3, isAdmin: true } });
@@ -978,7 +977,7 @@ async function run() {
     stDom.w.close(); stNull.w.close(); stOne.w.close();
   }
 
-  group('Die Tagzeile steht offen — 0.30.0');
+  group('Die Tagzeile steht offen');
   {
     const wfTags = [{ id: 41, name: 'Alu', usage_count: 3, test_usage_count: 0 },
                     { id: 42, name: 'Stahl', usage_count: 2, test_usage_count: 0 }];
@@ -1072,8 +1071,7 @@ async function run() {
       .replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
     check('Und kein Aufruf sucht ihn — in keiner Datei des Auslieferungsverzeichnisses',
       !fs.readdirSync(path.join(__dirname, 'public'))
-        .filter(n => n.endsWith('.js')).some(n => /tagsCount/.test(wfBare(n))) &&
-      !/tagsCount/.test(fs.readFileSync(path.join(__dirname, 'tools', 'keys.json'), 'utf8')),
+        .filter(n => n.endsWith('.js')).some(n => /tagsCount/.test(wfBare(n))),
       'tagsCount steht noch irgendwo');
     check('Und `list.tags` steht weiter in allen dreien',
       wfLanguages.every(f => typeof f['list.tags'] === 'string' && f['list.tags'].length > 0),
@@ -1086,7 +1084,7 @@ async function run() {
 
 
   /* Was eine Rolle nicht bedienen darf, wird ihr nicht erklaert; geprueft je Rolle. */
-  group('Die Rollenweichen — 0.22.0');
+  group('Die Rollenweichen');
   {
     const rwEntry = async (roles, mine) => {
       const d = buildDom(JSDOM, { hash: '#/item/1', entryMine: mine,

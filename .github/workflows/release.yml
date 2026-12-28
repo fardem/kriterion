@@ -1,0 +1,108 @@
+# Ein Tag der Form x.y.z baut das Image fuer amd64 und arm64 und legt es auf Docker Hub ab.
+# Von Hand (Actions -> Release -> „Run workflow“) wiederholt den Lauf fuer den gewaehlten Tag.
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: fardem/kriterion
+
+jobs:
+  check:
+    # In einem Fork laeuft hier nichts; ohne `check` entfallen auch die Jobs darunter.
+    if: github.repository == 'fardem/kriterion'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag, Version und Secret
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          version=$(jq -r .version package.json)
+          if [ "$GITHUB_REF_TYPE" != tag ] || [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::Gestartet auf $GITHUB_REF_TYPE $GITHUB_REF_NAME, package.json nennt $version. Der Tag muss $version heissen."
+            exit 1
+          fi
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Das Secret DOCKERHUB_TOKEN fehlt (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+  test:
+    needs: check
+    uses: ./.github/workflows/pruefstand.yml
+
+  # ffmpeg wird uebersetzt: nativ rund zwei Minuten, unter QEMU rund eine Stunde.
+  build:
+    needs: test
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    outputs:
+      amd64: ${{ steps.digest.outputs.amd64 }}
+      arm64: ${{ steps.digest.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: fardem
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Ohne Tag: sichtbar wird das Image erst im letzten Job.
+      - id: image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          labels: |
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+      - name: Start im Container und ffmpeg
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: |
+          docker run -d --name kriterion -p 3000:3000 "$IMAGE@$DIGEST"
+          timeout 60 sh -c 'until curl -sf http://localhost:3000/api/config; do sleep 1; done' \
+            || { docker logs kriterion; exit 1; }
+          docker exec kriterion ffmpeg -hide_banner -version
+      - id: digest
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: echo "${{ matrix.arch }}=$DIGEST" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: fardem
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Tags x.y.z, x.y und latest
+        env:
+          VERSION: ${{ github.ref_name }}
+          AMD64: ${{ needs.build.outputs.amd64 }}
+          ARM64: ${{ needs.build.outputs.arm64 }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:latest" \
+            "$IMAGE@$AMD64" "$IMAGE@$ARM64"
+      # Das Token braucht dafuer Read, Write und Delete.
+      - uses: peter-evans/dockerhub-description@v5
+        with:
+          username: fardem
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: ${{ env.IMAGE }}
+          short-description: Self-hosted archive for things you collect and assess, with your own criteria, encrypted
+          readme-filepath: ./DOCKERHUB.md

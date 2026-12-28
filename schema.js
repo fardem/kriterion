@@ -611,6 +611,17 @@ CREATE TABLE IF NOT EXISTS trash (
 );
 CREATE INDEX IF NOT EXISTS idx_trash_at ON trash(deleted_at);
 
+-- Nummer in einer Exportdatei und Nummer hier. Ein weiterer Teil desselben
+-- Exports findet so die Eintraege, auf die seine Texte verweisen.
+CREATE TABLE IF NOT EXISTS import_numbers (
+  source TEXT NOT NULL,       -- Kennung der Instanz, aus der die Datei stammt
+  sign TEXT NOT NULL,         -- i Eintrag, c Kommentar, p Foto, f Datei, o Ordner
+  old INTEGER NOT NULL,
+  fresh INTEGER NOT NULL,
+  imported_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (source, sign, old)
+);
+
 -- Eine Zeile je Blob; die Nummer part ist die aus dem Paket. WARUM EINE ZEILE
 -- JE BLOB: eine BLOB-Zeile wird ganz in den Arbeitsspeicher gelesen, hier
 -- hoechstens 50 MB. SQLite traegt in einer Zelle rund 950 MB.

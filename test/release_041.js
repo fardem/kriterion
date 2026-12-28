@@ -227,7 +227,7 @@ async function run() {
     try { rtFile = JSON.parse(await a.text()); } catch { rtFile = null; }
     const item = rtFile?.items?.find(i => i.title === 'Kommentarvideos');
     const c = item?.comments?.find(z => z.text === 'Mit Video');
-    check('Die Exportdatei traegt Format 23', rtFile?.version === 23, JSON.stringify(rtFile?.version));
+    check('Die Exportdatei traegt Format 24', rtFile?.version === 24, JSON.stringify(rtFile?.version));
     check('Der Kommentar traegt sein Video samt Standbild',
       c?.videos?.length === 1 && Buffer.from(c.videos[0].data_base64 || '', 'base64').equals(cvVideo) &&
       !!c.videos[0].still_base64 && c.videos[0].duration === 7,
@@ -659,11 +659,12 @@ async function run() {
     check('In der Compose-Datei hoechstens vier Kommentarzeilen je Eintrag', longest <= 4, `${longest} Zeilen`);
     const lines = compose.filter(z => z.trim() && !/^\s*#/.test(z));
     check('Und ohne Kommentar stehen die Zeilen der Vorlage', equal(lines, [
-      'services:', '  kriterion:', '    build: .', '    container_name: kriterion',
+      'services:', '  kriterion:', `    image: fardem/kriterion:${JSON.parse(readText('package.json')).version}`, '    container_name: kriterion',
       '    restart: unless-stopped', '    env_file: .env', '    ports:', '      - "3100:3000"',
       '    volumes:', '      - ./data:/app/data', '      - ./kriterion-backup:/app/backup',
       '    environment:', '      - PORT=3000', '      - TZ=Europe/Berlin', '      - BACKUP_DIR=/app/backup',
-      '    tmpfs:', '      - /tmp:size=2g']),
+      '    tmpfs:', '      - /tmp:size=2g', '    read_only: true', '    security_opt:', '      - no-new-privileges:true',
+      '    cap_drop: [ALL]', '    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]']),
       lines.join(' | ').slice(0, 200));
   }
 
@@ -671,7 +672,7 @@ async function run() {
   {
     const GERMAN = /kriterion-sicherung|\/app\/sicherung|\/sicherung\b|kriterion-alt\b|sicherung-data-|kriterion-probe|vor-schluesselwechsel|usertool\.js (liste|passwort|entfernen|eigentuemer|zweifaktor)\b|--eintraege|--beitraege|keytool\.(sh|js) (zeigen|wechseln)\b|--wer\b|--ja\b/;
     const readme = readText('README-de.md');
-    const bashBlocks = [...readme.matchAll(/```(?:bash|sh|yaml)?\n([\s\S]*?)```/g)].flatMap(m => m[1].split('\n'));
+    const bashBlocks = [...readme.matchAll(/```[a-z]*\n([\s\S]*?)```/g)].flatMap(m => m[1].split('\n'));
     const places = [
       ['.env.example', readText('.env.example').split('\n')],
       ['docker-compose.example.yml', readText('docker-compose.example.yml').split('\n')],

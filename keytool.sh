@@ -53,6 +53,14 @@ case "$BEFEHL" in
       echo "  In der .env steht kein Schluessel — er liegt als data/encryption.key"
       echo "  neben der Datenbank und wird dort nachgezogen."
     fi
+    echo "  Alle Backups von vorher oeffnen sich danach nur mit dem alten Schluessel."
+    echo
+    ANTWORT=""
+    read -r -p "Schluessel wechseln? Die Instanz wird angehalten. [ja/nein] " ANTWORT || true
+    case "$ANTWORT" in
+      [jJ][aA]|[yY][eE][sS]|[eE][vV][eE][tT]) ;;
+      *) echo "Abgebrochen, nichts geaendert."; exit 0 ;;
+    esac
 
     # 1. Backup der .env, vor allem anderen: ohne sie startet nichts mehr.
     if [ -f .env ]; then
@@ -128,9 +136,9 @@ Kriterion — Schluesselwechsel auf dem Wirt
       frei ist, wann zuletzt gewechselt wurde. Aendert nichts.
 
   ./keytool.sh change
-      Legt ein Backup von .env und Datenverzeichnis an, haelt die Instanz an,
-      gibt der Datenbank einen neuen Schluessel, zieht die Ablage nach und
-      startet wieder. Der alte Wert bleibt auskommentiert in der .env stehen --
+      Fragt nach, legt ein Backup von .env und Datenverzeichnis an, haelt die
+      Instanz an, gibt der Datenbank einen neuen Schluessel, zieht die Ablage
+      nach und startet wieder. Der alte Wert bleibt auskommentiert in der .env stehen --
       er oeffnet alle Backups von vor dem Wechsel.
 
   ES IST DER EINZIGE VORGANG, DER BEI FALSCHER HANDHABUNG ALLES VERLIERT.

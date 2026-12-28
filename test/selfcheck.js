@@ -15,7 +15,7 @@ async function run() {
 
   const gpList = require('./counterproof').REGRESSIONS;
   // Mit jedem neuen Rueckbau in counterproof.js anheben.
-  check(`Es sind genau 2447 Rueckbauten`, gpList.length === 2447, `${gpList.length}`);
+  check(`Es sind genau 2874 Rueckbauten`, gpList.length === 2874, `${gpList.length}`);
   const gpTwice = gpList.map(r => r.nr).filter((n, i, a) => a.indexOf(n) !== i);
   check('Und keine Nummer steht zweimal', gpTwice.length === 0, gpTwice.join(' '));
   /* Jede Datei nur einmal lesen: ueber tausend Rueckbauten verteilen sich auf
@@ -26,31 +26,18 @@ async function run() {
     if (!gpText.has(file)) { gpText.set(file, fs.readFileSync(file, 'utf8')); gpReads++; }
     return gpText.get(file);
   };
-  // Ohne Doku/ ist es der veroeffentlichte Stand; dort fehlen die Dateien aus EXCLUDED in tools/publish.js.
-  const gpPublished = !fs.existsSync(path.join(__dirname, 'Doku'));
-  const gpTargets = (exists, published) => {
-    const fail = [];
-    for (const r of gpList) {
-      if (!exists(r.file)) { if (!published) fail.push(`${r.nr}: ${r.file} gibt es nicht`); continue; }
-      if (r.copy) continue;
-      const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;
-      if (n !== 1) fail.push(`${r.nr} (${r.file}): ${n} Treffer`);
-    }
-    return fail;
-  };
-  const gpFail = gpTargets(f => fs.existsSync(path.join(__dirname, f)), gpPublished);
+  const gpFail = [];
+  for (const r of gpList) {
+    if (!fs.existsSync(path.join(__dirname, r.file))) { gpFail.push(`${r.nr}: ${r.file} gibt es nicht`); continue; }
+    if (r.copy) continue;
+    const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;
+    if (n !== 1) gpFail.push(`${r.nr} (${r.file}): ${n} Treffer`);
+  }
   // Belegt das einmalige Lesen je Datei. Neue Zieldateien in counterproof.js erhoehen die 54.
   check('Der Waechter liest hoechstens vierundfuenfzig Dateien, jede einmal',
     gpText.size <= 54 && gpReads === gpText.size, `${gpText.size} Dateien, ${gpReads} gelesen, fuer ${gpList.length} Rueckbauten`);
   check('Jeder Suchtext kommt in seiner Datei genau einmal vor',
     gpFail.length === 0, gpFail.join(' · '));
-  const gpTool = path.join(__dirname, 'tools', 'publish.js');
-  if (fs.existsSync(gpTool)) {
-    const out = (f) => require(gpTool).EXCLUDED.some(x => f === x || f.startsWith(x + '/'));
-    const left = gpTargets(f => !out(f) && fs.existsSync(path.join(__dirname, f)), true);
-    check('Ohne die Dateien aus EXCLUDED meldet die Pruefung keine fehlende Datei',
-      gpList.some(r => out(r.file)) && left.length === 0, left.join(' · '));
-  }
   // Ein Ersatz gleich dem Suchtext baut nichts zurueck, und alles bliebe gruen.
   const gpEqual = gpList.filter(r => r.search !== undefined && r.search === r.replacement);
   check('Und kein Ersatz ist mit seinem Suchtext wortgleich',
@@ -232,7 +219,7 @@ async function run() {
     !/pruefung\.js/.test(gpCode), 'pruefung.js steht noch im Code von counterproof.js');
 
   // Die Module laufen nacheinander; jede feste Wartezeit geht voll in die Laufzeit ein.
-  group('Die Wartezeiten des Pruefstands — 0.35.0');
+  group('Die Wartezeiten des Pruefstands');
   {
     const wtRead = (f) => fs.readFileSync(path.join(__dirname, 'test', f), 'utf8');
     const wtDom = wtRead('dom.js');
@@ -260,7 +247,7 @@ async function run() {
       !/setTimeout\(r, 1100\)/.test(wtRound),
       (wtRound.match(/.*setTimeout\(r, 1100\).*/) || ['keine mehr'])[0].trim());
     // Bleiben duerfen der Schritt in nextSecond() und Wartezeiten, die pruefen, dass nichts geschieht.
-    const WAITS_REMAINING = 31;
+    const WAITS_REMAINING = 33;
     let wtSum = 0, wtCount = 0;
     const wtBare = [];
     for (const f of fs.readdirSync(path.join(__dirname, 'test')))
@@ -281,7 +268,7 @@ async function run() {
   }
 
   // Ein veralteter Suchtext faellt oben auf, ein veralteter Name im Ersatztext nicht.
-  group('Die Ersatztexte der Rueckbauten — 0.34.1');
+  group('Die Ersatztexte der Rueckbauten');
 
   const rpWord = /[A-Za-z_$][A-Za-z0-9_$]*/g;
   const rpFiles = (() => {
@@ -343,7 +330,7 @@ async function run() {
   }
   // Mit jedem Rueckbau auf eine Pruefstandsdatei anheben.
   check('Der Waechter sieht die Rueckbauten auf Pruefstandsdateien',
-    rpChecked === 44, `${rpChecked} Rueckbauten`);
+    rpChecked === 43, `${rpChecked} Rueckbauten`);
   check('Und jeder ihrer Namen steht in der Zieldatei, im Rahmen oder im Suchtext',
     rpStrange.length === 0, rpStrange.slice(0, 6).join(' · '));
 
@@ -356,7 +343,7 @@ async function run() {
     `alt: ${rpKnown(rpGone)} · heute: ${rpKnown(rpToday)}`);
 
   // Obergrenzen; `node tools/comments.js --write` senkt sie auf den gemessenen Stand.
-  group('Die Kommentare je Datei — 0.34.1');
+  group('Die Kommentare je Datei');
   {
     const crTool = require('./tools/comments.js');
     const crAll = crTool.measureAll();
@@ -366,11 +353,11 @@ async function run() {
       ['test/dom.js', 174],
       ['test/ffmpeg.js', 5],
       ['test/firstlogin.js', 11],
-      ['test/frame.js', 127],
+      ['test/frame.js', 133],
       ['test/keychange.js', 42],
       ['test/release_029.js', 14],
       ['test/release_030.js', 93],
-      ['test/release_031.js', 89],
+      ['test/release_031.js', 85],
       ['test/release_041.js', 23],
       ['test/release_042.js', 10],
       ['test/release_043.js', 14],
@@ -386,20 +373,30 @@ async function run() {
       ['test/release_053.js', 12],
       ['test/release_054.js', 8],
       ['test/release_055.js', 6],
-      ['test/release_056.js', 14],
+      ['test/release_056.js', 15],
       ['test/release_057.js', 7],
       ['test/release_0571.js', 10],
       ['test/release_0572.js', 8],
-      ['test/release_058.js', 13],
+      ['test/release_058.js', 10],
       ['test/release_059.js', 10],
       ['test/release_060.js', 9],
       ['test/release_061.js', 13],
       ['test/release_062.js', 6],
       ['test/release_0622.js', 5],
       ['test/release_0623.js', 3],
-      ['test/roundtrip.js', 1303],
-      ['test/selfcheck.js', 86],
-      ['test/source.js', 218],
+      ['test/release_063a.js', 13],
+      ['test/release_063b.js', 18],
+      ['test/release_063c.js', 26],
+      ['test/release_063d.js', 14],
+      ['test/release_063e.js', 16],
+      ['test/release_063f.js', 13],
+      ['test/release_063g.js', 9],
+      ['test/release_063h.js', 5],
+      ['test/release_063i.js', 1],
+      ['test/release_063j.js', 3],
+      ['test/roundtrip.js', 1308],
+      ['test/selfcheck.js', 81],
+      ['test/source.js', 216],
       ['test/ui_entry.js', 263],
       ['test/ui_export.js', 186],
       ['test/ui_inventory.js', 80],
@@ -408,33 +405,33 @@ async function run() {
       ['test/ui_style.js', 168],
       ['test/ui_system.js', 188],
       ['test/ui_translator.js', 24],
-      ['counterproof.js', 339],
-      ['server.js', 1141],
-      ['auth.js', 155],
-      ['db.js', 57],
-      ['mail.js', 18],
-      ['keys.js', 14],
-      ['attachments.js', 84],
+      ['counterproof.js', 351],
+      ['server.js', 1204],
+      ['auth.js', 162],
+      ['db.js', 62],
+      ['mail.js', 20],
+      ['keys.js', 18],
+      ['attachments.js', 88],
       ['images.js', 13],
-      ['batchrun.js', 15],
+      ['batchrun.js', 16],
       ['log.js', 3],
-      ['usertool.js', 6],
-      ['twofactor.js', 14],
+      ['usertool.js', 7],
+      ['twofactor.js', 15],
       ['keytool.js', 20],
       ['docserver.js', 39],
       ['schema.js', 9],
-      ['backup.js', 53],
-      ['backuptool.js', 28],
+      ['backup.js', 62],
+      ['backuptool.js', 32],
       ['videoproxy.js', 25],
-      ['public/app.js', 1359],
+      ['public/app.js', 1480],
       ['public/theme.js', 2],
-      ['public/style.css', 569],
+      ['public/style.css', 575],
     ];
-    const COMMENT_TOTAL = { comment: 7638, code: 103959 };
+    const COMMENT_TOTAL = { comment: 7994, code: 113742 };
     // Ausgelieferte Dateien: Bloecke ueber drei Zeilen und Bloecke mit Betonung in Grossbuchstaben.
     const COMMENT_LIMITS = { longBlocks: 3, emphasis: 6 };
-    check('Der Waechter sieht alle achtundsechzig Dateien',
-      crAll.each.length === 68 && COMMENT_ROWS.length === 68,
+    check('Der Waechter sieht alle achtundsiebzig Dateien',
+      crAll.each.length === 78 && COMMENT_ROWS.length === 78,
       `${crAll.each.length} gemessen, ${COMMENT_ROWS.length} genannt`);
     const crWrong = [];
     for (let i = 0; i < COMMENT_ROWS.length; i++) {
@@ -593,14 +590,15 @@ async function run() {
     });
     check('Sie tragen das Ausfuehrungsrecht',
       withoutRight.length === 0, `ohne Recht: ${withoutRight.join(' · ') || '—'}`);
-    // Ohne chmod im Einspielweg der README kommt das Recht auf dem Host nicht an.
+    // Ohne chmod in der README kommt das Recht auf dem Host nicht an.
     const readme = fs.readFileSync(path.join(__dirname, 'README-de.md'), 'utf8');
-    const chmodRows = readme.split('\n').filter(l => l.startsWith('chmod +x kriterion/')).join(' ');
-    check('Der Einspielweg in der README zieht das Recht fuer beide nach',
-      hostScripts.every(n => chmodRows.split(' ').includes(`kriterion/${n}`)),
-      'eine Zeile "chmod +x kriterion/…sh" fehlt');
-    check('Und er sagt, warum sie noetig ist',
-      /python3 -m zipfile -e[\s\S]{0,200}?Ausführungsrecht/.test(readme),
+    const chmodRows = readme.split('\n').filter(l => l.startsWith('chmod +x ')).join(' ');
+    check('Die README holt beide aus dem Image und setzt das Recht',
+      hostScripts.every(n => chmodRows.split(' ').includes(n) &&
+        readme.includes(`docker compose run --rm --no-deps kriterion cat ${n} > ${n}\n`)),
+      chmodRows || 'eine Zeile "chmod +x …sh" fehlt');
+    check('Und sie sagt, wofuer sie noetig sind',
+      /\[Backup zurückspielen\]\(#[^)]+\) und \[Den Schlüssel wechseln\]\(#[^)]+\) brauchen zwei Skripte/.test(readme.replace(/\s+/g, ' ')),
       'der Grund steht nicht daneben');
   }
 
@@ -614,13 +612,7 @@ async function run() {
       ['kommt am echten Bestand vor', 'der widerlegte Satz zu Rueckbau 433'],
       ['kommt am ECHTEN Bestand vor', 'der widerlegte Satz zu Rueckbau 433']
     ];
-    // SEARCH_OPTIONAL fehlt im veroeffentlichten Stand und wird nur gelesen, wenn es da ist.
-    const SEARCH_OPTIONAL = 'Doku/Aenderungsprotokoll_0.19.0.md';
-    const searchAlways = ['server.js', 'public/app.js', 'counterproof.js', 'README-de.md',
-                        'CHANGELOG.md'];
-    const searched = [...searchAlways,
-      ...(fs.existsSync(path.join(__dirname, ...SEARCH_OPTIONAL.split('/')))
-          ? [SEARCH_OPTIONAL] : [])];
+    const searched = ['server.js', 'public/app.js', 'counterproof.js', 'README-de.md', 'CHANGELOG.md'];
     const matched = [];
     for (const file of searched) {
       const full = path.join(__dirname, ...file.split('/'));
@@ -630,12 +622,8 @@ async function run() {
         if (text.includes(sentence)) matched.push(`${file}: ${event} („${sentence}")`);
     }
     // Erst das Vorhandensein: ueber null Dateien waere die Verneinung darunter wahr.
-    check('Der Waechter sieht die fuenf Pflichtdateien an, und die sechste wenn sie dasteht',
-      searchAlways.every(d => fs.existsSync(path.join(__dirname, ...d.split('/'))))
-      && searched.length >= 5,
-      `${searched.length} Dateien · ` +
-      (searchAlways.filter(d => !fs.existsSync(path.join(__dirname, ...d.split('/')))).join(' · ')
-       || 'alle da'));
+    check('Der Waechter sieht die fuenf Dateien an',
+      searched.length === 5 && searched.every(d => fs.existsSync(path.join(__dirname, ...d.split('/')))), searched.join(' · '));
     check('Keine der drei berichtigten Behauptungen steht noch irgendwo',
       matched.length === 0, matched.join(' · '));
     const serverText = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
@@ -684,23 +672,19 @@ async function run() {
       ignored.includes('docker-compose.yml'), ignored.join(' · '));
     check('Und `.env` steht weiterhin daneben',
       ignored.includes('.env'), ignored.join(' · '));
-    /* Zweimal: im nummerierten Schritt, den der Weg ueber git und der ueber das
-       ZIP gemeinsam durchlaufen, und im Pflichtsatz darunter. */
-    const copyRows = (readmeFlat.match(/cp docker-compose\.example\.yml docker-compose\.yml/g) || []);
-    check('Die README nennt den Kopierschritt im Schritt und im Pflichtsatz',
-      copyRows.length === 2, `${copyRows.length} Nennungen`);
-    check('Und sagt ausdruecklich, dass er Pflicht ist',
-      /Der Schritt `cp docker-compose\.example\.yml docker-compose\.yml` ist Pflicht/
-        .test(readmeFlat),
+    const fetches = ['docker-compose.yml', '.env'].map(n => readmeFlat.indexOf(`curl -fsSLo ${n} https://raw.githubusercontent.com/fardem/kriterion/main/`));
+    check('Die README holt beide Dateien vor dem ersten Start',
+      fetches.every(at => at > 0 && at < readmeFlat.indexOf('docker compose up -d')), fetches.join(' · '));
+    check('Und kopiert sie beim Selbstbauen vor dem Bau',
+      /cp docker-compose\.example\.yml docker-compose\.yml && cp \.env\.example \.env .*docker compose up -d --build/.test(readmeFlat),
+      'der Kopierschritt fehlt');
+    check('Und sagt ausdruecklich, dass die .env Pflicht ist',
+      /Die `\.env` muss da sein/.test(readmeFlat),
       'der Pflichtsatz fehlt');
-    // Ein Pflichtschritt ohne Folge liest sich wie eine Empfehlung.
-    check('Und was ohne ihn geschieht',
-      /no configuration file provided/.test(readmeFlat),
-      'die Absage von docker compose steht nicht daneben');
   }
 
   // Betrieb in der README, Bedienung in manual-de.md; keine Sache an beiden Stellen.
-  group('Die Anleitung liegt in zwei Dateien — 0.34.2');
+  group('Die Anleitung liegt in zwei Dateien');
   {
     const guideRead = n => fs.readFileSync(path.join(__dirname, n), 'utf8');
     const readme = guideRead('README-de.md');
@@ -805,11 +789,10 @@ async function run() {
       'der Abschnitt „Lizenz" fehlt');
     // libvips ist die einzige Stelle, an der MIT nicht die ganze Antwort ist.
     check('Und nennt die LGPL der Bildbibliothek',
-      /LGPL/.test(rd) && /sharp-libvips/.test(rd),
-      'LGPL oder sharp-libvips fehlt im Abschnitt');
+      /`libvips`\s+\(LGPL\)/.test(rd), 'libvips oder LGPL fehlt im Abschnitt');
     const ffmpegGpl = ['README.md', 'README-de.md', 'README-tr.md'].filter(f => {
       const text = fs.readFileSync(path.join(__dirname, f), 'utf8');
-      return /`libx264`/.test(text) && /`--enable-gpl`/.test(text) && /`ARG FFMPEG`/.test(text);
+      return /ffmpeg\s+\S+\s+`libx264`\s+\(GPL\)/.test(text) && text.includes('](THIRD-PARTY.md)');
     });
     check('Und nennt ffmpeg mit libx264 unter der GPL, in drei Sprachen',
       ffmpegGpl.length === 3 && /--enable-gpl --enable-libx264/.test(fs.readFileSync(path.join(__dirname, 'Dockerfile'), 'utf8')),
@@ -846,7 +829,7 @@ async function run() {
 
   /* test/frame.js schreibt die Meldung vor dem Aufraeumen; stirbt ein Modul
      dazwischen, zeigt nur der Rueckgabewert den Fehler. */
-  group('Der Treiber sieht den Rueckgabewert — 0.34.4');
+  group('Der Treiber sieht den Rueckgabewert');
   {
     // TESTBENCH_DIE_AFTER_REPORT greift nur fuer das Modul, dessen Namen sie traegt.
     const driverFrame = fs.readFileSync(path.join(__dirname, 'test', 'frame.js'), 'utf8');
@@ -899,7 +882,7 @@ async function run() {
   /* test/release_030.js muss TESTBENCH_TIME im Kind leeren, sonst haengt das
      Ergebnis vom Elternlauf ab. Geprueft wird der Quelltext; ein Lauf, der die
      Lage nachstellt, kostet elf Sekunden. */
-  group('Die Schalterprobe haengt nicht am Elternlauf — 0.35.0');
+  group('Die Schalterprobe haengt nicht am Elternlauf');
   {
     const switchText = fs.readFileSync(
       path.join(__dirname, 'test', 'release_030.js'), 'utf8');

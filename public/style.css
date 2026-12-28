@@ -56,7 +56,7 @@
   /* Rand unter dem Zeiger in zwei Stufen; --line-hover-2 ist die kraeftigere. */
   --line-hover: #333b44;
   --line-hover-2: #3a434c;
-  /* Rand der Eingabefelder, gegen --surface dunkel 3,07 : 1, hell 3,12; Grenze fuer Grafik 3 : 1. */
+  /* Rand der Eingabefelder, 3,07 : 1 gegen --surface; Grenze fuer Grafik 3 : 1. */
   --input-edge: #5e6770;
   /* Zeichen, wo kein Bild ist. Eigene Variable: im hellen Schema weicht sie
      von --line-hover ab. */
@@ -152,8 +152,8 @@
   --text: #14181c;
   --text-2: #3f4851;
   --muted: #616b75;
-  /* Hinweistext: 4,96 : 1 auf --surface, 4,58 : 1 auf --surface-2. */
-  --faint: #68717b;
+  /* Hinweistext: 5,33 : 1 auf --surface, 4,54 : 1 auf --bg. */
+  --faint: #636c76;
 
   /* #ff7a1a misst auf Weiss 2,61 : 1; Schrift und Kanten nehmen #ad4f0b
      (5,38, auf --bg 4,59). */
@@ -186,7 +186,8 @@
 
   --line-hover: #b9c2cb;
   --line-hover-2: #aab4bf;
-  --input-edge: #8a939d;
+  /* 3,55 : 1 auf --surface, 3,02 : 1 auf --bg. */
+  --input-edge: #808993;
   --placeholder: #78828d;
   /* Gegen --bg (#eaedf1): --timeline-line 1,54 : 1 (Grenze 1,5),
      --timeline-mid 2,13 (2,0), --timeline-year 4,62 (4,5). */
@@ -394,6 +395,7 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 /* ---------- Rahmen ---------- */
 .shell { max-width: 1300px; margin: 0 auto; padding: 0 24px 96px; }
 .masthead {
+  container: masthead / inline-size;
   display: flex; align-items: center; gap: 12px;
   padding: 20px 0 17px; border-bottom: 1px solid var(--line); margin-bottom: 22px; flex-wrap: wrap;
   position: sticky; top: 0; z-index: var(--z-masthead);
@@ -411,6 +413,10 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 /* Name des angemeldeten Accounts; bricht nicht um, sonst stuende er
    zwischen zwei Knoepfen. */
 .masthead .who { white-space: nowrap; }
+/* In rem, denn mit grosser Schrift bricht die Kopfzeile bei mehr Pixeln um. */
+@container masthead (max-width: 60rem) {
+  .masthead .who { display: none; }
+}
 
 .search-box { position: relative; flex: 1; min-width: 180px; max-width: 320px; }
 .search-box .input { padding-left: 34px; padding-right: 28px; }
@@ -462,7 +468,10 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 /* In em: die Breite fasst nur Text und waechst mit der Schrift. */
 .frow > .eyebrow { min-width: 7.25em; flex-shrink: 0; }
 /* Beschriftung und Felder einer weiteren Gruppe brechen nur gemeinsam in die naechste Zeile. */
-.fgroup { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-left: 12px; }
+.fgroup { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+/* Der Abstand steht am Element davor, sonst rueckt die Gruppe nach dem Umbruch ein. */
+.frow > :has(+ .fgroup) { margin-right: 12px; }
+.frow > :has(+ .pill-sep) { margin-right: 14px; }
 .fgroup > .eyebrow-with { flex-shrink: 0; }
 .fgroup > .pills { min-width: 0; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -499,11 +508,12 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 /* Trennt den Favoritenumschalter von den drei Statuspillen davor. Gesetzt
    orange (`.pill.on`), nicht gold: Gold steht fuer Bewertung. */
 .pill-sep { margin-left: 14px; }
+.frow > .pill-sep { margin-left: 0; }
 /* Rand einer waagrecht rollenden Reihe, wo sie weitergeht; die Klassen setzt markEdges() in public/app.js. */
 .more-after { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .more-before { mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent); }
 .more-before.more-after { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
-.pill .n { opacity: .55; margin-left: 4px; font-size: .7rem; }
+.pill .n { margin-left: 4px; font-size: .7rem; }
 /* Punkt an einer vollständigen Sprachpille; bei Lücken steht die Zahl. */
 .pill .dot { opacity: .5; margin-left: 5px; font-size: .58rem; vertical-align: middle; }
 /* Ein `span` im Knopf, weil HTML keinen Knopf im Knopf erlaubt; den Klick
@@ -560,7 +570,6 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
   overflow: hidden; display: flex; flex-direction: column; position: relative;
   transition: border-color .18s var(--ease), transform .18s var(--ease), box-shadow .18s var(--ease);
-  animation: fade .3s var(--ease) both;
   /* Der Engpass ist das Zeichnen, nicht das Laden (GET /api/items: 0,52 MB
      bei 1000 Eintraegen). Jede Rasterstufe setzt ihre Hoehe; `auto` gilt bis
      zum ersten Zeichnen. */
@@ -617,7 +626,7 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
   font-family: var(--mono); font-size: .63rem; text-transform: uppercase;
   letter-spacing: .1em; color: var(--accent-text); font-weight: 600;
 }
-.card-title { font-size: 1.03rem; font-weight: 600; letter-spacing: -.015em; margin: 0; line-height: 1.34;
+.card-title { font-size: 1.03rem; font-weight: 600; letter-spacing: -.015em; margin: 0; line-height: 1.34; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 /* Trefferzeile waehrend einer Suche. Einzeilig, weil die schmalste Kachel
    240 px misst; gekuerzt wird nur `.find-text`. */
@@ -656,7 +665,7 @@ mark {
    Sinn, die Farbe verstärkt ihn nur. */
 .cnum { white-space: nowrap; }
 .cnum .icon { vertical-align: -.13em; margin-right: 2px; }
-.cnum[data-kind="report"] { color: var(--accent); }
+.cnum[data-kind="report"] { color: var(--accent-text); }
 .cnum[data-kind="task"]   { color: var(--blue); }
 .cnum[data-kind="done"]   { color: var(--green); }
 .cnum[data-kind="marked"] { color: var(--blue); }
@@ -700,6 +709,9 @@ mark {
 .empty h2 { font-size: 1.2rem; font-weight: 620; margin: 0 0 7px; letter-spacing: -.02em; }
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 0 8px; text-align: center; }
 .empty p { color: var(--muted); margin: 0; font-size: .93rem; }
+.empty .btn { margin-top: 14px; }
+.search-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.search-failed .hint { margin: 0; }
 
 /* ---------- Detail ---------- */
 .detail { display: grid; grid-template-columns: minmax(300px, 46%) 1fr; gap: 28px; align-items: start; }
@@ -717,6 +729,8 @@ mark {
   display: flex; align-items: center; justify-content: center; border: 1px solid var(--line);
 }
 .viewer img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
+/* Nach innen, der Rahmen schneidet aussen ab. */
+.viewer img:focus-visible { outline-width: 3px; outline-offset: -5px; }
 /* `#000` fest: Balken eines Videos, keine Flaeche der Oberflaeche. Die
    Positivliste in test/ui_language.js fuehrt diese Stelle. */
 .viewer video { width: 100%; height: 100%; object-fit: contain; background: #000; }
@@ -797,10 +811,12 @@ mark {
 .drop {
   display: block; border: 1.5px dashed var(--line); border-radius: var(--r-sm);
   padding: 13px; text-align: center; font-size: .87rem; color: var(--muted);
-  cursor: pointer; background: var(--surface); transition: all .15s var(--ease);
+  cursor: pointer; background: var(--surface); transition: all .15s var(--ease); position: relative;
 }
-.drop:hover, .drop.over { border-color: var(--accent); color: var(--accent-text); background: var(--accent-dim); }
-.drop input { display: none; }
+.drop:hover, .drop.over, .media-col.over .drop { border-color: var(--accent); color: var(--accent-text); background: var(--accent-dim); }
+/* Nur unsichtbar, damit Tab und Enter das Feld erreichen. */
+.drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.drop:has(input:focus-visible) { outline: 2px solid var(--accent-edge); outline-offset: 2px; }
 
 .title-line { display: flex; align-items: flex-start; gap: 10px; }
 /* Ein Textbereich: `display: block` nimmt ihm die Grundlinie,
@@ -935,7 +951,7 @@ mark {
 .rej-note { display: flex; align-items: baseline; gap: 10px;
                border-left: 2px solid rgba(var(--red-rgb), .42); padding-left: 9px; }
 .rej-note .rej-text { flex: 1 1 auto; min-width: 0; }
-.rej-note .rej-why { color: var(--red); font-weight: 500; }
+.rej-note .rej-why { color: var(--red); font-weight: 500; overflow-wrap: anywhere; }
 .rej-note .rej-why.clickable { cursor: pointer; }
 .rej-note .rej-why.clickable:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* Stift an allen vier Stellen in --accent-text. Im Kommentarkopf misst er
@@ -1004,6 +1020,7 @@ mark {
 .lrow .grip { color: var(--faint); font-size: .8rem; letter-spacing: -1px; flex-shrink: 0; cursor: grab; }
 .lrow .lnum { font-family: var(--mono); font-size: .67rem; color: var(--faint); min-width: 1.7em; flex-shrink: 0; }
 .lurl { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.lurl > a { display: flex; flex-direction: column; gap: 1px; align-self: flex-start; max-width: 100%; }
 .lurl .dom { font-size: .87rem; font-weight: 560; color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
 .lurl .path { font-family: var(--mono); font-size: .7rem; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lrow .go { color: var(--faint); font-size: .8rem; flex-shrink: 0; }
@@ -1031,7 +1048,7 @@ mark {
   .lrow .go { grid-column: go; }
   .lrow .mact { grid-column: del; }
 }
-.snames .sname { cursor: pointer; transition: color .15s var(--ease); }
+.snames .sname { transition: color .15s var(--ease); }
 .snames .sname:hover { color: var(--accent-text-hi); text-decoration: underline; }
 
 /* ---------- Suchanbieter in den Einstellungen ---------- */
@@ -1143,6 +1160,8 @@ mark {
 .desc-view a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 .desc-view a:hover { color: var(--accent-text-hi); }
 .desc-view .hint { cursor: default; }
+.desc-clash { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; padding: 10px 13px; border: 1px solid var(--red); border-radius: var(--r-sm); }
+.desc-clash p { flex: 1 1 320px; margin: 0; font-size: .9rem; }
 
 /* ---------- Das schwebende Menue ---------- */
 /* An der oberen Kante des Feldes, nicht am Schreibzeiger: dessen Position
@@ -1343,9 +1362,11 @@ mark {
 .backup-probe { padding: 0 0 6px 14px; font-size: .83rem; }
 .cleanup-head { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; }
 #cleanup-store { margin: 2px 2px 6px; }
-/* Zweite Zeile je Backup: Version, Marke und Dateien. */
-#cleanup-list .mrow { flex-wrap: wrap; row-gap: 1px; }
-#cleanup-list .mrow .mfiles { flex: 0 0 100%; min-width: 0; font-family: var(--mono); font-size: .68rem;
+/* Zweite Zeile: Version, Marke und Dateien eines Backups, beim Abgleich der Grund. */
+#cleanup-list .mrow, #maint-out .mrow { flex-wrap: wrap; row-gap: 1px; }
+#maint-missing .mrow .mcount { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: right; }
+#cleanup-list .mrow .mfiles, #maint-out .mrow .mfiles { flex: 0 0 100%; min-width: 0; font-family: var(--mono); font-size: .68rem;
   color: var(--faint); }
 #cleanup-list .mrow .mbefore { color: var(--accent-text); }
 .mrow .cleanup-pick { flex-shrink: 0; margin: 0; }
@@ -1464,7 +1485,7 @@ mark {
 /* ---------- Zugaenge ---------- */
 /* Knoepfe im Papierkorb dauerhaft sichtbar: ohne Hover gaebe es keinen Weg zurueck. */
 .mrow.trash { flex-wrap: wrap; align-items: center; }
-.mrow.trash .mname { white-space: normal; font-weight: 560; }
+.mrow.trash .mname { flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; font-weight: 560; }
 .mrow.trash .mact { opacity: 1; flex-shrink: 0; }
 .mrow.trash .trash-meta { flex-basis: 100%; font-family: var(--mono); font-size: .7rem; color: var(--faint); }
 
@@ -1520,8 +1541,6 @@ mark {
 /* Freiwillige Funktion, die aus ist: kein Fehler. */
 .mail-off { color: var(--muted); }
 .mail-bad { color: var(--red); }
-.mail-ok { background: var(--green-dim); border-color: rgba(var(--green-rgb), .3); }
-.mail-ok strong { color: var(--green); }
 /* ---- Dialog „Mailzugang" ---- */
 /* `.modal` setzt den Abstand ueber `gap`; `.field` gaebe eine zweite Luecke. */
 .mail-dialog { max-width: 520px; }
@@ -1542,7 +1561,7 @@ mark {
 .log-row { display: contents; }
 /* Spaltenabstand als `padding-right`: ein `column-gap` unterbraeche die Trennlinie. */
 .log-row > * { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--line);
-  font-size: .86rem; align-self: end; }
+  font-size: .86rem; align-self: stretch; display: flex; align-items: center; }
 .log-row > *:first-child { padding-left: 2px; }
 .log-row > *:last-child { padding-right: 2px; }
 .log-row:last-child > * { border-bottom: 0; }
@@ -1550,7 +1569,8 @@ mark {
 .log-event { font-weight: 560; }
 .log-actor, .log-target { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
 /* Der Name behält die Farbe der Zeile; die Unterstreichung zeigt den Link. */
-.log-actor .log-jump, .log-target .log-jump { color: inherit; font-size: inherit; }
+.log-actor .log-jump, .log-target .log-jump { color: inherit; font-size: inherit; min-width: 0; }
+.log-target { gap: .35em; }
 .log-actor .log-jump:hover, .log-target .log-jump:hover { color: var(--accent-text); }
 .log-detail { color: var(--muted); font-size: .8rem; }
 /* Zeile nach einem Sprung; public/app.js nimmt `mrow-flash` nach 1600 ms wieder weg. */
@@ -1755,8 +1775,9 @@ html:has(> body.lb-open) { overflow: hidden; overscroll-behavior-x: none; }
 /* Kein `backdrop-filter: blur`; `--scrim` ist dafuer etwas dichter. */
 .backdrop { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: center; justify-content: center; padding: 22px; z-index: var(--z-dialog); animation: fade .15s var(--ease) both; }
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 24px; width: 100%; max-width: 460px; box-shadow: var(--sh-lg); display: flex; flex-direction: column; gap: 13px; max-height: 88vh; max-height: 88dvh; overflow-y: auto; animation: rise .18s var(--ease) both; }
+.modal:focus { outline: none; }
 .modal h2 { font-size: 1.27rem; font-weight: 640; letter-spacing: -.022em; margin: 0; }
-.modal p { margin: 0; color: var(--muted); font-size: .93rem; line-height: 1.6; }
+.modal p { margin: 0; color: var(--muted); font-size: .93rem; line-height: 1.6; overflow-wrap: anywhere; }
 .modal .ta { min-height: 74px; }
 .modal-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
 .modal .minfo-name { font-family: var(--mono); font-size: .8rem; overflow-wrap: anywhere; }
@@ -1817,7 +1838,7 @@ html:has(> body.lb-open) { overflow: hidden; overscroll-behavior-x: none; }
 /* Ueber `.cmp-bar`: 90px sind 20 Abstand, 60 Hoehe der Leiste und 10 Luft. */
 body:has(.cmp-bar) .toast { bottom: calc(90px + env(safe-area-inset-bottom)); }
 /* Mit offenem Dialog oben, sonst laege sie ueber seinen Knoepfen. `body` schlaegt die Regel davor. */
-body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
+body .toast.top, body:has(.backdrop) .toast { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
 .toast.err { display: flex; align-items: center; gap: 10px; padding-right: 8px; border-radius: 22px; text-align: left;
   background: var(--red); border-color: var(--red); color: var(--on-signal); animation: toast-in .2s forwards; }
 .toast-x { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px;
@@ -1963,10 +1984,10 @@ body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
   padding: 7px 12px; border-radius: 999px;
   background: rgba(var(--photo-rgb), .88); border: 1px solid var(--line);
 }
-.vzoom label { color: var(--text-2); font-size: .78rem; }
+.vzoom label { color: var(--on-photo); font-size: .78rem; }
 .vzoom input[type="range"] { width: 132px; accent-color: var(--accent); cursor: pointer; }
 .vzoom .vzoom-value {
-  color: var(--text-2); font-family: var(--mono); font-size: .68rem;
+  color: var(--on-photo); font-family: var(--mono); font-size: .68rem;
   min-width: 42px; text-align: right;
 }
 
@@ -1994,7 +2015,7 @@ body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
 /* Rahmen, solange Vorschau oder Vollbild dieser Datei offen ist. */
 .atile.open .apic { border-color: var(--accent); }
 .apic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.apic img.adoc { object-position: top; }
+.apic img.adoc { object-fit: contain; }
 .abadge {
   position: absolute; top: 5px; left: 5px; padding: 1px 5px; border-radius: 4px; pointer-events: none;
   background: rgba(var(--photo-rgb), .82); color: var(--on-photo);
@@ -2045,7 +2066,7 @@ body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
 .aempty { margin: 8px 0 0; }
 /* Ablegen nur mit Maus; auf dem Telefon waere der Satz falsch. */
 @media (pointer: coarse), (pointer: none) { .adrop-hint { display: none; } }
-.block[data-block="dateien"].over { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.block[data-block="dateien"].over, .media-col.over, .cmt-form.over, .cmt-edit.over { outline: 2px dashed var(--accent); outline-offset: 4px; }
 .agroup { padding: 2px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
 .afolder { padding: 2px 4px; }
 .afolder.over { border-color: var(--accent); }
@@ -2128,8 +2149,8 @@ body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
 .asort-box .sort-way .pill { padding: 3px 9px; font-size: .7rem; }
 /* Feste Spaltenbreiten: jede Zeile ist ein eigenes Grid, und nur so stehen die Spalten untereinander. */
 /* „Typ“ in der Breite von „JPEG · 3000 × 2000“; der Name nimmt den Rest. */
-.alist { --acols: 32px minmax(0, 1fr) 10.7rem 4.6rem 5.8rem; }
-.alist.afrom-on { --acols: 32px minmax(0, 1fr) 10.7rem 4.6rem 5.8rem minmax(0, 7.5rem); }
+.alist { --acols: 32px minmax(7rem, 1fr) 10.7rem 4.6rem 5.8rem; }
+.alist.afrom-on { --acols: 32px minmax(7rem, 1fr) 10.7rem 4.6rem 5.8rem minmax(0, 7.5rem); }
 .alist .agrid { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
 .alist .atile { display: flex; align-items: center; }
 .alist .aface {
@@ -2162,7 +2183,10 @@ body .toast.top { top: calc(16px + env(safe-area-inset-top)); bottom: auto; }
   font-family: var(--mono); font-size: .66rem; color: var(--faint);
 }
 .alist .atile.failed .anote { color: var(--red); }
-.atile.missing .anote:not(:empty) { display: block; font-family: var(--mono); font-size: .66rem; color: var(--red); }
+.atile.busy .ameta, .alist .atile.busy .anote:not(:empty) { white-space: normal; overflow-wrap: anywhere; }
+.atile.missing .anote:not(:empty), .atile.making .anote:not(:empty) { display: block; font-family: var(--mono); font-size: .66rem; }
+.atile.missing .anote { color: var(--red); }
+.atile.making .anote { color: var(--faint); }
 .alist .amore { position: static; flex-shrink: 0; width: 44px; height: 44px; background: none; color: var(--muted); }
 /* Eine Spalte gleicher Breite in jeder Zeile, sonst stehen Art, Größe und Datum nicht untereinander. */
 .aacts { display: none; }
@@ -2515,6 +2539,18 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .mrow.user .user-act { margin-left: auto; }
 }
 
+/* Liste der Dateien: 951px misst der Block bei 1023 px Fenster. Die Angaben in rem gelten ab Schriftgroesse 110 %.
+   Der Name behaelt so bei 701 px Fenster und 120 % noch 136 px. */
+#atts { container: files / inline-size; }
+@container files (max-width: 951px) or (max-width: 63.4rem) {
+  .alist .aface, .alist .acols-face { --acols: 32px minmax(7rem, 1fr) 10.7rem 4.6rem 5.8rem; }
+  .alist .afrom, .afrom-on .acol-from { display: none; }
+}
+@container files (max-width: 680px) or (max-width: 51rem) {
+  .alist .aface, .alist .acols-face { --acols: 32px minmax(7rem, 1fr) 4.6rem 5.8rem; }
+  .alist .akind, .acol[data-sort="type"] { display: none; }
+}
+
 /* Suche in eigener Zeile nur bei schmalem, nicht bei niedrigem Fenster: quer
    waere die Kopfzeile sonst 124 statt 86 px hoch. */
 @media (max-width: 700px) {
@@ -2606,7 +2642,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
      einzeln, weil kleine Felder ihre Groesse in spezifischeren Regeln setzen. */
   /* Anlass ist das Tippen; ein `<select>` oeffnet die Auswahl des Systems und
      fehlt hier, sonst passt seine Liste nicht auf das Telefon. */
-  .input, .input-sm, .ta, .title-in,
+  .input, .input-sm, .ta,
   .engine-slot .input, .user-link-row .input,
   .mrow input.medit, .mrow .mweight-field,
   .test-add input[type=date] { font-size: max(16px, 1rem); }
@@ -2664,9 +2700,8 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
 }
 
 /* ---- Eingeklappte Kopfzeile ---- */
-/* Telefon hoch, Telefon quer, Tablett mit Touch: mit Touch-Massen braucht die Kopfzeile
-   ueber 900 px und bricht sonst um. */
-@media (max-width: 700px), (max-height: 500px) and (max-width: 960px),
+/* Mit Maus braucht die Kopfzeile bis zu 850 px, mit Touch-Massen ueber 900 px, und bricht sonst um. */
+@media (max-width: 860px), (max-height: 500px) and (max-width: 960px),
        (max-width: 1024px) and (pointer: coarse) {
   /* `.mast-rest` wird zum Menue; `.masthead` ist mit `position: sticky` der Bezug. */
   .mast-rest {
@@ -2691,14 +2726,16 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .mast-rest .bell-dot { top: 10px; left: 25px; right: auto; }
   .mast-rest .open-count { order: 3; margin-left: 4px; }
   .mast-rest .who {
-    white-space: normal; padding: 10px 12px 6px; margin-top: 5px;
+    display: block; white-space: normal; padding: 10px 12px 6px; margin-top: 5px;
     border-top: 1px solid var(--line-2);
   }
   .mast-menu { display: inline-flex; }
   .sub-back { width: 36px; padding: 0; }
   .sub-back .back-word { display: none; }
-
-  /* Auch auf dem Tablett: die Filter sind dort ueber 600 px hoch. Eingeklappt startet nur das Telefon. */
+}
+/* Auch auf dem Tablett: die Filter sind dort ueber 600 px hoch. Eingeklappt startet nur das Telefon. */
+@media (max-width: 700px), (max-height: 500px) and (max-width: 960px),
+       (max-width: 1024px) and (pointer: coarse) {
   .filter-toggle { display: inline-flex; }
   .filters.closed { display: none; }
 }
@@ -2744,10 +2781,11 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .frow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center; gap: 7px 10px; }
   .fgroup { display: contents; }
+  .frow > :has(+ .fgroup) { margin-right: 0; }
   :is(.frow, .fgroup) > .eyebrow { grid-column: 1; min-width: 0;
     margin-left: 0; margin-top: 0; }
   :is(.frow, .fgroup) > :is(.pills, .select, .sort-pair) { grid-column: 2; min-width: 0; }
-  .frow > .pill-fav { grid-column: 3; margin-left: 0; }
+  .frow > .pill-fav { grid-column: 3; }
   /* Die Leisten der Gruppen nutzen die dritte Spalte mit, ausser neben dem Favoritenknopf. */
   .fgroup > .pills { grid-column: 2 / -1; }
   .fgroup:has(+ .pill-fav) > .pills { grid-column: 2; }
@@ -2922,7 +2960,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   /* Ordnerkopf: die Angabe unter dem Namen; in einer Zeile blieb fuer beide zu wenig Platz. */
   .afolder-face { flex-wrap: wrap; row-gap: 0; }
   .afolder-name { flex: 1 1 0; }
-  .afolder-meta { flex: 1 0 100%; margin-left: 46px; }
+  .afolder-meta { flex: 1 1 calc(100% - 46px); margin-left: 46px; }
   .trow { flex-wrap: wrap; gap: 8px; row-gap: 4px; }
   .trow .tend { gap: 8px; margin-left: auto; }
   /* Ohne Wochentag (51 von 344 px). `1 1 auto` statt `flex: 1`: ohne Tags nimmt der

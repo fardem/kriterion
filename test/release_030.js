@@ -17,7 +17,7 @@ async function run() {
 
 async function check0300() {
 
-  group('Der Waechter erkennt den Prueflauf — 0.30.0');
+  group('Der Waechter erkennt den Prueflauf');
   {
     const cp = require('./counterproof.js');
     const wDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-waechter-'));
@@ -36,7 +36,7 @@ async function check0300() {
     const wHas = (n) => wSeen.some(z => z.pid === wKinds[n].pid);
     check('Der Waechter sieht einen ECHT gestarteten node testbench.js',
       wHas(0), `gesehen: ${wSeen.map(z => `${z.pid} ${z.script}`).join(' · ') || '—'}`);
-    check('Und einen node server.js ebenso — wie seit 0.21.0',
+    check('Und einen node server.js ebenso',
       wHas(1), `gesehen: ${wSeen.map(z => z.script).join(' · ') || '—'}`);
     check('Und ein anderes Werkzeug laesst er in Ruhe',
       !wHas(2), 'der Waechter faerbt sich an einem beliebigen Skript');
@@ -81,7 +81,7 @@ async function check0300() {
     fs.rmSync(wDir, { recursive: true, force: true });
   }
 
-  group('Das Wartefenster und seine Meldung — 0.30.0');
+  group('Das Wartefenster und seine Meldung');
   {
     check('Das Wartefenster ist groesser als zwoelf Sekunden',
       READY_TRIES * READY_STEP > 12000,
@@ -98,7 +98,7 @@ async function check0300() {
       /ausgabe des servers/.test(mText), JSON.stringify(mText.slice(-60)));
   }
 
-  group('Der Pruefstand raeumt beim Start auf — 0.30.0');
+  group('Der Pruefstand raeumt beim Start auf');
   {
     /* Ein abgekoppelter Prozess mit DATA_DIR im Wegwerfverzeichnis, wie ihn ein
        abgebrochener Lauf hinterlaesst. */
@@ -138,7 +138,7 @@ async function check0300() {
 
   /* Bei vier Spuren wurde die Gruppe darueber in 9 von 12 Laeufen rot: die
      zuerst raeumende Spur beendete die Reste der drei anderen. */
-  group('Ein Rest gehoert dem Lauf, der ihn hinterlassen hat — 0.38.5');
+  group('Ein Rest gehoert dem Lauf, der ihn hinterlassen hat');
   {
     // Laeuft die Zeit ab, sagen es die Pruefungen danach.
     const bUntil = (condition, what) => until(null, condition, 10000, what).catch(() => false);
@@ -183,7 +183,7 @@ async function check0300() {
     fs.rmSync(bDir, { recursive: true, force: true });
   }
 
-  group('Die Schlusstafel sagt, wo die Zeit hingeht — 0.30.0');
+  group('Die Schlusstafel sagt, wo die Zeit hingeht');
   {
     /* Gestellte Zahlen: der Probelauf hat nur zwei Gruppen, und die Tafel
        dieses Laufs ist noch nicht gedruckt. */
@@ -225,7 +225,7 @@ async function check0300() {
       !/⏱/.test(tProbe.stdout), 'die Zeile steht auch ohne Schalter da');
   }
 
-  group('Die Anmeldebremse — an der reinen Funktion — 0.30.0');
+  group('Die Anmeldebremse — an der reinen Funktion');
   {
     const bCurve = JSON.parse(shortRun(
       `const a = require('./auth');` +
@@ -245,7 +245,7 @@ async function check0300() {
       bCurve[10] === 4000 && bCurve[20] === 4000, JSON.stringify([bCurve[10], bCurve[20]]));
   }
 
-  group('Der Pruefschalter und seine Grenzen — 0.30.0');
+  group('Der Pruefschalter und seine Grenzen');
   {
     const withoutSwitch = { ...process.env };
     delete withoutSwitch.KRITERION_TESTBENCH;
@@ -300,7 +300,7 @@ async function check0300() {
       bSwitched === '700 70', bSwitched);
   }
 
-  group('Und die Route wartet wirklich — 0.30.0');
+  group('Und die Route wartet wirklich');
   {
     /* Ohne Pruefschalter: gemessen wird die ausgelieferte Wartezeit. */
     const rDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-warten-'));
@@ -326,7 +326,7 @@ async function check0300() {
     fs.rmSync(rDir, { recursive: true, force: true });
   }
 
-  group('Kein deutscher Bildschirmsatz sitzt fest — die neue Wache — 0.30.0');
+  group('Kein deutscher Bildschirmsatz sitzt fest — die neue Wache');
   {
     const gLanguages = ['de', 'en', 'tr'].map(code => JSON.parse(fs.readFileSync(
       path.join(__dirname, 'public', 'languages', `${code}.json`), 'utf8')));
@@ -402,7 +402,7 @@ async function check0300() {
       'einer der drei steht noch fest im Quelltext');
   }
 
-  group('Das Faelligkeitsdatum bekommt Farbe — 0.30.0');
+  group('Das Faelligkeitsdatum bekommt Farbe');
   {
     const dApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const dCode = dApp.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
@@ -489,7 +489,7 @@ async function check0300() {
     dDom.w.close();
   }
 
-  group('Der Bewertungskasten und die Vokabelkarte — 0.30.0');
+  group('Der Bewertungskasten und die Vokabelkarte');
   {
     const kApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const kCss = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
@@ -521,7 +521,7 @@ async function check0300() {
     check('Die zweizeilige Sternzeile bleibt — die Regel steht unveraendert da',
       /\.rlist:not\(\.no-average\) \{ grid-template-columns: auto 1fr auto; \}/.test(kNarrow) &&
       /\.rlist:not\(\.no-average\) \.rrow \.rname \{\s*grid-column: 1 \/ -1;/.test(kNarrow),
-      '(die Regel aus Projektstand 5.3 fehlt)');
+      '(die Regel fehlt)');
     check('Und die Luft geht NUR dort weg, wo die vierte Spalte steht',
       /\.rlist:not\(\.no-average\) \.rrow \.rname \{ padding-top: 4px; line-height: 1\.35; \}/.test(kNarrow) &&
       /\.rlist:not\(\.no-average\) \.rrow \.rreset-cell \{ padding-bottom: 5px; \}/.test(kNarrow),
@@ -570,7 +570,7 @@ async function check0301() {
   let JSDOMu;
   try { ({ JSDOM: JSDOMu } = require('jsdom')); } catch { JSDOMu = null; }
 
-  group('Die Tagzeile rueckt nach oben — 0.30.1');
+  group('Die Tagzeile rueckt nach oben');
   {
     check('jsdom steht fuer die Tagzeile bereit', !!JSDOMu, 'ohne jsdom keine Oberflaechenprobe');
     /* Mit `tags-deep` drei Zeilen: Beschriftung, die beiden Zeichen, der Umschalter. */
@@ -601,7 +601,7 @@ async function check0301() {
       (uNarrow.match(/\.pill \{[^}]*\}/) || ['(keine Regel)'])[0]);
   }
 
-  group('Die Testtagzeile ordnet sich nach ihrem Inhalt — 0.30.1');
+  group('Die Testtagzeile ordnet sich nach ihrem Inhalt');
   {
     check('Der Wochentag faellt, wo der Platz fehlt',
       /\.trow \.tweek \{ display: none; \}/.test(uNarrow));
@@ -682,7 +682,7 @@ async function check0301() {
     uDom.w.close();
   }
 
-  group('Der Zaehler entsteht an einer Stelle, mit Zahl und Wort — 0.30.1');
+  group('Der Zaehler entsteht an einer Stelle, mit Zahl und Wort');
   {
     const uCode = uApp.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
     check('Der Zaehler entsteht an EINER Stelle',
@@ -713,7 +713,7 @@ async function check0301() {
     uSys.w.close();
   }
 
-  group('Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht — 0.30.1');
+  group('Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht');
   {
     const uWho = { id: 7, name: 'bert' };
     const uRow = (id, kind, text, due) => ({ id, kind, text, dueDate: due, pinned: false,
@@ -757,7 +757,7 @@ async function check0302() {
   let JSDOMv;
   try { ({ JSDOM: JSDOMv } = require('jsdom')); } catch { JSDOMv = null; }
 
-  group('Die Tagzeile traegt Zeichen statt Woerter — 0.30.2');
+  group('Die Tagzeile traegt Zeichen statt Woerter');
   {
     check('jsdom steht fuer die Tagzeile bereit', !!JSDOMv, 'ohne jsdom keine Oberflaechenprobe');
     /* ICON_MORE_DOWN und ICON_MORE_UP sind derselbe Haken, nur gedreht. */
@@ -865,7 +865,7 @@ async function check0303() {
   let JSDOMw;
   try { ({ JSDOM: JSDOMw } = require('jsdom')); } catch { JSDOMw = null; }
 
-  group('Die zugeklappte Tagzeile fuellt ihre Hoehe — 0.30.3');
+  group('Die zugeklappte Tagzeile fuellt ihre Hoehe');
   {
     check('jsdom steht fuer die Tagzeile bereit', !!JSDOMw, 'ohne jsdom keine Oberflaechenprobe');
 
@@ -981,7 +981,7 @@ async function check0303() {
       !/\.frow-tags \{ grid-template-rows: auto auto 1fr; \}/.test(wNarrow) &&
       !/\.frow-tags > \.tagmode \{ grid-row: 3; \}/.test(wNarrow),
       (wNarrow.match(/\.frow-tags[^\n{]*\{[^}]{0,60}/g) || []).slice(0, 6).join(' | '));
-    check('Ohne `tags-deep` traegt die Zeile zwei Rasterzeilen — die Bauform von 0.30.1',
+    check('Ohne `tags-deep` traegt die Zeile zwei Rasterzeilen',
       /\.frow-tags \{ grid-template-rows: auto 1fr; \}/.test(wNarrow));
     check('Und der Umschalter steht dann in der zweiten',
       /\.frow-tags > \.tagmode \{ grid-column: 1; grid-row: 2;/.test(wNarrow));

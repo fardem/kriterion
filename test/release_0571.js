@@ -115,9 +115,10 @@ async function run() {
     check('„Ablehnung“ und „Ansichten“ stehen je mit ihren Feldern in einem eigenen Behaelter',
       groups.includes(DE['list.rejection']) && groups.includes(DE['list.views']) &&
       !!w.document.querySelector('.fgroup > #f-rejected') &&
-      /\.fgroup \{ display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-left: 12px; \}/.test(css), groups.join(' | '));
+      /\.fgroup \{ display: flex; align-items: baseline; gap: 10px; min-width: 0; \}/.test(css) &&
+      /\.frow > :has\(\+ \.fgroup\) \{ margin-right: 12px; \}/.test(css), groups.join(' | '));
     check('Am Telefon loesen sich die Behaelter ins Raster auf; „★ Favoriten“ steht in der dritten Spalte',
-      /\.fgroup \{ display: contents; \}/.test(narrowCss) && /\.frow > \.pill-fav \{ grid-column: 3; margin-left: 0; \}/.test(narrowCss) &&
+      /\.fgroup \{ display: contents; \}/.test(narrowCss) && /\.frow > \.pill-fav \{ grid-column: 3; \}/.test(narrowCss) &&
       /\.fgroup > \.pills \{ grid-column: 2 \/ -1; \}/.test(narrowCss), 'grid');
     const row = w.document.getElementById('f-rejected');
     let left = 0;
@@ -519,8 +520,8 @@ async function run() {
       /fv-tail">[^<]*\.pdf</.test(mid('Ein_sehr_langer_Dateiname_der_nicht_passt_2026.pdf')) && mid('kurz.pdf') === 'kurz.pdf' &&
       /\.fv-head \{[^}]*text-overflow: ellipsis/.test(css), mid('kurz.pdf'));
     check('Am Telefon die Angabe des Ordners in einer zweiten Zeile; Spalte „Typ“ 10,7rem, Abstand ohne margin-right',
-      /\.afolder-meta \{ flex: 1 0 100%; margin-left: 46px; \}/.test(narrowCss) &&
-      /\.alist \{ --acols: 32px minmax\(0, 1fr\) 10\.7rem 4\.6rem 5\.8rem; \}/.test(css) &&
+      /\.afolder-meta \{ flex: 1 1 calc\(100% - 46px\); margin-left: 46px; \}/.test(narrowCss) &&
+      /\.alist \{ --acols: 32px minmax\(7rem, 1fr\) 10\.7rem 4\.6rem 5\.8rem; \}/.test(css) &&
       /\.alist \.apic \{ grid-row: span 2; \}/.test(narrowCss), 'DA2 DA3');
     w.close();
   }
@@ -564,7 +565,7 @@ async function run() {
   {
     check('Links und rechts 16 px, mittig ohne translateX; mit Dialog oben',
       /\.toast \{ position: fixed; bottom: calc\(22px \+ env\(safe-area-inset-bottom\)\); left: 16px; right: 16px; margin: 0 auto; width: fit-content;/.test(css) &&
-      !/translateX/.test((css.match(/\.toast \{[^}]*\}/) || [''])[0]) && /body \.toast\.top \{ top: calc\(16px \+ env\(safe-area-inset-top\)\); bottom: auto; \}/.test(css),
+      !/translateX/.test((css.match(/\.toast \{[^}]*\}/) || [''])[0]) && /body \.toast\.top, body:has\(\.backdrop\) \.toast \{ top: calc\(16px \+ env\(safe-area-inset-top\)\); bottom: auto; \}/.test(css),
       (css.match(/\.toast \{[^}]*\}/) || [''])[0].slice(0, 160));
     const { w } = overview();
     await until(w, overviewReady, 3000, 'die Uebersicht');

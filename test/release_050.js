@@ -343,6 +343,37 @@ async function run() {
     check('Mit dem Ordner gehen die Zeilen', inDb(d => d.prepare('SELECT COUNT(*) AS n FROM folder_open WHERE folder_id = ?')
       .get(fid).n) === 0);
   }
+
+  group('Account loeschen: offene Ordner und Stellen im Video gehen mit');
+  {
+    const item = (await as('uploader', 'POST', '/api/items', { title: 'Geteilt' })).content.id;
+    const clip = byName((await upload('uploader', item, [{ name: 'film.mp4', content: withHead(MP4_HEAD, 5000) }])).content)['film.mp4'];
+    const fid = (await as('uploader', 'POST', `/api/items/${item}/folders`, { name: 'Gemeinsam' })).content.folders[0].id;
+    for (const who of ['uploader', 'stranger']) {
+      await as(who, 'PUT', `/api/folders/${fid}/open`, { open: true });
+      await as(who, 'PUT', '/api/video-positions', { kind: 'file', id: clip.id, seconds: 42, duration: 100 });
+    }
+    const idOf = (user) => inDb(d => d.prepare('SELECT id FROM users WHERE username = ?').get(user).id);
+    const gone = idOf(NAMES.stranger), stays = idOf(NAMES.uploader);
+    const rows = (id) => inDb(d => ['folder_open', 'video_positions']
+      .map(table => d.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).get(id).n));
+    const before = rows(gone), other = rows(stays);
+    await as('owner', 'POST', '/api/confirm', { password: pw(NAMES.owner), purpose: 'remove', target: gone });
+    const removed = await as('owner', 'DELETE', `/api/users/${gone}?entries=0&posts=0`);
+    check('Beide Tabellen enthalten keine Zeile des geloeschten Accounts mehr, die des anderen bleiben',
+      before.every(n => n > 0) && removed.status === 200 && equal(rows(gone), [0, 0]) && other.every(n => n > 0) && equal(rows(stays), other),
+      `${before} ${removed.status} ${removed.content?.error || ''} ${rows(gone)} ${other} ${rows(stays)}`);
+
+    await stop();
+    inDb(d => {
+      d.prepare('INSERT OR IGNORE INTO folder_open (user_id, folder_id) VALUES (?, ?)').run(gone, fid);
+      d.prepare('INSERT OR IGNORE INTO video_positions (user_id, attachment_id, seconds) VALUES (?, ?, 42)').run(gone, clip.id);
+    });
+    delete NAMES.stranger;
+    await start();
+    check('Reste frueher geloeschter Accounts raeumt der Start ab', equal(rows(gone), [0, 0]) && equal(rows(stays), other),
+      `${rows(gone)} ${rows(stays)}`);
+  }
   await stop();
   fs.rmSync(dir, { recursive: true, force: true });
 

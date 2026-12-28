@@ -75,6 +75,20 @@ const offline = () => new Error(t('login.serverUnreachable'));
 /* Fotos je Anfrage, gleich `PHOTO_COUNT` in server.js. Der Server prueft selbst,
    weil die Route auch ohne Browser erreichbar ist. */
 const PHOTO_COUNT = 40;
+/* Viele Proxys lassen je Anfrage 100 MB durch. */
+const PHOTO_BUNDLE_BYTES = 50 * 1048576;
+function photoBundles(files) {
+  const bundles = [];
+  let bytes = 0;
+  for (const f of files) {
+    const last = bundles[bundles.length - 1];
+    bytes += f.size;
+    if (last && last.length < PHOTO_COUNT && bytes <= PHOTO_BUNDLE_BYTES) { last.push(f); continue; }
+    bundles.push([f]);
+    bytes = f.size;
+  }
+  return bundles;
+}
 /* Die Grenzen beim Hochladen in MB; die Werte kommen aus GET /api/settings. */
 let UPLOAD_LIMITS = { photo: 30, commentImage: 20, video: 20, commentVideo: 20, audio: 50, attachment: 50, file: 2048 };
 let UPLOAD_LIMIT_RANGES = {};
@@ -178,6 +192,7 @@ function fmtBytes(b) {
   return number(b/Math.pow(1024,i), i?1:0) + ' ' + u[i];
 }
 const today = () => new Date().toLocaleDateString('sv-SE');
+const DATE_MIN = '1970-01-01';   // wie FIRST_DAY in server.js
 
 /* Groesse der Exportdatei aus den Teilen in `stats.export`, je nach Schalter. */
 function exportSum(ex, s) {
@@ -207,11 +222,25 @@ function csrfHeader() {
    Kriterion traegt einen Text. */
 const proxyAnswer = (status) => (status === 413 ? t('error.proxyTooLarge')
   : status === 403 ? t('error.proxyDenied') : '');
+const statusText = (status) => proxyAnswer(status) || t('error.serverStatus', { status });
+
+/* Nach Accept-Language waehlt der Server die Sprache, wenn der Benutzer keine gewaehlt hat. */
+const requestOptions = (method) => ({ method, credentials: 'same-origin',
+  headers: { 'Accept-Language': LANGUAGE, ...csrfHeader() } });
+
+/* Anfrage vor der Anmeldung. `error`: Grund der Absage; `wait`: Sekunden bis zum Ende der Sperre. */
+async function publicPost(url, body) {
+  const opts = requestOptions('POST');
+  opts.headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { ...opts, body: JSON.stringify(body) });
+  const j = (await res.json().catch(() => null)) || {};
+  return { ok: res.ok, status: res.status, j, error: res.ok ? '' : j.error || statusText(res.status),
+    wait: res.status === 429 ? Number(j.retryIn) || 0 : 0 };
+}
+const signedIn = () => fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json()).then(s => !!s.authenticated);
 
 async function api(method, url, body, isForm = false) {
-  /* Nach diesem Header waehlt der Server die Sprache, wenn der Benutzer keine gewaehlt hat. */
-  const opts = { method, credentials: 'same-origin',
-                 headers: { 'Accept-Language': LANGUAGE, ...csrfHeader() } };
+  const opts = requestOptions(method);
   if (body !== undefined) {
     if (isForm) opts.body = body;
     else { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
@@ -219,11 +248,9 @@ async function api(method, url, body, isForm = false) {
   const res = await fetch(url, opts).catch(() => { throw offline(); });
   if (res.status === 401) { showLogin(await sessionEndText(res)); throw new Error(SESSION_GONE); }
   if (!res.ok) {
-    let m = t('error.serverStatus', { status: res.status });
     let j = null;
     try { j = await res.json(); } catch {}
-    if (j && j.error) m = j.error;
-    else m = proxyAnswer(res.status) || m;
+    const m = (j && j.error) || statusText(res.status);
     // Status und Rumpf fuer Aufrufer, die nach der Absage den Weg wechseln.
     throw Object.assign(new Error(m), { status: res.status, data: j });
   }
@@ -234,6 +261,9 @@ const listText = (parts) => {
   try { return new Intl.ListFormat(LOCALE, { type: 'conjunction' }).format(parts); }
   catch { return parts.join(', '); }
 };
+const NAMES_LISTED = 5;
+const someNames = (names) => listText(names.length <= NAMES_LISTED ? names
+  : [...names.slice(0, NAMES_LISTED), t('entry.sumOthers', { n: names.length - NAMES_LISTED })]);
 
 /* ---- Entwuerfe ---- */
 /* sessionStorage wirft im privaten Fenster; dann gilt nichts als gespeichert. */
@@ -250,6 +280,12 @@ function draftWrite(what, text) {
   if (String(text || '').trim()) tabStore.set(draftKey(what), text);
   else tabStore.drop(draftKey(what));
 }
+/* Entwurf eines Feldes mit dem Text, auf dem er beruht. `data-changed` liest beforeunload. */
+function draftTrack(field, what, changed, before) {
+  draftWrite(what, changed ? JSON.stringify({ text: field.value, before }) : '');
+  if (changed) field.dataset.changed = '1'; else delete field.dataset.changed;
+}
+const draftParse = (what) => { try { return JSON.parse(draftRead(what)); } catch { return null; } };
 function draftsClear() {
   tabStore.keys().filter(k => k.startsWith(DRAFT_PREFIX)).forEach(tabStore.drop);
 }
@@ -272,14 +308,17 @@ async function signOut() {
 /* ---- Ungespeicherte Karten ---- */
 /* Verglichen wird mit dem Wert beim ersten Fokus; so zaehlen auch spaeter gezeichnete Felder. */
 const WATCH_START = new WeakMap();
-const watchField = (f) => !!f.matches?.('.input, textarea') && f.tagName !== 'SELECT' && !/^(checkbox|radio|file)$/.test(f.type);
-document.addEventListener('focusin', (e) => {
-  const card = e.target.closest?.('.sys-card[data-watch]');
-  if (!card || !watchField(e.target)) return;
+// Das Codefeld beim Einschalten des zweiten Faktors gehoert zu keinem gespeicherten Wert.
+const watchField = (f) => !!f.matches?.('.input:not(#two-factor-check), textarea') && f.tagName !== 'SELECT' &&
+  !/^(checkbox|radio|file)$/.test(f.type);
+function watchStart(field) {
+  const card = field.closest?.('.sys-card[data-watch]');
+  if (!card || !watchField(field)) return;
   if (!WATCH_START.has(card)) WATCH_START.set(card, new Map());
   const start = WATCH_START.get(card);
-  if (!start.has(e.target)) start.set(e.target, e.target.value);
-}, true);
+  if (!start.has(field)) start.set(field, field.value);
+}
+document.addEventListener('focusin', (e) => watchStart(e.target), true);
 document.addEventListener('input', (e) => {
   const card = e.target.closest?.('.sys-card[data-watch]');
   if (!card || !watchField(e.target)) return;
@@ -294,6 +333,21 @@ function watchReset(inside) {
   card.classList.remove('unsaved');
 }
 const unsavedCards = () => [...document.querySelectorAll('.sys-card[data-watch].unsaved')];
+const discardBox = () => confirmBox(t('card.discardAsk'), t('card.discardHint'), t('card.discard'), 'danger');
+/* Uebernimmt nach dem Neuzeichnen geaenderte Felder und offene Wiederherstellungscodes aus den alten Karten.
+   Eine gespeicherte Karte nimmt watchReset() vorher aus; `data-watch` trennt die Sprachen des Vokabulars. */
+function keepInput(old) {
+  for (const card of old ? old.querySelectorAll('.sys-card[data-watch]') : [])
+    for (const [f, start] of WATCH_START.get(card) || []) {
+      const field = f.id && f.value !== start && card.contains(f) ? document.getElementById(f.id) : null;
+      if (field?.closest('.sys-card')?.dataset.watch !== card.dataset.watch) continue;
+      watchStart(field);
+      field.value = f.value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  const codes = old?.querySelector('#two-factor-codebox .codes-copy')?.dataset.copy;
+  if (codes) showAgainCodes(codes.split('\n'));
+}
 
 /* Erfolg und Hinweise stehen nach Laenge: 60 ms je Zeichen, 2,6 bis 8 s. */
 const TOAST_MS = { min: 2600, max: 8000, perSign: 60, withButton: 6000 };
@@ -417,10 +471,18 @@ function splitUrl(u) {
   } catch { return { dom: u, path: '' }; }
 }
 
-/* Sterne, Skala fest 1-5. */
-function stars(value, onPick) {
+/* Schalter: Farbe und Ansage zusammen. */
+function setPressed(b, on) {
+  b.classList.toggle('on', !!on);
+  b.setAttribute('aria-pressed', String(!!on));
+}
+
+/* Sterne, Skala fest 1-5. `label` ist der Name der Reihe fuer den Screenreader. */
+function stars(value, onPick, label) {
   const w = document.createElement('span');
   w.className = 'stars';
+  const words = value ? t('entry.starsOf', { n: value }) : t('entry.notRatedYet');
+  const say = (attrs) => Object.entries(attrs).forEach(([k, v]) => w.setAttribute(k, v));
   for (let i = 1; i <= 5; i++) {
     const s = document.createElement('span');
     s.className = 'star' + (i <= value ? ' on' : '');
@@ -428,7 +490,9 @@ function stars(value, onPick) {
     s.dataset.v = i;
     w.appendChild(s);
   }
-  if (!onPick) { w.classList.add('read'); return w; }
+  if (!onPick) { w.classList.add('read'); say({ role: 'img', 'aria-label': `${label}: ${words}` }); return w; }
+  say({ role: 'slider', tabindex: 0, 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 5,
+    'aria-valuenow': value || 0, 'aria-valuetext': words });
   // Nur `.star`, nicht alle Kinder: sonst faerbt sich das × als sechstes Kind
   // beim Darueberfahren mit.
   const stars = () => [...w.querySelectorAll('.star')];
@@ -441,6 +505,21 @@ function stars(value, onPick) {
     stars().forEach((s, i) => s.classList.toggle('on', i < value));
   });
   w.addEventListener('click', e => { if (e.target.dataset.v) onPick(+e.target.dataset.v); });
+  // Fokus nur per Tastatur: nach einem Klick sollen die Pfeile weiter Fotos blaettern.
+  w.addEventListener('mousedown', () => {
+    w.removeAttribute('tabindex');
+    setTimeout(() => { w.tabIndex = 0; });
+  });
+  let at = value || 0;   // schneller getippt, als der Server antwortet
+  w.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const step = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (!step && !/^[1-5]$/.test(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();   // die Pfeile blaettern sonst die Fotos
+    const next = step ? at + step : +e.key;
+    if (next >= 1 && next <= 5 && next !== at) onPick(at = next);
+  });
   return w;
 }
 
@@ -515,6 +594,11 @@ new MutationObserver((list) => {
   for (const r of list) {
     r.addedNodes.forEach((bd) => {
       if (!bd.classList?.contains('backdrop')) return;
+      const modal = bd.querySelector('.modal');
+      modal?.setAttribute('role', 'dialog');
+      modal?.setAttribute('aria-modal', 'true');
+      modal?.setAttribute('aria-label', modal.querySelector('h2')?.textContent || '');
+      dialogsInert();
       const mark = ++dialogRuns;
       DIALOG_MARK.set(bd, { mark, url: location.href });
       pushDialog(mark);
@@ -523,6 +607,7 @@ new MutationObserver((list) => {
       const m = bd.classList?.contains('backdrop') && DIALOG_MARK.get(bd);
       // Spaeter: hat ein Link im Dialog die Adresse gewechselt, bleibt der Eintrag stehen.
       if (m) setTimeout(() => {
+        dialogsInert();
         if (history.state?.dialog !== m.mark || location.href !== m.url) return;
         DIALOG_POP_SKIP++;
         history.back();
@@ -547,26 +632,52 @@ window.addEventListener('popstate', (e) => {
   if (top.isConnected) pushDialog(mark);
 });
 
+/* Hinter dem obersten Dialog ist alles gesperrt, ausser Meldungen. Aufgehoben wird nur, was hier
+   gesperrt wurde: unter dem Vollbild sperrt openLightbox(). */
+let DIALOG_INERT = [];
+function dialogsInert() {
+  DIALOG_INERT.forEach(el => el.removeAttribute('inert'));
+  const top = [...document.querySelectorAll('body > .backdrop')].pop();
+  DIALOG_INERT = !top ? [] : [...document.body.children]
+    .filter(el => el !== top && !el.hasAttribute('inert') && !el.classList.contains('toast'));
+  DIALOG_INERT.forEach(el => el.setAttribute('inert', ''));
+}
+/* Vor der Anmeldeseite; gleich entsperren, sonst nimmt ihr erstes Feld den Fokus nicht an. */
+function clearLayers() {
+  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());
+  dialogsInert();
+}
+
 /* `cancel`: Ergebnis bei Klick auf den Hintergrund und bei Escape. `keys` sieht
    jede Taste vor Escape und gibt true zurueck, wenn es sie behandelt hat. */
 function openModal(html, atClose, cancel, keys) {
+  const opener = document.activeElement;
   const bd = document.createElement('div');
   bd.className = 'backdrop';
   bd.innerHTML = html;
   document.body.appendChild(bd);
+  // Rueckfall, wenn der Aufrufer kein Element im Dialog waehlt.
+  const modal = bd.querySelector('.modal');
+  modal.tabIndex = -1;
+  modal.focus({ preventScroll: true });
   const done = (v) => {
     document.removeEventListener('keydown', onKey, true);
     bd.remove();
+    dialogsInert();
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
     atClose(v);
   };
+  // „Abbrechen“ ist gesperrt, solange die Anfrage laeuft; dann schliesst auch das hier nicht.
+  const leave = () => { if (!bd.querySelector('[data-no]')?.disabled) done(cancel); };
   const onKey = (e) => {
     // Escape schliesst nur den obersten Dialog, nicht auch den darunter.
     if (bd !== [...document.querySelectorAll('body > .backdrop')].pop()) return;
-    if (keys && keys(e, done)) return;
-    if (e.key === 'Escape') done(cancel);
+    // Dasselbe Enter loeste sonst den Knopf aus, auf dem der naechste Dialog den Fokus setzt.
+    if (keys && keys(e, done)) return e.preventDefault();
+    if (e.key === 'Escape') leave();
   };
   document.addEventListener('keydown', onKey, true);
-  bd.onclick = (e) => { if (fromBackdrop(e, bd)) done(cancel); };
+  bd.onclick = (e) => { if (fromBackdrop(e, bd)) leave(); };
   return { bd, done };
 }
 
@@ -624,7 +735,8 @@ function nameBox(title, text, fallback = '', okLabel = t('dialog.save'), maxLeng
     const field = bd.querySelector('#nb-name'), yes = bd.querySelector('[data-yes]');
     const take = async () => {
       const w = field.value.trim();
-      if (!send || !w) return done(w || null);
+      if (!w) return fieldError(field, t('dialog.viewNameMissing'));
+      if (!send) return done(w);
       if (yes.disabled) return;
       yes.disabled = true;
       const error = await send(w);
@@ -641,15 +753,16 @@ function nameBox(title, text, fallback = '', okLabel = t('dialog.save'), maxLeng
 // Eine Funktion, weil die Sprache beim Laden des Skripts noch nicht feststeht.
 const confirmReason = () => t('dialog.appWideHint');
 
-/* `withCode`: zweites Feld fuer den Code des zweiten Faktors. */
-function passwordDialog(title, event, reason, withCode) {
+/* `withCode`: zweites Feld fuer den Code des zweiten Faktors. `send(value)` laeuft bei offenem Dialog;
+   geliefert wird seine Antwort, sonst null. Ein falsches Passwort oder ein falscher Code steht am Feld. */
+function passwordDialog(title, event, reason, withCode, send) {
   return new Promise(resolve => {
     const { bd, done } = openModal(`<div class="modal"><h2>${esc(title)}</h2>
       <p>${esc(event)}</p>
       ${reason ? `<p class="desc" style="margin:0">${esc(reason)}</p>` : ''}
-      <div class="field" style="margin:0"><label>${tH('dialog.yourPassword')}</label>
+      <div class="field" style="margin:0"><label for="confirm-pass">${tH('dialog.yourPassword')}</label>
         <input class="input" id="confirm-pass" type="password" autocomplete="current-password"></div>
-      ${withCode ? `<div class="field" style="margin:10px 0 0"><label>${tH('dialog.twoFactorCode')}</label>
+      ${withCode ? `<div class="field" style="margin:10px 0 0"><label for="confirm-code">${tH('dialog.twoFactorCode')}</label>
         <input class="input" id="confirm-code" inputmode="text" autocomplete="one-time-code"
           autocapitalize="characters" spellcheck="false" maxlength="16"></div>` : ''}
       <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('dialog.cancel')}</button>
@@ -657,39 +770,46 @@ function passwordDialog(title, event, reason, withCode) {
       resolve, null);
     const field = bd.querySelector('#confirm-pass');
     const codeField = bd.querySelector('#confirm-code');
-    const value = () => ({ password: field.value, ...(codeField ? { code: codeField.value } : {}) });
-    bd.querySelector('[data-no]').onclick = () => done(null);
-    bd.querySelector('[data-yes]').onclick = () => done(value());
+    const yes = bd.querySelector('[data-yes]'), no = bd.querySelector('[data-no]');
+    const take = async () => {
+      if (yes.disabled) return;
+      yes.disabled = no.disabled = true;
+      try { done(await send({ password: field.value, ...(codeField ? { code: codeField.value } : {}) })); }
+      catch (e) {
+        // 403 und 429 gelten der Eingabe, ohne Status fehlt die Verbindung; alles andere steht nicht in diesem Dialog.
+        if (e.message !== SESSION_GONE && [undefined, 403, 429].includes(e.status)) {
+          fieldError(e.data?.twoFactor && codeField ? codeField : field, e.message);
+          logFresh();
+        } else { done(null); if (e.message !== SESSION_GONE) toast(e.message, true); }
+      }
+      yes.disabled = no.disabled = false;
+    };
+    no.onclick = () => done(null);
+    yes.onclick = take;
     for (const el of [field, codeField]) {
-      if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') done(value()); });
+      if (el) el.addEventListener('keydown', e => { if (e.key === 'Enter') take(); });
     }
     field.focus();
   });
 }
 
 // Ob das Codefeld erscheint, meldet der Server über TWO_FACTOR.
-const confirmField = (title, event) => passwordDialog(title, event,
-  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR);
+const confirmField = (title, event, send) => passwordDialog(title, event,
+  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR, send);
 
 /* Fuer die Einstellungen des zweiten Faktors: ohne Hinweis, Codefeld nach `withCode`. */
-const confirmFieldFree = (title, event, withCode) =>
-  passwordDialog(title, event, '', withCode === true);
+const confirmFieldFree = (title, event, withCode, send) =>
+  passwordDialog(title, event, '', withCode === true, send);
 
 /* Ein Dialog und eine Anfrage bestaetigen mehrere Ziele. */
 async function confirmTwiceMany(purpose, targets, title, event) {
-  const input = await confirmField(title, event);
-  if (input === null) return false;
-  try { await api('POST', '/api/confirm', { ...input, purpose, targets }); }
-  catch (e) { toast(e.message, true); return false; }
-  return true;
+  return await confirmField(title, event,
+    (input) => api('POST', '/api/confirm', { ...input, purpose, targets })) !== null;
 }
 
 async function secondConfirm(purpose, target, title, event) {
-  const input = await confirmField(title, event);
-  if (input === null) return false;
-  try { await api('POST', '/api/confirm', { ...input, purpose, target: target ?? null }); }
-  catch (e) { toast(e.message, true); return false; }
-  return true;
+  return await confirmField(title, event,
+    (input) => api('POST', '/api/confirm', { ...input, purpose, target: target ?? null })) !== null;
 }
 
 /* Passwortfeld statt prompt(): prompt() zeigt das Passwort im Klartext. */
@@ -701,13 +821,15 @@ function newPasswordDialog(title, sentence) {
       <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('dialog.cancel')}</button>
       <button class="btn btn-accent" data-yes>${tH('dialog.setPassword')}</button></div></div>`,
       resolve, null,
-      (e, shut) => {
+      (e) => {
         if (e.key !== 'Enter' || document.activeElement !== field) return false;
-        shut(field.value || null); return true;
+        take(); return true;
       });
     const field = bd.querySelector('#np-pass');
+    const take = () => (field.value.length < MIN_PASSWORD
+      ? fieldError(field, t('login.passwordTooShort', { min: MIN_PASSWORD })) : done(field.value));
+    bd.querySelector('[data-yes]').onclick = take;
     bd.querySelector('[data-no]').onclick = () => done(null);
-    bd.querySelector('[data-yes]').onclick = () => done(field.value || null);
     field.focus();
   });
 }
@@ -725,9 +847,7 @@ function userDeleteDialog(name, number, b) {
       ...countWord(b.files, t('dialog.file'), t('dialog.files')),
       ...countWord(b.folders, t('dialog.folder'), t('dialog.folders'))
     ];
-    const bd = document.createElement('div');
-    bd.className = 'backdrop';
-    bd.innerHTML = `<div class="modal" id="delete-user"><h2>${tH('dialog.deleteUserAsk', { name: name })}</h2>
+    const { bd, done } = openModal(`<div class="modal" id="delete-user"><h2>${tH('dialog.deleteUserAsk', { name: name })}</h2>
       <p>${tH('dialog.nameFreedHint', { name: name, number: Number(number) })}</p>
       ${b.entries ? `<label class="ex-files"><input type="checkbox" id="bl-entries">
         ${tH('dialog.deleteAlso', { entries: b.entries, thing: vThing(b.entries), name: name,
@@ -736,18 +856,13 @@ function userDeleteDialog(name, number, b) {
         ${tH('dialog.postsOfOthers', { name: name, thing: vThing(2) })} ${esc(posts.join(', '))}</label>` : ''}
       <p>${tH('dialog.lockInsteadHint')}</p>
       <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('dialog.cancel')}</button>
-      <button class="btn btn-danger" data-yes>${tH('dialog.deleteUser')}</button></div></div>`;
-    document.body.appendChild(bd);
-    const done = v => { document.removeEventListener('keydown', onKey, true); bd.remove(); resolve(v); };
+      <button class="btn btn-danger" data-yes>${tH('dialog.deleteUser')}</button></div></div>`, resolve, null);
     const take = () => done({
       entries: !!bd.querySelector('#bl-entries')?.checked,
       posts: !!bd.querySelector('#bl-posts')?.checked
     });
     bd.querySelector('[data-no]').onclick = () => done(null);
     bd.querySelector('[data-yes]').onclick = take;
-    bd.onclick = e => { if (fromBackdrop(e, bd)) done(null); };
-    const onKey = e => { if (e.key === 'Escape') done(null); };
-    document.addEventListener('keydown', onKey, true);
     bd.querySelector('[data-no]').focus();
   });
 }
@@ -780,7 +895,7 @@ function browserLanguage(codes) {
 
 /* Erste Einrichtung. `asList`: die Sprachen als Auswahlliste, weil die Leiste nicht in eine Zeile passt. */
 function showSetup(errMsg, name = '', asList = false) {
-  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());
+  clearLayers();
   document.body.classList.remove('lb-open');
   document.body.classList.add('login');
   document.documentElement.style.fontSize = '';
@@ -832,15 +947,10 @@ function showSetup(errMsg, name = '', asList = false) {
     if (p1.value !== p2.value) return showSetup(t('login.passwordsDiffer'), u.value);
     b.disabled = true; b.textContent = t('login.settingUp');
     try {
-      const res = await fetch('/api/setup', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: u.value, password: p1.value, ...(SETUP_LANGUAGE ? { language: SETUP_LANGUAGE } : {}) })
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        return showSetup(j.error || t('login.setupFailed'), u.value);
-      }
+      const { ok, error } = await publicPost('/api/setup',
+        { user: u.value, password: p1.value, ...(SETUP_LANGUAGE ? { language: SETUP_LANGUAGE } : {}) });
+      if (!ok) return showSetup(error, u.value);
+      setupNeeded = false;
       location.hash = '#/';
       start();
     } catch { showSetup(t('login.serverUnreachable'), u.value); }
@@ -865,8 +975,9 @@ const waitText = (seconds) => (seconds >= 60
 /* `wait`: Sekunden bis zum Ende der Sperre nach Fehlversuchen; so lange ist „Anmelden“ gesperrt. */
 function showLogin(errMsg, name = '', wait = 0) {
   if (AFTER_LOGIN_PATTERN.test(location.hash || '')) tabStore.set(AFTER_LOGIN_KEY, location.hash);
+  LINK_OPEN = false;
   LIGHTBOX_CLOSE?.(true);
-  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());
+  clearLayers();
   document.body.classList.remove('lb-open');
   // Nur auf der Anmeldeseite teilen sich Inhalt und Versionszeile die Fensterhoehe.
   document.body.classList.add('login');
@@ -910,18 +1021,9 @@ function showLogin(errMsg, name = '', wait = 0) {
     if (b.disabled) return;
     b.disabled = true; b.textContent = t('login.signingIn');
     try {
-      const res = await fetch('/api/login', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ user: u.value, password: p.value })
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        showLogin(j.error || t('login.failed'), u.value, res.status === 429 ? Number(j.retryIn) || 0 : 0);
-        return;
-      }
-      const j = await res.json().catch(() => ({}));
-      if (j.twoFactor) return showSecondFactor(j.ticket);
+      const { ok, j, error, wait } = await publicPost('/api/login', { user: u.value, password: p.value });
+      if (!ok) return showLogin(error, u.value, wait);
+      if (j.twoFactor) return showSecondFactor(j.ticket, u.value);
       location.hash = afterLogin();
       start();
     } catch { showLogin(t('login.serverUnreachable'), u.value); }
@@ -931,8 +1033,8 @@ function showLogin(errMsg, name = '', wait = 0) {
   (name ? p : u).focus();
 }
 
-/* Zweiter Schritt der Anmeldung; `ticket` kommt von /api/login. */
-function showSecondFactor(ticket, errMsg) {
+/* Zweiter Schritt der Anmeldung; `ticket` kommt von /api/login, `name` steht danach wieder auf der Anmeldeseite. */
+function showSecondFactor(ticket, name = '', errMsg = '') {
   document.body.classList.add('login');
   document.documentElement.style.fontSize = '';
   app.innerHTML = `<div class="login-screen"><div class="login-card">
@@ -945,27 +1047,24 @@ function showSecondFactor(ticket, errMsg) {
         autocapitalize="characters" spellcheck="false" maxlength="16"></div>
     <button class="btn btn-accent" id="two-factor-send">${tH('login.signIn')}</button>
     <p class="sub" style="margin:14px 0 0">${tH('login.noPhoneHint')}</p>
+    <p class="sub" style="margin:14px 0 0"><a href="#" id="two-factor-back">${tH('login.backToSignIn')}</a></p>
   </div></div>`;
   document.title = TITLE_PUBLIC;
   const c = document.getElementById('two-factor-code'), b = document.getElementById('two-factor-send');
+  document.getElementById('two-factor-back').onclick = (e) => { e.preventDefault(); showLogin('', name); };
   const submit = async () => {
     b.disabled = true; b.textContent = t('login.signingIn');
     try {
-      const res = await fetch('/api/login/second', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticket, code: c.value })
-      });
-      if (!res.ok) {
-        const j = await res.json().catch(() => ({}));
-        /* Mit neuem `ticket` war nur der Code falsch und ein weiterer Versuch
-           ist offen; ohne geht es zurueck zur Anmeldung. */
-        if (j.ticket) return showSecondFactor(j.ticket, j.error || t('login.codeWrong'));
-        return showLogin(j.error || t('server.sessionExpired'));
+      const { ok, j, error, wait } = await publicPost('/api/login/second', { ticket, code: c.value });
+      if (!ok) {
+        /* Mit neuem `ticket` war nur der Code falsch; ohne `j.error` kam die Anfrage nicht bis
+           Kriterion, und das alte gilt weiter. Sonst geht es zurueck zur Anmeldung. */
+        if (j.ticket || !j.error) return showSecondFactor(j.ticket || ticket, name, error);
+        return showLogin(error, name, wait);
       }
       location.hash = afterLogin();
       start();
-    } catch { showSecondFactor(ticket, t('login.serverUnreachable')); }
+    } catch { showSecondFactor(ticket, name, t('login.serverUnreachable')); }
   };
   b.onclick = submit;
   c.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
@@ -1007,15 +1106,9 @@ function showRequest(errMsg, values = {}) {
     if (fault) return showRequest(fault, { name: n.value, address: m.value });
     b.disabled = true; b.textContent = t('login.sending');
     try {
-      const res = await fetch('/api/signup', {
-        method: 'POST', credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: n.value, address: m.value })
-      });
-      const j = await res.json().catch(() => ({}));
+      const { ok, j, error } = await publicPost('/api/signup', { name: n.value, address: m.value });
       /* Zurueck ins Formular nur bei Rate Limit oder Ausfall. */
-      if (!res.ok) return showRequest(j.error || t('login.requestFailed'),
-        { name: n.value, address: m.value });
+      if (!ok) return showRequest(error, { name: n.value, address: m.value });
       showRequestThanks(j.message);
     } catch { showRequest(t('login.serverUnreachable'), { name: n.value, address: m.value }); }
   };
@@ -1042,22 +1135,19 @@ async function showConfirm(key) {
     ${BRAND_LINE()}
     <p class="sub">${tH('login.linkChecking')}</p></div></div>`;
   document.title = TITLE_PUBLIC;
-  let res, j = {};
+  // Wer schon zurueckgegangen ist, behaelt seine Ansicht.
+  const here = () => location.hash.endsWith(key);
+  let answer;
   try {
-    res = await fetch('/api/signup/confirm', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key })
-    });
-    j = await res.json().catch(() => ({}));
+    answer = await publicPost('/api/signup/confirm', { key });
   } catch {
     /* Ohne Netz bleibt der Schluessel in der Adresse; ein Neuladen versucht es
        erneut. */
-    return draw(false, t('login.serverUnreachable'), true);
+    return here() && draw(false, t('login.serverUnreachable'), true);
   }
-  if (!res.ok) return draw(false, j.error || t('login.confirmLinkExpired'),
-    res.status !== 400);
-  location.hash = '#/';
+  if (!here()) return;
+  if (!answer.ok) return draw(false, answer.error, answer.status !== 400);
+  history.replaceState(null, '', '#/');
   draw(true, '');
 
   function draw(good, message, again) {
@@ -1071,16 +1161,36 @@ async function showConfirm(key) {
     </div></div>`;
     const fresh = document.getElementById('confirm-again');
     if (fresh) fresh.onclick = () => showConfirm(key);
-    document.getElementById('confirm-back').onclick = (e) => {
-      e.preventDefault(); location.hash = '#/'; showLogin();
-    };
+    document.getElementById('confirm-back').onclick = (e) => { e.preventDefault(); leaveLink(); };
   }
+}
+
+/* Weg von einem Einladungs- oder Bestaetigungslink: mit gueltiger Sitzung in die Uebersicht, sonst zur Anmeldung. */
+async function leaveLink(errMsg = '', notice = '') {
+  history.replaceState(null, '', '#/');
+  if (!await signedIn().catch(() => false)) return showLogin(errMsg);
+  await start();
+  if (notice) toast(notice);
+}
+
+// Seit openLink() bis zur Anmeldung oder Anwendung; die Adresse nennt den Link nach dem Bestaetigen nicht mehr.
+let LINK_OPEN = false;
+/* Oeffnet den Einladungs- oder Bestaetigungslink aus der Adresse; false, wenn dort keiner steht. */
+function openLink() {
+  translateAddress();
+  const link = (location.hash || '').match(/^#\/(invite|confirm)\/([0-9a-f]{16,128})$/);
+  if (!link) return false;
+  LINK_OPEN = true;
+  VIEW_RUN++;
+  LIGHTBOX_CLOSE?.(true);
+  clearLayers();
+  document.body.classList.remove('lb-open');
+  if (link[1] === 'invite') showInvite(link[2]); else showConfirm(link[2]);
+  return true;
 }
 
 /* Der Link aus einer Einladung oder einer Rücksetzung. */
 async function showInvite(key) {
-  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());
-  document.body.classList.remove('lb-open');
   document.body.classList.add('login');
   document.documentElement.style.fontSize = '';
   app.innerHTML = `<div class="login-screen"><div class="login-card">
@@ -1088,21 +1198,18 @@ async function showInvite(key) {
     <p class="sub">${tH('login.linkChecking')}</p></div></div>`;
   document.title = TITLE_PUBLIC;
 
+  // Wer schon zurueckgegangen ist, behaelt seine Ansicht.
+  const here = () => location.hash.endsWith(key);
   let status;
   try {
-    const res = await fetch('/api/token/check', {
-      method: 'POST', credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token: key })
-    });
-    status = await res.json().catch(() => ({}));
+    const answer = await publicPost('/api/token/check', { token: key });
+    if (!here()) return;
+    status = answer.j;
     /* Nur 400 verwirft den Link; andere Fehler sind voruebergehend. */
-    if (res.status === 400) {
-      location.hash = '#/';
-      return showLogin(status.error || t('login.linkExpired'));
-    }
-    if (!res.ok) return later(status.error || t('login.linkCheckFailed'));
-  } catch { return later(t('login.serverUnreachable')); }
+    if (answer.status === 400)
+      return leaveLink(`${answer.error} ${t('login.linkUsedHint')}`, t('login.alreadySignedIn'));
+    if (!answer.ok) return later(answer.error);
+  } catch { return here() && later(t('login.serverUnreachable')); }
 
   const min = status.minPassword || MIN_PASSWORD;
   draw();
@@ -1145,20 +1252,12 @@ async function showInvite(key) {
       if (p1.value !== p2.value) return draw(t('login.passwordsDiffer'));
       b.disabled = true; b.textContent = t('login.settingPassword');
       try {
-        const res = await fetch('/api/token/redeem', {
-          method: 'POST', credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: key, password: p1.value })
-        });
-        if (!res.ok) {
-          const j = await res.json().catch(() => ({}));
-          return draw(j.error || t('login.passwordNotSet'));
-        }
-        const j = await res.json().catch(() => ({}));
+        const { ok, j, error } = await publicPost('/api/token/redeem', { token: key, password: p1.value });
+        if (!ok) return draw(error);
+        history.replaceState(null, '', '#/');
         /* Auch hier der zweite Faktor, sonst umginge der Ruecksetzlink ihn. */
-        if (j.twoFactor) { location.hash = '#/'; return showSecondFactor(j.ticket); }
+        if (j.twoFactor) return showSecondFactor(j.ticket, status.username);
         // Das Sitzungscookie ist schon gesetzt; der Link ist verbraucht.
-        location.hash = '#/';
         start();
       } catch { draw(t('login.serverUnreachable')); }
     };
@@ -1309,7 +1408,7 @@ function openBlock(name) {
   if (BLOCKS.closed.includes(name)) JUMPED.add(name);
   block.classList.remove('closed');
   const caret = block.querySelector('.bcaret');
-  if (caret) caret.textContent = '▾';
+  if (caret) { caret.textContent = '▾'; caret.setAttribute('aria-expanded', 'true'); }
   const sum = block.querySelector('.bsum');
   if (sum) sum.textContent = '';
 }
@@ -1326,7 +1425,9 @@ function setUpBlocksOut(item) {
       const handle = document.createElement('span');
       handle.className = 'bgrip'; handle.textContent = '⣿';
       handle.title = t('entry.moveBlock');
-      const arrow = document.createElement('span');
+      // Der ganze Kopf ist die Klickflaeche, dieser Knopf der Halt fuer die Tastatur.
+      const arrow = document.createElement('button');
+      arrow.type = 'button';
       arrow.className = 'bcaret';
       head.prepend(arrow);
       head.prepend(handle);
@@ -1343,7 +1444,10 @@ function setUpBlocksOut(item) {
       : BLOCKS.closed.includes(name) && !JUMPED.has(name);
     block.hidden = blockPathAfterState(name, item);
     block.classList.toggle('closed', closed);
-    head.querySelector('.bcaret').textContent = closed ? '▸' : '▾';
+    const caret = head.querySelector('.bcaret');
+    caret.textContent = closed ? '▸' : '▾';
+    caret.setAttribute('aria-expanded', String(!closed));
+    caret.setAttribute('aria-label', head.querySelector('.label').textContent);
     const sum = head.querySelector('.bsum');
     // Eine leere Kurzfassung bleibt leer: "()" waere eine Klammer um nichts. „Dateien“ ist eine Aufzaehlung.
     const short = closed ? blockSummary(name, item) : '';
@@ -1351,7 +1455,7 @@ function setUpBlocksOut(item) {
 
     // Klick auf die Kopfzeile klappt ein und aus.
     head.onclick = (e) => {
-      if (e.target.closest('button, input, select, a, .bgrip')) return;
+      if (e.target.closest('button:not(.bcaret), input, select, a, .bgrip')) return;
       if (afterState) {
         /* Nicht speichern: der Klick gilt nur fuer diese Ansicht. */
         if (GLANCE.has(name)) GLANCE.delete(name); else GLANCE.add(name);
@@ -1712,8 +1816,8 @@ const searchAddress = (template, text) => template.replace('%s', encodeURICompon
 // Erkennung (COMMENT_LINK) und Knotenbau (buildCommentNodes()) pruefen je fuer
 // sich; die zweite Pruefung greift nur, wenn die erste fehlerhaft ist.
 
-// Nur ausdruecklich Geschriebenes: http://, https:// und www.
-const COMMENT_LINK = /(https?:\/\/|www\.)\S+/gi;
+// Nur ausdruecklich Geschriebenes: http://, https://, www. und die Kurzform eines Verweises.
+const COMMENT_LINK = /(https?:\/\/|www\.|#\/item\/(?=\d))\S+/gi;
 
 // Nachlaufende Satzzeichen gehoeren nicht zur Adresse.
 const LINK_PUNCTUATION = '.,;:!?"\'»«…';
@@ -1737,11 +1841,33 @@ function trimLinkEnd(address) {
 const searchFold = (s) => String(s).toLowerCase().replace(/\u0307/g, '').replace(/\u0131/g, 'i')
   .replace(/\u00df/g, 'ss');
 
+/* Wie searchWords() in server.js. */
+const SEARCH_WORDS_MAX = 10;
+const SEARCH_PART = /["„“”«»]([^"„“”«»]*)(?:["„“”«»](?!\S)|$)|\S+/gu;
+function searchWords(raw) {
+  const words = [];
+  let joins = false, single = false;
+  for (const [part, exact] of String(raw ?? '').trim().matchAll(SEARCH_PART)) {
+    if (exact !== undefined) {
+      if (exact.trim()) words.push(exact.trim());
+      joins = false;
+      continue;
+    }
+    const short = [...part].length === 1;
+    if (joins && (short || single)) words.push(`${words.pop()} ${part}`);
+    else words.push(part);
+    single = short && (!joins || single);
+    joins = true;
+  }
+  return [...new Set(words.map(searchFold))].slice(0, SEARCH_WORDS_MAX);
+}
+
+/* `term` ist der Suchtext wie getippt; hervorgehoben wird jedes Wort daraus. */
 function splitAtTerm(text, term, rest = {}) {
   const content = String(text ?? '');
-  const b = searchFold(term ?? '');
+  const words = searchWords(term);
   if (!content) return [];
-  if (!b) return [{ text: content, ...rest }];
+  if (!words.length) return [{ text: content, ...rest }];
   // Je Zeichen der Faltung Anfang und Ende seines Zeichens im Text; „ß“ wird zu zwei, „İ“ zu einem.
   let flat = '';
   const starts = [], ends = [];
@@ -1755,7 +1881,12 @@ function splitAtTerm(text, term, rest = {}) {
   const pieces = [];
   let from = 0, at = 0;
   for (;;) {
-    const i = flat.indexOf(b, at);
+    // Die frueheste Stelle; beginnen dort zwei Woerter, das laengere.
+    let i = -1, b = '';
+    for (const word of words) {
+      const k = flat.indexOf(word, at);
+      if (k >= 0 && (i < 0 || k < i || (k === i && word.length > b.length))) { i = k; b = word; }
+    }
     if (i < 0) break;
     at = i + 1;
     const start = starts[i], end = ends[i + b.length - 1];
@@ -1819,6 +1950,9 @@ function splitCommentText(raw, term, marks) {
     // Nach dem Abschneiden kann ein nacktes "https://" uebrigbleiben. Das ist
     // keine Adresse und wird wieder zu Text.
     if (address.length <= matched[1].length) continue;
+    // `nas/#/item/3` und `wort#/item/3` nennen keinen Verweis auf diese Instanz.
+    if (address[0] === '#' && (!MARKUP_TARGET.test(address)
+      || /[\p{L}\p{N}/]/u.test(text[matched.index - 1] || ''))) continue;
     if (matched.index > last) take(text.slice(last, matched.index), {});
     take(address, {
       // Verlinkt mit Schema, angezeigt wie geschrieben.
@@ -1854,7 +1988,7 @@ function buildCommentNodes(pieces) {
   for (let i = 0; i < list.length; i++) {
     const s = list[i];
     // Zweite Pruefung direkt vor href: was durchfaellt, wird Text, kein Link.
-    if (s.target && /^https?:\/\//i.test(String(s.target))) {
+    if (s.target && MARKUP_TARGET.test(String(s.target))) {
       /* Adressen dieser Instanz werden zur Marke (markupRefNode()), fremde bleiben Links. */
       const row = COMMENT_REFS.get(markupRefOf(s.target));
       if (row) {
@@ -1866,8 +2000,7 @@ function buildCommentNodes(pieces) {
       }
       const a = document.createElement('a');
       a.href = String(s.target);
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
+      if (String(s.target)[0] !== '#') { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
       /* Alle Stuecke mit demselben Ziel in ein <a>, auch mit Suchtreffer darin. */
       let j = i;
       while (j < list.length && String(list[j].target ?? '') === String(s.target))
@@ -1900,9 +2033,9 @@ const MARKUP_ASCII_MARK = /[!-\/:-@\[-`{-~]/;
 const MARKUP_MARK = /[\p{P}\p{S}]/u;
 const MARKUP_SPACE = /[ \t\n\v\f\r]/;
 
-// Nur http(s) wird ein Link, wie in `buildCommentNodes` (public/app.js);
-// jedes andere Ziel bleibt Rohtext.
-const MARKUP_TARGET = /^https?:\/\//i;
+// Nur http(s) und die Kurzform eines Verweises werden ein Link, wie in
+// `buildCommentNodes` (public/app.js); jedes andere Ziel bleibt Rohtext.
+const MARKUP_TARGET = /^(?:https?:\/\/|#\/item\/\d+(?:$|\?|\/(?:photo|folder)\/\d+$|\/file\/\d+(?:\/edit)?$))/i;
 
 // Klammerebenen im Link-Ziel; CommonMark erlaubt eine Grenze ab drei.
 const MARKUP_NESTING = 32;
@@ -2362,13 +2495,13 @@ function markupInlineNodes(parts, into, term, marks, inLink) {
         continue;
       }
       const a = document.createElement('a');
+      const outside = String(p.target)[0] !== '#';
       a.href = String(p.target);
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
+      if (outside) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
       a.className = 'markup-link';
       a.title = String(p.target);
       markupInlineNodes(p.children, a, term, marks, true);
-      a.appendChild(markupOutMark());
+      if (outside) a.appendChild(markupOutMark());
       into.appendChild(a);
       continue;
     }
@@ -2416,12 +2549,20 @@ function markupNodes(raw, term, marks) {
    sehen darf, ist `null`. */
 const COMMENT_REFS = new Map();
 
+/* PUBLIC_ADDRESS ohne Schema, mit Schraegstrich am Ende. */
+let PUBLIC_BASE = '';
+/* Der Teil ab `#/`: aus der Kurzform oder aus einer Adresse dieser Instanz, ohne auf http oder https zu achten. */
+function ownHash(target) {
+  const text = String(target ?? '');
+  if (text.startsWith('#/')) return text;
+  const bare = text.replace(/^https?:\/\//i, '');
+  const base = bare !== text && [location.host + location.pathname, PUBLIC_BASE].find(b => b && bare.startsWith(b + '#/'));
+  return base ? bare.slice(base.length) : '';
+}
+
 /* Schluessel: `c` Kommentar, `i` Eintrag, `f` Datei, `p` Foto, `o` Ordner, leer: fremde Adresse. */
 function markupRefOf(target) {
-  const here = location.origin + location.pathname;
-  const text = String(target ?? '');
-  if (!text.startsWith(here + '#/')) return '';
-  const hash = text.slice(here.length);
+  const hash = ownHash(target);
   const file = hash.match(FILE_PATTERN);
   if (file) return `f${Number(file[2])}`;
   const photo = hash.match(PHOTO_PATTERN);
@@ -2758,11 +2899,11 @@ function refViewerToggle(a, row) {
   a.after(box);
   a.classList.add('open');
   REF_VIEWERS.set(box, null);
-  const failed = () => {
+  const failed = (e) => {
     try { REF_VIEWERS.get(box)?.destroyEditor(); } catch {}
     if (REF_VIEWERS.has(box)) REF_VIEWERS.set(box, null);
     const doc = box.querySelector('.markup-viewer-doc');
-    if (doc) doc.innerHTML = `<p class="hint">${tH('entry.officeFailed')}</p>`;
+    if (doc) doc.innerHTML = `<p class="hint">${esc(officeFailText(e))}</p>`;
   };
   startOffice({ id: row.id }, holder, null, failed, false, true)
     .then(editor => {
@@ -3157,6 +3298,8 @@ const multipleUsers = () => USER_COUNT > 1;
 
 /* Bezugspunkt der Glocke. */
 let BELL_SEEN = null;
+// Offene Aufgaben aller Eintraege; jede Ansicht, die sie genauer kennt, setzt sie neu.
+let OPEN_TASKS = 0;
 
 /* Ob Benutzer Tags und Kategorien anlegen duerfen; ein Admin darf es immer,
    wie am Server. */
@@ -3182,7 +3325,9 @@ const mayCategoryCreate = () => ADMIN || CATEGORIES_FREE;
 async function loadSettings() {
   SETTINGS = await api('GET', '/api/settings');
   if (SETTINGS.userCount) USER_COUNT = SETTINGS.userCount;
+  if (SETTINGS.openTasks !== undefined) OPEN_TASKS = SETTINGS.openTasks;
   if (SETTINGS.name) NAME = SETTINGS.name;
+  if (SETTINGS.publicAddress) PUBLIC_BASE = SETTINGS.publicAddress.replace(/^https?:\/\//i, '') + '/';
   if (SETTINGS.isAdmin !== undefined) ADMIN = !!SETTINGS.isAdmin;
   if (SETTINGS.isOwner !== undefined) OWNER = !!SETTINGS.isOwner;
   if (SETTINGS.vocabulary) V = { ...V, ...SETTINGS.vocabulary };
@@ -3255,6 +3400,10 @@ async function loadAll() {
   /* Einzige Stelle, die den ungefilterten Bestand laedt; `all` und `items`
      sind absichtlich dasselbe Array, eine Kopie waere unnoetig. */
   state.all = items; state.items = items; state.inventory = items.length;
+  OPEN_TASKS = items.reduce((n, i) => n + (Number(i.openTasks) || 0), 0);
+  // Anderswo geloeschte Eintraege fallen aus der Auswahl.
+  const there = new Set(items.map(i => i.id));
+  [...state.compare].forEach(id => { if (!there.has(id)) state.compare.delete(id); });
   state.searchError = false;
   state.categories = categories; state.tags = tags;
   TITLE_APP = titles.appTitle; TITLE_PUBLIC = titles.publicTitle;
@@ -3296,6 +3445,8 @@ function syncSearchBtn() {
   if (q && c) c.style.display = q.value ? 'block' : 'none';
 }
 
+const askSearch = (term) => api('GET', `/api/items?q=${encodeURIComponent(term)}`);
+
 /* Wie am Server: der Begriff wird nur aussen getrimmt. */
 async function runSearch() {
   const term = state.search.trim();
@@ -3308,16 +3459,18 @@ async function runSearch() {
     return;
   }
   state.searchRunning = true;
-  drawBody();
+  // Die Liste bleibt stehen; neu gebaut wird sie erst mit dem Ergebnis.
+  document.querySelector('#body .grid')?.classList.add('searching');
+  drawCount(visibleItems());
   try {
-    const matched = await api('GET', `/api/items?q=${encodeURIComponent(term)}`);
+    const matched = await askSearch(term);
     if (run !== searchRun) return;          // eine neuere Anfrage ist unterwegs
     state.items = matched;
     state.searchRunning = false; state.searchError = false;
   } catch (e) {
     if (run !== searchRun) return;
     if (e.message === SESSION_GONE) return;   // die Anmeldeseite kommt
-    // Die bisherige Liste bleibt; die Zaehlzeile meldet den Fehler.
+    // Die bisherige Liste bleibt, darueber steht der Fehler.
     state.searchRunning = false; state.searchError = true;
   }
   drawFilters(); drawBody();
@@ -3456,6 +3609,7 @@ function visibleItems(filter) {
 
 /* ---- Routing ---- */
 async function start() {
+  LINK_OPEN = false;
   document.body.classList.remove('login');
   window.removeEventListener('hashchange', route);
   window.addEventListener('hashchange', route);
@@ -3530,7 +3684,7 @@ function route() {
     const target = location.hash;
     // Die Seite bleibt stehen, bis die Antwort da ist; erst „Verwerfen" wechselt.
     history.replaceState(history.state, '', SYS_HERE);
-    confirmBox(t('card.discardAsk'), t('card.discardHint'), t('card.discard'), 'danger').then((yes) => {
+    discardBox().then((yes) => {
       if (!yes) return;
       unsavedCards().forEach(watchReset);
       history.replaceState(null, '', target);
@@ -3551,6 +3705,13 @@ function route() {
   closeFileMenu();
   PHOTO_SHOW = null;
   UPLOAD_VIEW = null;
+  if (openLink()) return;
+  // Die Anmeldeseite hat Layout, Schriftgroesse und Titel umgestellt; angemeldet wurde in einem anderen Tab.
+  if (document.body.classList.contains('login')) {
+    document.body.classList.remove('login');
+    applyFont();
+    document.title = TITLE_APP;
+  }
   const m = h.match(ENTRY_PATTERN);
   const f = h.match(FILE_PATTERN);
   const p = h.match(PHOTO_PATTERN);
@@ -3579,8 +3740,7 @@ function route() {
 }
 
 /* ---- Glocke und Zaehler „Offen" ---- */
-/* Beide Zahlen kommen aus `state.all`, ohne eigene Anfrage. Einzige Stelle
-   fuer die Summe. */
+/* Aus `state.all`, ohne eigene Anfrage. Einzige Stelle fuer die Summe. */
 const freshCount = (i) => (Number(i.newComments) || 0) + (Number(i.newRatings) || 0);
 const bellNew = () => (state.all || []).reduce((n, i) => n + freshCount(i), 0);
 /* Davon Erwaehnungen des eigenen Accounts. */
@@ -3589,7 +3749,6 @@ const markedCount = (i) => Number(i.newMarked) || 0;
 /* Abschnitt im Glockenfenster, siehe BELL_SECTIONS. */
 const bellOrigin = (i) =>
   markedCount(i) ? 'marked' : (i.mine ? 'mine' : 'other');
-const openTotal = () => (state.all || []).reduce((n, i) => n + (Number(i.openTasks) || 0), 0);
 
 /* In der Zeile Zeichen, im Tooltip Worte, wie in commentNumbers(): in Worten
    mass die Zeile 30 bis 36 Zeichen und drueckte den Titel zusammen. */
@@ -3616,7 +3775,7 @@ const newFromWords = (i) => {
 };
 
 function drawHeadCounts() {
-  const open = openTotal();
+  const open = OPEN_TASKS;
   atElement('open-count', el => {
     el.textContent = open ? String(open) : '';
     el.hidden = !open;
@@ -3654,22 +3813,11 @@ function showBellPanel() {
      Bewertungen unter einem mit einem Kommentar. */
   const rows = [...BELL_KEPT.values()]
     .sort((a, b) => (b.fresh - a.fresh) || String(a.title).localeCompare(String(b.title), LOCALE));
-  const bd = document.createElement('div');
-  bd.className = 'backdrop';
-  bd.innerHTML = `<div class="modal bell-panel" id="bell-modal"><h2>${tH('list.news')}</h2>
+  const { bd, done } = openModal(`<div class="modal bell-panel" id="bell-modal"><h2>${tH('list.news')}</h2>
     <p>${tH('list.newCommentsHint')}</p>
     <div class="manage-list" id="bell-list"></div>
-    <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`;
-  document.body.appendChild(bd);
-  const zu = () => { bd.remove(); document.removeEventListener('keydown', onKey, true); };
-  const onKey = e => {
-    if (e.key !== 'Escape') return;
-    if ([...document.querySelectorAll('.backdrop')].pop() !== bd) return;
-    zu();
-  };
-  document.addEventListener('keydown', onKey, true);
-  bd.querySelector('[data-no]').onclick = zu;
-  bd.onclick = e => { if (fromBackdrop(e, bd)) zu(); };
+    <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`, () => {}, null);
+  bd.querySelector('[data-no]').onclick = () => done(null);
 
   const box = bd.querySelector('#bell-list');
   if (!rows.length) {
@@ -3699,7 +3847,7 @@ function showBellPanel() {
       a.onclick = () => {
         BELL_READ.add(it.id);
         blockJump = it.first ? null : { itemId: it.id, block: 'bewertung' };
-        zu();
+        done(null);
       };
       box.appendChild(a);
     }
@@ -3827,11 +3975,11 @@ function wireSubhead({ term = '' } = {}) {
 let SEARCH_HANDOFF = false;
 
 /* `reason` ist schon maskiert. */
-function viewFailed(reason, head = { searchBox: false }, wire = {}) {
+function viewFailed(reason, head = { searchBox: false }, wire = {}, again = true) {
   app.innerHTML = `<div class="shell">${subhead(head)}<div class="view-failed"><p class="hint">${reason}</p>
-    <button class="btn btn-sm" id="view-again">${tH('login.tryAgain')}</button></div></div>`;
+    ${again ? `<button class="btn btn-sm" id="view-again">${tH('login.tryAgain')}</button>` : ''}</div></div>`;
   wireSubhead(wire);
-  document.getElementById('view-again').onclick = () => route();
+  atElement('view-again', b => b.onclick = () => route());
 }
 
 /* Der alte Inhalt samt Kopfzeile bleibt stehen, bis der neue da ist; „Lädt …“ erst nach
@@ -3857,9 +4005,17 @@ async function renderList() {
   /* Den alten Inhalt stehen lassen, bis der neue da ist. */
   if (!app.firstElementChild)
     app.innerHTML = `<div class="shell"><p class="hint" style="padding-top:44px">${tH('list.loading')}</p></div>`;
+  /* Mit Suchbegriff erst mit dem Ergebnis zeichnen, sonst steht kurz der ganze Bestand da. */
+  const term = state.search.trim();
+  searchRun++;
+  state.searchRunning = false;
+  const asked = term ? askSearch(term).catch(e => e) : null;
   try { await loadAll(); }
   catch (e) { if (run === VIEW_RUN && e.message !== SESSION_GONE) viewFailed(esc(e.message)); return; }
-  if (run !== VIEW_RUN) return;
+  const matched = await asked;
+  if (run !== VIEW_RUN || matched?.message === SESSION_GONE) return;
+  if (matched instanceof Error) state.searchError = true;
+  else if (matched) state.items = matched;
 
   app.innerHTML = `<div class="shell">
     <div class="masthead">
@@ -3954,8 +4110,8 @@ async function renderList() {
   }
 
   drawFilters(); drawBody();
-  /* loadAll() hat state.items ersetzt; ein vorhandener Begriff wird neu gesucht. */
-  if (state.search.trim()) runSearch();
+  // Waehrend des Ladens weitergetippt.
+  if (state.search.trim() !== term) runSearch();
   if (LIST_SCROLL) window.scrollTo(0, LIST_SCROLL);
   LIST_SCROLL = null;
 }
@@ -4007,9 +4163,32 @@ const watchEdges = (row) => {
 };
 window.addEventListener('resize', () => document.querySelectorAll('.frow .pills:not(.cloud)').forEach(markEdges));
 
+/* Merkt sich, welches Bedienelement in `box` den Fokus hat, und setzt ihn nach dem
+   Neuzeichnen wieder: gleiche Kennung oder Aufschrift, sonst gleiche Stelle, ausser bei `same`. */
+function holdFocus(box, same = false) {
+  const all = () => [...box.querySelectorAll('button, select, [tabindex="0"]')];
+  const name = (el) => el.id || el.getAttribute('aria-label') || el.firstChild?.textContent || '';
+  const at = all().indexOf(document.activeElement), wanted = at < 0 ? '' : name(document.activeElement);
+  return () => {
+    if (at < 0 || box.contains(document.activeElement)) return;
+    const now = all();
+    const [next] = now.map((el, i) => i).filter(i => name(now[i]) === wanted)
+      .sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
+    now[next ?? (same ? -1 : Math.min(at, now.length - 1))]?.focus({ preventScroll: true });
+  };
+}
+
+function resetFilters() {
+  /* Ueber filterNormal() wie beim Anwenden einer Ansicht; die Sortierung bleibt. */
+  state.filters = filterNormal({ sort: state.filters.sort });
+  saveFilters(); drawFilters(); drawBody();
+}
+
 function drawFilters() {
   const box = document.getElementById('filters');
   if (!box) return;
+  const refocus = holdFocus(box);
+  const rolled = Object.fromEntries([...box.querySelectorAll('.pills[id]')].map(p => [p.id, p.scrollLeft]));
   box.innerHTML = '';
   const f = state.filters;
   const redraw = () => { saveFilters(); drawFilters(); drawBody(); };
@@ -4037,7 +4216,8 @@ function drawFilters() {
     g.className = 'pills seg'; g.id = id;
     values.forEach(([v, l]) => {
       const b = document.createElement('button');
-      b.className = 'pill' + (f[key] === v ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, f[key] === v);
       b.textContent = l;
       b.onclick = () => { f[key] = f[key] === v ? 'all' : v; redraw(); };
       g.appendChild(b);
@@ -4064,7 +4244,8 @@ function drawFilters() {
      ['partial', t('list.sharePartial'), `${t('list.sharePartialHint', { share: PARTIAL_SHARE })}\n${counted}`],
      ['full', '', `${t('list.shareFullHint', { share: PARTIAL_SHARE })}\n${counted}`]].forEach(([v, l, hint]) => {
       const b = document.createElement('button');
-      b.className = 'pill' + (f.own === v ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, f.own === v);
       if (l) b.textContent = l;
       else {
         b.innerHTML = ICON_THUMB;
@@ -4079,7 +4260,8 @@ function drawFilters() {
 
   // Neben den eigenen Werten, beide sind je Account; am Telefon in der dritten Spalte, damit er nicht mitrollt.
   const bFav = document.createElement('button');
-  bFav.className = 'pill pill-sep pill-fav' + (f.favorite ? ' on' : '');
+  bFav.className = 'pill pill-sep pill-fav';
+  setPressed(bFav, f.favorite);
   bFav.id = 'f-fav';
   bFav.textContent = t('list.favorites');
   bFav.title = f.favorite ? t('list.showAll') : t('list.onlyFavorites');
@@ -4088,7 +4270,7 @@ function drawFilters() {
 
   /* ---- Kategorie ---- */
   const r2 = row(t('list.category'));
-  const g2 = document.createElement('div'); g2.className = 'pills';
+  const g2 = document.createElement('div'); g2.className = 'pills'; g2.id = 'f-categories';
   const switchCategory = (value) => {
     f.categoryIds = f.categoryIds.includes(value)
       ? f.categoryIds.filter(x => x !== value) : [...f.categoryIds, value];
@@ -4098,7 +4280,8 @@ function drawFilters() {
   const inCategory = (key) => besideCategory.filter(i => (i.category ? i.category.id : CATEGORY_NONE) === key).length;
   const categoryPill = (b, key, chosen) => {
     const n = inCategory(key);
-    b.className += (chosen ? ' on' : '') + (!chosen && !n ? ' blank' : '');
+    setPressed(b, chosen);
+    if (!chosen && !n) b.classList.add('blank');
     if (!chosen && !n) b.title = t('list.noHitsSelection');
     return n;
   };
@@ -4141,7 +4324,8 @@ function drawFilters() {
      ['or', t('list.or'), t('list.anyTagHint')]]
       .forEach(([value, text, explanation]) => {
         const b = document.createElement('button');
-        b.className = 'pill pill-mode' + (f.tagMode === value ? ' on' : '');
+        b.className = 'pill pill-mode';
+        setPressed(b, f.tagMode === value);
         b.textContent = text;
         b.title = explanation;
         b.dataset.mode = value;
@@ -4162,7 +4346,8 @@ function drawFilters() {
     sortCloud(filterTags, new Set(f.tagIds)).forEach(tag => {
       const b = document.createElement('button');
       const chosen = f.tagIds.includes(tag.id);
-      b.className = 'pill pill-tag' + (chosen ? ' on' : '') + (idle.has(tag.id) ? ' blank' : '');
+      b.className = 'pill pill-tag' + (idle.has(tag.id) ? ' blank' : '');
+      setPressed(b, chosen);
       b.textContent = tag.name;
       if (idle.has(tag.id)) b.title = t('list.noHitsSelection');
       b.onclick = () => {
@@ -4211,6 +4396,7 @@ function drawFilters() {
   const r4 = row(t('list.sort'));
   const sel = document.createElement('select');
   sel.id = 'f-sort';
+  sel.setAttribute('aria-label', t('list.sort'));
   sel.className = 'select';
   /* Die Richtung ist ein eigener Knopf, sonst stuende jede Sortierung zweimal
      in der Liste. */
@@ -4275,7 +4461,7 @@ function drawFilters() {
   /* ---- Gespeicherte Ansichten ---- */
   const r5 = r4;
   const viewsGroup = secondLabel(r5, t('list.views')).parentNode;
-  const g5 = document.createElement('div'); g5.className = 'pills';
+  const g5 = document.createElement('div'); g5.className = 'pills'; g5.id = 'f-views';
   /* Die aktive Ansicht wird verglichen, nicht gemerkt: ein gemerkter Wert
      veraltet, sobald ein Filter von Hand geaendert wird. */
   const now = JSON.stringify({ filters: filterNormal(state.filters), q: state.search.trim() });
@@ -4283,7 +4469,8 @@ function drawFilters() {
     const b = document.createElement('button');
     const equal = JSON.stringify({ filters: filterNormal(a.filters),
                                     q: typeof a.q === 'string' ? a.q.trim() : '' }) === now;
-    b.className = 'pill' + (equal ? ' on' : '');
+    b.className = 'pill';
+    setPressed(b, equal);
     b.innerHTML = `<span>${esc(a.name)}</span><span class="view-remove" title="${esc(t('list.deleteView'))}">${ICON_X}</span>`;
     b.onclick = () => applyView(a);
     // Das Kreuz liegt im Knopf; ohne stopPropagation wuerde die Ansicht auch angewandt.
@@ -4320,34 +4507,31 @@ function drawFilters() {
     bBack.id = 'filter-reset';
     bBack.textContent = t('list.resetFilters', { filtersSet: filtersSet });
     bBack.title = t('list.resetFiltersHint');
-    bBack.onclick = () => {
-      /* Ueber filterNormal() wie beim Anwenden einer Ansicht; die Sortierung bleibt. */
-      state.filters = filterNormal({ sort: state.filters.sort });
-      redraw();
-    };
+    bBack.onclick = resetFilters;
     right5.appendChild(bBack);
     r5.appendChild(right5);
   }
 
-  box.querySelectorAll('.frow .pills:not(.cloud)').forEach(watchEdges);
+  box.querySelectorAll('.frow .pills:not(.cloud)').forEach(p => { p.scrollLeft = rolled[p.id] || 0; watchEdges(p); });
+  refocus();
   // Zuletzt, damit die Zahl der aktiven Filter den neuen Stand zeigt.
   drawFilterSwitch();
+}
+
+/* Die Zaehlzeile nennt `state.inventory`, nicht die Zahl der Treffer. */
+function drawCount(list) {
+  atElement('count', el => {
+    el.textContent = `${state.inventory} ${vThing(state.inventory)}` +
+      (list.length !== state.inventory ? ` · ${t('list.visibleCount', { length: list.length })}` : '') +
+      (state.searchRunning ? ` · ${t('list.searchingShort')}` : '');
+  });
 }
 
 function drawBody() {
   const body = document.getElementById('body');
   if (!body) return;
   const list = visibleItems();
-  /* Die Zaehlzeile nennt `state.inventory`, nicht die Zahl der Treffer. */
-  const cnt = document.getElementById('count');
-  if (cnt) {
-    let z = `${state.inventory} ${vThing(state.inventory)}` +
-      (list.length !== state.inventory ? ` · ${t('list.visibleCount', { length: list.length })}` : '');
-    if (state.searchRunning) z += ` · ${t('list.searchingShort')}`;
-    else if (state.searchError) z += ` · ${t('list.searchOffline')}`;
-    cnt.textContent = z;
-  }
-
+  drawCount(list);
   drawTimeline(list);
   body.innerHTML = '';
   // `state.inventory` statt `list`: eine Suche ohne Treffer ist kein leerer Bestand.
@@ -4357,8 +4541,12 @@ function drawBody() {
     return;
   }
   if (!list.length) {
+    const filtersSet = filterNumber();
     body.innerHTML = `<div class="empty">${ICON_PH}<h2>${tH('list.noHits')}</h2>
-      <p>${tH('list.noMatch')}</p></div>`;
+      <p>${tH('list.noMatch')}</p>${filtersSet
+        ? `<button class="btn btn-sm" id="empty-reset">${tH('list.resetFilters', { filtersSet })}</button>` : ''}</div>`;
+    atElement('empty-reset', b => b.onclick = resetFilters);
+    drawSearchFailed(body);
     drawCompareBar();
     return;
   }
@@ -4367,7 +4555,18 @@ function drawBody() {
   grid.className = 'grid' + (state.searchRunning ? ' searching' : '');
   list.forEach(it => grid.appendChild(card(it)));
   body.appendChild(grid);
+  drawSearchFailed(body);
   drawCompareBar();
+}
+
+function drawSearchFailed(body) {
+  if (!state.searchError || state.searchRunning) return;
+  const row = document.createElement('div');
+  row.className = 'search-failed';
+  row.innerHTML = `<p class="hint" role="status">${tH('list.searchOffline')}</p>
+    <button class="btn btn-sm">${tH('login.tryAgain')}</button>`;
+  row.querySelector('button').onclick = runSearch;
+  body.prepend(row);
 }
 
 /* ---- Zeitleiste der Testtage ---- */
@@ -4507,7 +4706,7 @@ function wireTimeline(box) {
   const gap = () => { const [a, b] = [...TL_FINGERS.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   box.addEventListener('pointerdown', (e) => {
     const line = e.target.closest('.timeline');
-    if (!line) return;
+    if (!line || e.button) return;
     downs.set(e.pointerId, { x: e.clientX, y: e.clientY, moved: false, scroll: !!e.target.closest('.timeline-scroll') });
     if (e.pointerType === 'touch') {
       TL_FINGERS.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -4536,6 +4735,8 @@ function wireTimeline(box) {
       pinch.gap = now;
       return;
     }
+    // Ausserhalb losgelassen: das pointerup kam hier nicht an.
+    if (e.pointerType === 'mouse' && e.buttons === 0) end(e);
     if (!drag || !tl.active) return;
     const dx = e.clientX - drag.x;
     if (!drag.moved && Math.abs(dx) < 3) return;
@@ -4852,8 +5053,9 @@ function drawCompareBar() {
   if (!state.compare.size) return;
   const bar = document.createElement('div');
   bar.className = 'cmp-bar';
-  bar.innerHTML = `<span>${tH('list.selectedCount', { size: state.compare.size })}</span>
-    <button class="btn btn-sm"${state.compare.size < 2 ? ' disabled' : ''}>${tH('list.compareAction')}</button>
+  const few = state.compare.size < 2;
+  bar.innerHTML = `<span>${tH('list.selectedCount', { size: state.compare.size })}${few ? ` · ${tH('list.compareMin')}` : ''}</span>
+    <button class="btn btn-sm"${few ? ` disabled title="${esc(t('list.compareMin'))}"` : ''}>${tH('list.compareAction')}</button>
     <button class="btn-x" title="${esc(t('list.clearSelection'))}">${ICON_X}</button>`;
   bar.querySelector('.btn').onclick = () => { if (state.compare.size >= 2) location.hash = '#/compare'; };
   bar.querySelector('.btn-x').onclick = () => { state.compare.clear(); drawCompareBar(); drawBody(); };
@@ -4885,14 +5087,22 @@ function similarEntries(title) {
 
 function openCreate() {
   const { done } = openModal(`<div class="modal"><h2>${tH('list.createEntry')}</h2>
-    <div class="field"><label>${tH('list.title')}</label><input class="input" id="nt" placeholder="${esc(t('list.nameIt'))}">
+    <div class="field"><label for="nt">${tH('list.title')}</label><input class="input" id="nt" placeholder="${esc(t('list.nameIt'))}">
       <div class="hint hint-sm similar" id="nt-similar"></div></div>
-    <div class="field"><label>${tH('list.shortDescription')}</label><textarea class="ta" id="nd" placeholder="${esc(t('list.whatIsIt'))}"></textarea></div>
+    <div class="field"><label for="nd">${tH('list.shortDescription')}</label><textarea class="ta" id="nd" placeholder="${esc(t('list.whatIsIt'))}"></textarea></div>
     <div class="modal-acts"><button class="btn btn-ghost" id="nc">${tH('dialog.cancel')}</button>
     <button class="btn btn-accent" id="ns">${tH('list.create')}</button></div></div>`, () => {}, null);
   const close = () => done(null);
   document.getElementById('nc').onclick = close;
-  const nt = document.getElementById('nt');
+  const nt = document.getElementById('nt'), nd = document.getElementById('nd');
+  // Der Entwurf stammt aus einer beendeten Sitzung und gilt fuer dieses eine Oeffnen.
+  const drafts = [['new-title', nt], ['new-text', nd]];
+  drafts.forEach(([name, field]) => {
+    field.value = draftRead(name);
+    // Wie getippt, sonst schliesst ein Klick daneben den Dialog samt Text.
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    draftWrite(name, '');
+  });
   const row = document.getElementById('nt-similar');
   const drawSimilar = () => {
     const matched = similarEntries(nt.value);
@@ -4903,6 +5113,7 @@ function openCreate() {
     row.querySelectorAll('[data-close]').forEach(a => { a.onclick = () => close(); });
   };
   nt.addEventListener('input', drawSimilar);
+  drawSimilar();
   const createButton = document.getElementById('ns');
   const save = async () => {
     if (createButton.disabled) return;
@@ -4910,9 +5121,13 @@ function openCreate() {
     if (!title) return fieldError(nt, t('list.titleMissing'));
     createButton.disabled = true;
     try {
-      const it = await api('POST', '/api/items', { title, description: document.getElementById('nd').value.trim() });
+      const it = await api('POST', '/api/items', { title, description: nd.value.trim() });
       close(); location.hash = `#/item/${it.id}`;
-    } catch (e) { if (e.message === SESSION_GONE) close(); else fieldError(nt, e.message); }
+    } catch (e) {
+      if (e.message !== SESSION_GONE) return fieldError(nt, e.message);
+      drafts.forEach(([name, field]) => draftWrite(name, field.value));
+      close();
+    }
     finally { createButton.disabled = false; }
   };
   createButton.onclick = save;
@@ -4950,7 +5165,8 @@ async function renderOpen() {
     box.innerHTML = '';
     [true, false].forEach(my => {
       const b = document.createElement('button');
-      b.className = 'pill' + (my === onlyMy ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, my === onlyMy);
       b.dataset.view = my ? 'meine' : 'alle';
       b.textContent = my ? t('list.mine') : t('list.all');
       b.onclick = () => { onlyMy = my; draw(); };
@@ -4973,6 +5189,8 @@ async function renderOpen() {
 
   function draw() {
     drawView();
+    OPEN_TASKS = rows.filter(z => !z.done).length;
+    drawHeadCounts();
     const visible = onlyMy ? rows.filter(z => z.mine) : rows;
     /* Innerhalb eines Abschnitts nach Eintrag gruppiert. */
     const groupsOf = (list) => {
@@ -5056,19 +5274,29 @@ async function renderOpen() {
 /* ---- Vergleich ---- */
 async function renderCompare() {
   const ids = [...state.compare];
-  if (ids.length < 2) {
+  const tooFew = (message) => {
     // Ohne neuen Eintrag im Verlauf: sonst fuehrte Zurueck immer wieder hierher.
     history.replaceState(null, '', '#/');
     route();
-    toast(t('list.compareNone'));
-    return;
-  }
+    toast(message);
+  };
+  if (ids.length < 2) return tooFew(t('list.compareNone'));
   const run = ++VIEW_RUN;
   loadingLater(run);
   let items;
-  try { items = await Promise.all(ids.map(id => api('GET', `/api/items/${id}`))); }
-  catch (e) { if (run === VIEW_RUN) { location.hash = '#/'; toast(e.message, true); } return; }
+  try {
+    items = await Promise.all(ids.map(id => api('GET', `/api/items/${id}`)
+      .catch(e => { if (e.status === 404) return null; throw e; })));
+  } catch (e) { if (run === VIEW_RUN) { location.hash = '#/'; toast(e.message, true); } return; }
   if (run !== VIEW_RUN) return;
+  const gone = ids.filter((id, i) => !items[i]);
+  if (gone.length) {
+    gone.forEach(id => state.compare.delete(id));
+    items = items.filter(Boolean);
+    const message = t('list.compareGone', { n: gone.length, thing: vThing(gone.length) });
+    if (items.length < 2) return tooFew(message);
+    toast(message);
+  }
 
   /* Zwei Gruppen von Zeilen in der Reihenfolge am Eintrag, vorher und nachher,
      jede mit eigenem Durchschnitt und Trennzeile. */
@@ -5131,7 +5359,8 @@ async function renderCompare() {
     box.innerHTML = '';
     [true, false].forEach(my => {
       const b = document.createElement('button');
-      b.className = 'pill' + (my === onlyMy ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, my === onlyMy);
       b.dataset.view = my ? 'meine' : 'alle';
       b.textContent = my ? t('list.mine') : t('list.all');
       b.onclick = () => { onlyMy = my; draw(); };
@@ -5219,6 +5448,8 @@ async function renderCompare() {
 let lightboxOpen = false;
 // close() des offenen Vollbilds; showLogin() ruft es, damit `inert` und die Tastenhandler gehen.
 let LIGHTBOX_CLOSE = null;
+// Reicht dem offenen Vollbild einen inzwischen fertigen Proxy.
+let LIGHTBOX_FRESH = null;
 let lightboxRuns = 0;
 
 /* Einzige Stelle, die Bildadressen baut und die Version `v=` anhaengt. */
@@ -5577,14 +5808,18 @@ function watchSpot(player, p, box) {
 }
 window.addEventListener('pagehide', () => SPOT_WATCHERS.forEach(w => w.save()));
 
+// Ob alles in `ms` fertig wird.
+async function settledWithin(saves, ms) {
+  let timer = 0;
+  const waited = await Promise.race([Promise.allSettled([...saves]).then(() => true),
+    new Promise(done => { timer = setTimeout(() => done(false), ms); })]);
+  clearTimeout(timer);
+  return waited;
+}
 // Vor dem Laden eines Eintrags, hoechstens SPOT_WAIT_MS: sonst kaeme die Stelle von vor dem Speichern.
 async function spotsSettled() {
   SPOT_WATCHERS.forEach(w => w.stop());
-  let timer = 0;
-  const waited = await Promise.race([Promise.allSettled([...SPOT_SAVES]).then(() => true),
-    new Promise(done => { timer = setTimeout(() => done(false), SPOT_WAIT_MS); })]);
-  clearTimeout(timer);
-  if (waited) VIDEO_SPOTS.clear();
+  if (await settledWithin(SPOT_SAVES, SPOT_WAIT_MS)) VIDEO_SPOTS.clear();
 }
 
 // Nach dem Zoom stuende der Bildlauf auf 0/0, also links oben statt in der Mitte.
@@ -5936,8 +6171,7 @@ function openLightbox(photos, startIdx, title, remove, inside, linkOf, { removab
     audioBox.hidden = !audio;
     note.hidden = !missing;
     if (missing) {
-      note.querySelector('p').textContent = t('server.fileMissing');
-      note.querySelector('a').hidden = true;
+      notShown(t('server.fileMissing'), '', false);
       img.removeAttribute('src');
     }
     fitPlayer();
@@ -5997,7 +6231,26 @@ function openLightbox(photos, startIdx, title, remove, inside, linkOf, { removab
     markToolEdges();
   }
   img.addEventListener('load', () => { img.classList.remove('lb-coming'); if (!wanted) waiting(false); });
-  img.addEventListener('error', () => { img.classList.remove('lb-coming'); if (!wanted) waiting(false); });
+  img.addEventListener('error', () => {
+    img.classList.remove('lb-coming');
+    if (!wanted) waiting(false);
+    if (img.hidden || !img.getAttribute('src')) return;
+    resetZoom();
+    img.hidden = true;
+    lb.querySelector('.zoom').hidden = true;
+    notShown(t('entry.imageUnreadable'));
+  });
+  // Der Satz auf der leeren Buehne, mit „Herunterladen“, wenn `offer`.
+  function notShown(text, why = '', offer = true) {
+    note.hidden = false;
+    note.querySelector('p').textContent = text;
+    const more = note.querySelector('.lb-why');
+    more.textContent = why;
+    more.hidden = !why;
+    const link = note.querySelector('a');
+    link.hidden = !offer;
+    link.href = imageSource(photos[i], '');
+  }
 
   let deckOff = null;
   function showAudio(p) {
@@ -6025,10 +6278,13 @@ function openLightbox(photos, startIdx, title, remove, inside, linkOf, { removab
     photos.forEach((p, n) => {
       const tile = document.createElement('button');
       tile.className = 'lb-thumb' + (isVideo(p) ? ' is-video' : '');
+      tile.setAttribute('aria-label', `${n + 1} / ${photos.length}`);
       const src = imageSource(p, 'thumb'), peaks = isAudio(p) && !src ? wavePeaksOf(p) : null;
-      tile.innerHTML = (src ? `<img src="${esc(src)}" alt="">` : peaks ? `<span class="lb-ext">${waveSvg(peaks, WAVE_BARS_STRIP)}</span>`
-        : `<span class="lb-ext">${isAudio(p) ? ICON_WAVE : esc(fileKind(p.filename))}</span>`)
+      const sign = `<span class="lb-ext">${isAudio(p) ? ICON_WAVE : esc(fileKind(p.filename))}</span>`;
+      tile.innerHTML = (src ? `<img src="${esc(src)}" alt="">` : peaks ? `<span class="lb-ext">${waveSvg(peaks, WAVE_BARS_STRIP)}</span>` : sign)
         + (isVideo(p) ? `<span class="play-badge">▶</span>` : isAudio(p) ? `<span class="play-badge">♪</span>` : '');
+      const picture = tile.querySelector('img');
+      if (picture) picture.onerror = () => { picture.outerHTML = sign; };
       tile.onclick = () => { i = n; show(); };
       strip.appendChild(tile);
     });
@@ -6052,17 +6308,23 @@ function openLightbox(photos, startIdx, title, remove, inside, linkOf, { removab
     stopLoading(false);
     const audio = player === audioPlayer;
     if (audio) audioBox.hidden = true; else videoPlayer.hidden = true;
-    note.hidden = false;
-    note.querySelector('p').textContent = t(audio ? 'entry.audioUnplayable' : 'entry.videoUnplayable');
-    const why = note.querySelector('.lb-why');
-    why.hidden = !(audio && flac32(photos[i]));
-    why.textContent = why.hidden ? '' : t('entry.flac32Hint');
+    notShown(t(audio ? 'entry.audioUnplayable' : 'entry.videoUnplayable'),
+      audio && flac32(photos[i]) ? t('entry.flac32Hint') : photos[i].proxySoon ? t('entry.proxyMaking') : '',
+      photos[i].source === 'file' || audio);
     markWhole();
     markOriginal();
-    const link = note.querySelector('a');
-    link.hidden = photos[i].source !== 'file' && !audio;
-    link.href = imageSource(photos[i], '');
   }
+  // Der Proxy ersetzt die Meldung; spielt gerade das Original, laeuft es weiter.
+  LIGHTBOX_FRESH = (files) => {
+    for (const p of photos) {
+      const a = p.source === 'file' && files.find(x => x.id === p.id);
+      if (!a) continue;
+      const came = a.proxy && !p.proxy;
+      Object.assign(p, { proxy: a.proxy, proxySoon: a.proxySoon });
+      if (!came || p !== photos[i] || p.missing) continue;
+      if (note.hidden) { original = true; markOriginal(); markWhole(); } else show();
+    }
+  };
   for (const el of [videoPlayer, audioPlayer]) el.addEventListener('error', () => { if (el === player) unplayable(); });
   // `.lb-playing` blendet ohne Zeiger die Pfeile aus, die sonst ueber dem laufenden Video liegen.
   const markPlaying = () => lb.classList.toggle('lb-playing', player === videoPlayer && !videoPlayer.paused);
@@ -6106,6 +6368,7 @@ function openLightbox(photos, startIdx, title, remove, inside, linkOf, { removab
   const close = (historyMoved = false) => {
     if (!lb.isConnected) return;
     LIGHTBOX_CLOSE = null;
+    LIGHTBOX_FRESH = null;
     spot?.stop();
     stageWatch?.disconnect();
     [waitTimer, idleTimer, arrowsTimer, tapTimer].forEach(clearTimeout);
@@ -6300,6 +6563,7 @@ const SWIPE_TOLERANCE = 8;   // px; mehr Bewegung vorher gilt als Scrollen
 
 function makeSortable(el, { axis = 'x', selector, onClick, onDrop, ignore, handle }) {
   el.addEventListener('pointerdown', e => {
+    if (e.button) return;
     if (handle && !e.target.closest(handle)) return;
     if (ignore && e.target.closest(ignore)) return;
     const box = el.parentElement;
@@ -6546,6 +6810,15 @@ function documentInfoHtml(f) {
   return html || `<p>${tH('entry.mediaNone')}</p>`;
 }
 
+// Ein Ordner kommt als Datei an, die sich nicht lesen laesst.
+function droppedFiles(e) {
+  const items = [...(e.dataTransfer.items || [])].filter(x => x.kind === 'file');
+  const isFolder = (x) => !!x.webkitGetAsEntry?.()?.isDirectory;
+  if (!items.some(isFolder)) return [...(e.dataTransfer.files || [])];
+  toast(t('entry.dropFolder'), true);
+  return items.filter(x => !isFolder(x)).map(x => x.getAsFile()).filter(Boolean);
+}
+
 /* Der Name bricht um, nach „_“, „-“ und „.“ auch mitten im Namen; trimLongNames() kuerzt,
    was nicht in zwei Zeilen passt. */
 function nameLines(name) {
@@ -6579,7 +6852,15 @@ function trimLongNames(box) {
     el.replaceWith(line(signs.slice(0, -FILE_NAME_TAIL).join(''), 'aname-head'),
       line(signs.slice(-FILE_NAME_TAIL).join(''), 'aname-tail'));
   }
+  NAMES_WIDTH = box.clientWidth;
 }
+let NAMES_WIDTH = 0;
+window.addEventListener('resize', () => {
+  const box = document.getElementById('atts');
+  if (!box || box.clientWidth === NAMES_WIDTH) return;
+  for (const el of box.querySelectorAll('.aname:has(> .aname-head)')) el.replaceChildren(...nameLines(el.dataset.name));
+  trimLongNames(box);
+});
 
 /* ---- Menue an Kachel und Ordner ---- */
 let FILE_MENU = null;
@@ -6744,10 +7025,12 @@ function uploadRefusal(itemId, files, present) {
 }
 
 // Die kleinste zuerst; in dieser Reihenfolge stehen auch die Kacheln. `folderId` 0: ohne Ordner.
-function queueUploads(itemId, files, folderId = 0) {
+// `present`: die Dateien des Eintrags davor, siehe chunkAnswer().
+function queueUploads(itemId, files, folderId = 0, present = []) {
+  const newest = Math.max(0, ...present.map(a => a.id));
   for (const file of [...files].sort((a, b) => a.size - b.size))
     UPLOADS.push({ no: ++UPLOAD_NO, itemId: Number(itemId), folderId: Number(folderId) || 0,
-                   file, name: file.name, size: file.size, uploadId: '', received: 0,
+                   file, name: file.name, size: file.size, newest, uploadId: '', received: 0,
                    state: 'waiting', sent: 0, error: '', xhr: null, tries: 0, clock: 0 });
   if (UPLOAD_VIEW?.itemId === Number(itemId)) UPLOAD_VIEW.redraw();
   uploadNext();
@@ -6780,6 +7063,9 @@ function uploadsEnded(u) {
 function uploadDone(u, data) {
   UPLOADS.splice(UPLOADS.indexOf(u), 1);
   UPLOADS_DONE++;
+  // Eine zweite Datei mit gleichem Namen und gleicher Groesse faende sonst diese, siehe chunkAnswer().
+  const id = uploadedFile(u, data)?.id || 0;
+  for (const v of UPLOADS) if (v.itemId === u.itemId) v.newest = Math.max(v.newest, id);
   uploadSay(u, 'done');
   stillAfterUpload(u, data);
   waveAfterUpload(u, data);
@@ -6831,6 +7117,9 @@ function uploadLost(u) {
 }
 
 /* ---- Upload in Stuecken ---- */
+// Ab 502 ohne Text von Kriterion antwortet der Reverse Proxy, etwa waehrend eines Neustarts; 507 mit Text ist die volle Platte.
+const serverAway = (status, data) => status >= 502 && typeof data?.error !== 'string';
+
 async function chunkBegin(u) {
   let r;
   try {
@@ -6838,7 +7127,7 @@ async function chunkBegin(u) {
       { filename: u.name, size: u.size, modified: u.file.lastModified, folderId: u.folderId || null });
   } catch (e) {
     if (e.message === SESSION_GONE) return uploadsEnded(u);
-    if (e.status === undefined) return uploadLost(u);
+    if (e.status === undefined || serverAway(e.status, e.data)) return uploadLost(u);
     u.final = e.status === 404;
     uploadFail(u, e.message);
     toast(`${u.name}: ${u.error}`, true);
@@ -6875,25 +7164,40 @@ function chunkPut(u) {
   uploadChanged(u);
 }
 
-function chunkAnswer(u, xhr) {
+async function chunkAnswer(u, xhr) {
   u.xhr = null;
   let data = null;
   try { data = JSON.parse(xhr.responseText); } catch {}
   if (xhr.status === 401) return uploadsEnded(u);
+  if (serverAway(xhr.status, data)) { u.ownLost = true; return uploadLost(u); }
   if (xhr.status === 201 && data) { uploadDone(u, data); return uploadNext(); }
   const received = Number.isFinite(data?.received) ? data.received : null;
   if (xhr.status === 200 && received !== null) {
-    Object.assign(u, { received, tries: 0, ownLost: false, touched: Date.now(), sent: u.size ? received / u.size : 0 });
+    Object.assign(u, { received, tries: 0, ownLost: false, again: false, touched: Date.now(), sent: u.size ? received / u.size : 0 });
     return chunkPut(u);
   }
   if (xhr.status === 409 && received !== null) {
+    const moved = received !== u.received;
     u.received = received;
-    // Laeuft die eigene abgebrochene Anfrage noch, wird nach Plan wiederholt.
-    if (u.ownLost) return uploadLost(u);
-    if (received === 0) return chunkPut(u);
+    if (moved && received === 0) return chunkPut(u);
+    /* Nach Plan wiederholen: ohne Fortschritt laeuft die eigene abgebrochene Anfrage noch. Ein Fortschritt kann
+       vom PUT stammen, das Chrome nach einem Abriss selbst wiederholt; erst der zweite kommt von anderswo. */
+    if (u.ownLost || !moved || !u.again) { u.again = u.again || moved; return uploadLost(u); }
     uploadFail(u, t('entry.uploadElsewhere'));
     u.final = true;
     return uploadNext();
+  }
+  // Steht die Datei schon im Eintrag, ging nur die letzte Antwort verloren, oder ein zweites Fenster
+  // war schneller. Ohne `ownLost`: reisst die Verbindung ab, wiederholt Chrome ein PUT auch von selbst.
+  if (xhr.status === 404) {
+    let entry = null;
+    try { entry = await api('GET', `/api/items/${u.itemId}`); }
+    catch (e) {
+      if (e.message === SESSION_GONE) return uploadsEnded(u);
+      if (!u.gone && (e.status === undefined || serverAway(e.status, e.data))) return uploadLost(u);
+    }
+    if (u.gone) return;
+    if (uploadedFile(u, entry)?.id > u.newest) { uploadDone(u, entry); return uploadNext(); }
   }
   if (xhr.status === 404) u.final = true;
   uploadFail(u, xhr.status === 404 ? t('entry.uploadCancelled')
@@ -6920,7 +7224,10 @@ async function uploadCancel(u, asked = false) {
     try {
       const fresh = await api('DELETE', `/api/uploads/${u.uploadId}`);
       if (UPLOAD_VIEW?.itemId === u.itemId) UPLOAD_VIEW.took(fresh);
-    } catch { /* schon abgebrochen oder verfallen */ }
+    } catch (e) {
+      // Schon abgebrochen oder verfallen: der Eintrag zeigt den Upload vielleicht noch.
+      if (e.status === 404 && UPLOAD_VIEW?.itemId === u.itemId) UPLOAD_VIEW.reload();
+    }
   }
   uploadChanged(u);
   uploadNext();
@@ -6939,6 +7246,7 @@ function uploadsWake() {
   if (document.visibilityState === 'hidden') return;
   // Im Hintergrund gibt der Browser die Sperre des Bildschirms frei.
   WAKE_LOCK = null;
+  UPLOAD_VIEW?.wake();
   let woke = false;
   for (const u of UPLOADS) if (u.state === 'paused') { u.state = 'waiting'; u.tries = 0; woke = true; }
   if (woke) uploadNext();
@@ -7021,10 +7329,11 @@ function dropStill(u) {
 }
 
 // Die neue Datei ist die juengste eigene mit Name und Groesse des Uploads.
+const uploadedFile = (u, data) => (data?.attachments || [])
+  .filter(a => a.mine === true && a.filename === u.name && a.size === u.size).sort((a, b) => b.id - a.id)[0];
 function stillAfterUpload(u, data) {
   if (!u.still) return;
-  const fresh = (data.attachments || []).filter(a => a.mine === true && a.filename === u.name && a.size === u.size)
-    .sort((a, b) => b.id - a.id)[0];
+  const fresh = uploadedFile(u, data);
   if (fresh?.preview !== 'video') { u.still.then(() => dropStill(u)); return; }
   STILLS_ON_WAY.set(fresh.id, u);
   u.still.then(async (made) => {
@@ -7034,13 +7343,19 @@ function stillAfterUpload(u, data) {
       try {
         const answer = await api('PUT', `/api/attachments/${fresh.id}/still`, stillForm(made.image, made.duration), true);
         STILLS_ON_WAY.delete(fresh.id);
-        if (UPLOAD_VIEW?.itemId === u.itemId) UPLOAD_VIEW.took(answer);
+        tookFile(u.itemId, answer, fresh.id);
       } catch { /* bleibt ohne Standbild; catchUpStill() versucht es aus /raw */ }
     }
     STILLS_ON_WAY.delete(fresh.id);
     dropStill(u);
     uploadChanged(u);
   });
+}
+
+// Nur die eine Datei: der Rest der Antwort kann aelter sein als ein inzwischen fertiger Upload.
+function tookFile(itemId, answer, fileId) {
+  const fresh = (answer.attachments || []).find(a => a.id === fileId);
+  if (fresh && UPLOAD_VIEW?.itemId === itemId) UPLOAD_VIEW.tookFile(fresh);
 }
 
 function catchUpStill(itemId, a) {
@@ -7058,7 +7373,7 @@ async function catchUpNext() {
   try {
     const made = await stillFrame(source, STILL_SHARE);
     const answer = await api('PUT', `/api/attachments/${fileId}/still`, stillForm(made.image, made.duration), true);
-    if (UPLOAD_VIEW?.itemId === itemId) UPLOAD_VIEW.took(answer);
+    tookFile(itemId, answer, fileId);
   } catch { /* bleibt ohne Standbild bis zur naechsten Sitzung */ }
   STILL_RUNNING = false;
   catchUpNext();
@@ -7101,7 +7416,7 @@ async function wavePeaks(bytes) {
 async function sendWave(itemId, fileId, peaks) {
   try {
     const answer = await api('PUT', `/api/attachments/${Number(fileId)}/waveform`, { peaks: btoa(String.fromCharCode(...peaks)) });
-    if (UPLOAD_VIEW?.itemId === itemId) UPLOAD_VIEW.took(answer);
+    tookFile(itemId, answer, fileId);
   } catch { /* bleibt ohne Wellenform bis zur naechsten Sitzung */ }
 }
 const WAVES_TRIED = new Set();
@@ -7110,8 +7425,7 @@ let WAVE_RUNNING = false;
 
 function waveAfterUpload(u, data) {
   if (!u.wave) return;
-  const fresh = (data.attachments || []).filter(a => a.mine === true && a.filename === u.name && a.size === u.size)
-    .sort((a, b) => b.id - a.id)[0];
+  const fresh = uploadedFile(u, data);
   if (fresh?.preview !== 'audio') return;
   WAVES_TRIED.add(fresh.id);
   u.wave.then(peaks => (peaks ? sendWave(u.itemId, fresh.id, peaks) : null));
@@ -7139,15 +7453,57 @@ async function waveNext() {
 
 /* Auch bei ungesendetem Text: der Entwurf endet mit dem Tab. */
 const unsentText = () => !!document.getElementById('ctext')?.value.trim() ||
-  !!document.querySelector('.cmt-edit textarea[data-changed]') || unsavedCards().length > 0;
+  !!document.querySelector('[data-changed], #cnew-imgs .cmt-img') || unsavedCards().length > 0;
+const MEDIA_UPLOADS = new Map();   // Eintrag -> Zahl laufender Uploads von Fotos, Videos und Audio; UPLOADS fuehrt nur „Dateien“
+const COMMENTS_SENDING = new Map();   // Eintrag -> der neue Kommentar, der dorthin unterwegs ist
 window.addEventListener('beforeunload', (e) => {
-  if (!UPLOADS.some(u => u.state !== 'failed') && !unsentText()) return;
+  if (!UPLOADS.some(u => u.state !== 'failed') && !MEDIA_UPLOADS.size && !unsentText()) return;
   e.preventDefault();
   e.returnValue = '';
 });
 
+/* ---- Ablegen von Dateien ---- */
+/* Ein gezogenes Bild der Seite meldet der Browser ebenfalls als Datei. */
+let DRAG_OWN = null;
+document.addEventListener('dragstart', (e) => { DRAG_OWN = e.target; }, true);
+document.addEventListener('dragend', () => { DRAG_OWN = null; }, true);
+/* `take` bekommt die Dateien und ob ein Ordner dabei war. Ohne preventDefault oeffnete der Browser sie im Tab. */
+function fileDrop(area, take) {
+  let depth = 0;
+  const on = (type, handle) => area.addEventListener(type, (e) => {
+    if (!e.dataTransfer?.types?.includes('Files') || DRAG_OWN?.isConnected) return;
+    e.preventDefault();
+    handle(e);
+    area.classList.toggle('over', depth > 0);
+  });
+  on('dragenter', () => { depth++; });
+  on('dragover', (e) => { e.dataTransfer.dropEffect = 'copy'; });
+  on('dragleave', () => { depth = Math.max(0, depth - 1); });
+  on('drop', (e) => {
+    const files = droppedFiles(e);
+    depth = 0;
+    take(files, files.length < e.dataTransfer.files.length);
+  });
+}
+/* Satz ueber abgelehnte Dateien und einen Ordner; leer, wenn alles passt. */
+const refusedText = (names, folder) => [names.length ? t('entry.dropWrongKind', { names: someNames(names) }) : '',
+  folder ? t('entry.dropFolder') : ''].filter(Boolean).join(' ');
+const HEIC_NAME = /\.hei[cf]$/i;   // Windows meldet dafuer je nach Einrichtung keinen Typ
+const isMediaFile = (f) => /^(image|video|audio)\//.test(f.type) || isAudioName(f.name) || HEIC_NAME.test(f.name);
+
 /* ---- Detailansicht ---- */
 const loadFailed = (e) => (e.status === 404 ? tH('server.entryUnknown') : esc(e.message));
+
+/* Aenderungen an Eintraegen, die noch unterwegs sind. Eine neue Ansicht laedt erst danach, sonst
+   stuende darin der alte Stand, und ihr naechstes Speichern widerspraeche dem eigenen Text. */
+const ENTRY_SAVES = new Set();
+const ENTRY_WAIT_MS = 4000;
+function entrySaving(work) {
+  ENTRY_SAVES.add(work);
+  const done = () => ENTRY_SAVES.delete(work);
+  work.then(done, done);
+  return work;
+}
 
 async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fileWanted = 0, folderWanted = 0) {
   const run = ++VIEW_RUN;
@@ -7165,12 +7521,12 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   loadingLater(run);
   let item, cats, allTags;
   try {
-    await spotsSettled();
+    await Promise.all([spotsSettled(), settledWithin(ENTRY_SAVES, ENTRY_WAIT_MS)]);
     [item, cats, allTags] = await Promise.all([
       api('GET', `/api/items/${id}`), api('GET', '/api/product-categories'), api('GET', '/api/tags')
     ]);
   } catch (e) {
-    if (here() && e.message !== SESSION_GONE) viewFailed(loadFailed(e), {}, { term });
+    if (here() && e.message !== SESSION_GONE) viewFailed(loadFailed(e), {}, { term }, e.status !== 404);
     return;
   }
   if (!here()) return;
@@ -7192,14 +7548,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   app.innerHTML = `<div class="shell">
     ${subhead({ entry: true })}
     <div class="detail">
-      <div>
+      <div class="media-col" id="media">
         <div class="viewer" id="viewer"></div>
         <div class="pick-row" hidden><button class="link-btn" id="ppick-start">${tH('entry.pick')}</button></div>
         <div class="thumbs" id="thumbs"></div>
         ${pickBarHtml('ppick')}
         ${/* Eigener span: uploadFiles() tauscht nur den Text, nicht das input. */''}
         ${mayEdit() ? `<label class="drop" id="drop"><input type="file" id="file" accept="${MEDIA_ACCEPT}" multiple><span
-          id="drop-text">${tH('entry.addMediaHint')}</span></label>
+          id="drop-text">${tH(MEDIA_UPLOADS.has(Number(id)) ? 'entry.uploading' : 'entry.addMediaHint')}</span></label>
         <p class="hint hint-sm" style="margin:8px 2px 0">
           ${isTouch() ? tH('entry.photoOrderTouch', { mb: UPLOAD_LIMITS.video }) : tH('entry.photoOrderHint', { mb: UPLOAD_LIMITS.video })} ${tH('entry.clipboardLarger')}</p>` : ''}
       </div>
@@ -7211,7 +7567,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
             ${/* textarea statt input, damit lange Titel umbrechen. */''}
             ${mayEdit() ? `<textarea class="title-in" id="title" rows="1">${esc(item.title)}</textarea>`
               : `<h1 class="title-text" id="title">${esc(item.title)}</h1>`}
-            <button class="pin-btn${item.favorite ? ' on' : ''}" id="pin" title="${esc(item.favorite ? t('entry.unmarkFavorite') : t('entry.markFavorite'))}">${item.favorite ? '★' : '☆'}</button>
+            <button class="pin-btn${item.favorite ? ' on' : ''}" id="pin" aria-pressed="${item.favorite ? 'true' : 'false'}" aria-label="${esc(t('entry.markFavorite'))}" title="${esc(item.favorite ? t('entry.unmarkFavorite') : t('entry.markFavorite'))}">${item.favorite ? '★' : '☆'}</button>
           </div>
           <div class="hint hint-sm author-row" id="iauthor" hidden></div>
           <div class="switches" style="margin-top:10px">
@@ -7234,7 +7590,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
           <div class="row-in">
             ${/* Keine Mindestbreite inline: sie ueberstimmte die Regel fuer
                  schmale Bildschirme in style.css. */''}
-            ${mayEdit() ? '<select class="select" id="cat"></select>'
+            ${mayEdit() ? `<select class="select" id="cat" aria-label="${esc(t('list.category'))}"></select>`
               : '<span id="cat-text"></span>'}
             ${mayCategoryCreate() && mayEdit() ? `<button class="link-btn" id="newcat-open">${tH('entry.newCategoryOpen')}</button>
             <input class="input input-sm" id="newcat" placeholder="${esc(t('entry.newCategoryHint'))}" hidden>
@@ -7283,6 +7639,9 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       <div class="block-head"><span class="label">${tH('list.description')}</span>
         ${mayEdit() ? `<button class="mact ed" id="descedit" title="${esc(t('entry.edit'))}">${ICON_PEN}</button>` : ''}</div>
       <div class="desc-view" id="descview"></div>
+      <div class="desc-clash" id="desc-clash" role="alert" hidden><p>${tH('entry.descClash')}</p>
+        <button class="btn btn-ghost btn-sm" id="desc-reload">${tH('entry.descReload')}</button>
+        <button class="btn btn-accent btn-sm" id="desc-force">${tH('entry.descForce')}</button></div>
       <div class="markup-wrap"><textarea class="ta ta-desc" id="desc" data-markup hidden
         placeholder="${esc(t('entry.whatIsThis'))}">${esc(item.description)}</textarea></div>
     </div>
@@ -7463,6 +7822,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!ps.length) { v.innerHTML = ICON_PH; return; }
     if (idx >= ps.length) idx = 0;
     if (idx < 0) idx = ps.length - 1;
+    // Nur auf dasselbe Element: ein Video mit Fokus spulte, statt zu blaettern.
+    const refocus = holdFocus(v, true);
     // Fuer Audio gibt es keinen Ausschnitt.
     const showsAudio = isAudio(ps[idx]);
     if (showsAudio) cropMode = false;
@@ -7473,10 +7834,11 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
              poster="/api/photos/${Number(ps[idx].id)}/raw?size=medium"
              src="/api/photos/${Number(ps[idx].id)}/raw"></video>`
         : showsAudio ? soundViewer(ps[idx])
-        : `<img src="/api/photos/${Number(ps[idx].id)}/raw?size=medium" alt="" title="${esc(t('entry.clickFullscreen'))}">`) + `
+        : `<img src="/api/photos/${Number(ps[idx].id)}/raw?size=medium" alt="" title="${esc(t('entry.clickFullscreen'))}"${cropMode ? ''
+            : ` tabindex="0" role="button" aria-label="${esc(t('entry.openFullscreen'))}"`}>`) + `
       ${idx === 0 ? `<span class="main-flag">${tH('entry.mainImage')}</span>` : ''}
       <div class="vtools${cropMode ? ' open' : ''}">
-        ${mayEdit() && !showsAudio ? `<button class="vfocus${cropMode ? ' on' : ''}" title="${esc(t('entry.setCrop'))}"
+        ${mayEdit() && !showsAudio ? `<button class="vfocus${cropMode ? ' on' : ''}" aria-pressed="${cropMode ? 'true' : 'false'}" title="${esc(t('entry.setCrop'))}"
           aria-label="${esc(t('entry.setCrop'))}">${ICON_CROP}</button>` : ''}
         ${/* Im Ausschnittmodus beginnt jeder Druck auf das Bild eine Geste. */''}
         ${cropMode ? '' : `<button class="vlink" title="${esc(t('entry.copyLink'))}" aria-label="${esc(t('entry.copyLink'))}">${ICON_LINK}</button>`}
@@ -7501,6 +7863,11 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       if (!cropMode)
         openLightbox([...item.photos], idx, item.title, photoRemove(), innerPlayer, photoLink, { info: photoInfo });
     };
+    if (image) image.onkeydown = (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      image.click();
+    };
     v.querySelector('.vfull')?.addEventListener('click',
       () => openLightbox([...item.photos], idx, item.title, photoRemove(), innerPlayer, photoLink, { info: photoInfo }));
     const cropButton = v.querySelector('.vfocus');
@@ -7515,12 +7882,13 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     document.getElementById('crop-hint')?.remove();
     if (cropMode && image) {
       setUpCropOut(v, image, ps[idx]);
-      v.insertAdjacentHTML('afterend', `<p class="hint hint-sm" id="crop-hint">${tH('entry.cropHint')}</p>`);
+      v.insertAdjacentHTML('afterend', `<p class="hint hint-sm" id="crop-hint">${isTouch() ? tH('entry.cropTouch') : tH('entry.cropHint')}</p>`);
     }
     if (ps.length > 1) {
       v.querySelector('.prev').onclick = () => { idx--; drawViewer(); markThumb(); };
       v.querySelector('.next').onclick = () => { idx++; drawViewer(); markThumb(); };
     }
+    refocus();
   }
 
   // Der Rahmen zeigt, was die quadratische Vorschau zeigen wird.
@@ -7865,15 +8233,28 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
 
   // Videos einzeln: jedes hat ein eigenes Standbild, und die Felder `video`
   // und `stillFrame` tragen nur ein Paar.
-  async function uploadFiles(files) {
-    if (!files.length) return;
+  // `refused`: Namen, die vorher aussortiert wurden und in der Meldung stehen; `folder`: ein Ordner war dabei.
+  async function uploadFiles(files, refused = [], folder = false) {
+    const refusal = refusedText(refused, folder);
+    if (!files.length) return refusal && toast(refusal, true);
     const sounds = files.filter(f => /^audio\//.test(f.type) || isAudioName(f.name));
     const images = files.filter(f => !/^video\//.test(f.type) && !sounds.includes(f));
     const videos = files.filter(f => /^video\//.test(f.type) && !sounds.includes(f));
     const dropText = document.getElementById('drop-text');
-    const old = dropText.textContent;
     dropText.textContent = t('entry.uploading');
-    let finished = 0;
+    MEDIA_UPLOADS.set(Number(id), (MEDIA_UPLOADS.get(Number(id)) || 0) + 1);
+    let finished = 0, reason = '';
+    const unreadable = [], failed = [];
+    // Ein Fehler haelt die uebrigen Dateien nicht auf.
+    const send = async (part, work) => {
+      try { await work(); finished += part.length; }
+      catch (err) {
+        if (err.message === SESSION_GONE) throw err;
+        if (err.data?.unreadable) return unreadable.push(...err.data.unreadable);
+        reason ||= err.message;
+        failed.push(...part.map(f => f.name));
+      }
+    };
     try {
       const bigPhoto = overLimit(images, 'photo'), bigVideo = overLimit(videos, 'video'), bigSound = overLimit(sounds, 'audio');
       if (bigPhoto) throw new Error(tooBigText(bigPhoto, 'photo'));
@@ -7881,18 +8262,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       // Den Weg unter „Dateien" nennt der Satz nur, wenn das Video dort passt.
       if (bigVideo) throw new Error(tooBigText(bigVideo, 'video')
         + (bigVideo.size > fileLimit() * 1048576 ? '' : ' ' + t('entry.videoToFiles')));
-      if (images.length) {
-        /* In Buendeln von PHOTO_COUNT: darueber bricht multer die ganze Anfrage ab.
-           Keine Obergrenze je Eintrag. */
-        for (let at = 0; at < images.length; at += PHOTO_COUNT) {
-          const bundle = images.slice(at, at + PHOTO_COUNT);
-          const fd = new FormData();
-          for (const f of bundle) fd.append('photos', f);
-          item = await api('POST', `/api/items/${id}/photos`, fd, true);
-          finished += bundle.length;
-        }
-      }
-      for (const f of videos) {
+      for (const bundle of photoBundles(images)) await send(bundle, async () => {
+        const fd = new FormData();
+        for (const f of bundle) fd.append('photos', f);
+        item = await api('POST', `/api/items/${id}/photos`, fd, true);
+        unreadable.push(...(item.unreadable || []));
+        finished -= (item.unreadable || []).length;
+      });
+      for (const f of videos) await send([f], async () => {
         dropText.textContent = t('entry.thumbBuilding');
         const { image, duration } = await stillFrame(f);
         dropText.textContent = t('entry.uploading');
@@ -7901,31 +8278,42 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
         fd.append('stillFrame', image, 'stillframe.jpg');
         if (duration) fd.append('duration', String(duration));
         item = await api('POST', `/api/items/${id}/videos`, fd, true);
-        finished++;
-      }
+      });
       // Die Wellenform rechnet der Browser waehrend des Hochladens; sie folgt mit eigener Anfrage.
-      for (const f of sounds) {
+      for (const f of sounds) await send([f], async () => {
         const wave = f.size <= WAVE_BYTES() ? f.arrayBuffer().then(wavePeaks).catch(() => null) : Promise.resolve(null);
         const fd = new FormData();
         fd.append('audio', f, f.name);
         const before = new Set(item.photos.map(p => p.id));
         item = await api('POST', `/api/items/${id}/audio`, fd, true);
-        finished++;
         const added = item.photos.find(p => isAudio(p) && !before.has(p.id));
         if (added) wave.then(peaks => (peaks ? sendPhotoWave(added.id, peaks) : null));
-      }
-      drawViewer(); drawThumbs();
+      });
+      if (finished) { drawViewer(); drawThumbs(); }
       /* „1 Foto", „1 Video", „1 Audio", bei gemischter Auswahl „3 Dateien". */
       const kinds = [[images, 'list.photo', 'list.photos'], [videos, 'list.video', 'list.videos'],
         [sounds, 'list.audio', 'list.audios']].filter(([list]) => list.length);
       const [one, many] = kinds.length > 1 ? ['dialog.file', 'dialog.files'] : kinds[0].slice(1);
-      if (finished) toast(t('entry.added', { count: finished, what: counted(finished, t(one), t(many)) }));
-    } catch (err) {
-      toast(err.message, true);
-      // Bereits hochgeladene Dateien trotzdem anzeigen.
-      if (finished) { drawViewer(); drawThumbs(); }
-    }
-    dropText.textContent = old;
+      const added = finished ? t('entry.added', { count: finished, what: counted(finished, t(one), t(many)) }) : '';
+      const wrong = [
+        unreadable.length ? t('entry.photosUnreadable', { names: someNames(unreadable) }) : '',
+        unreadable.some(n => HEIC_NAME.test(n)) ? t('entry.heicHint') : '',
+        !failed.length ? '' : added || unreadable.length || refusal
+          ? t('entry.uploadsFailed', { names: someNames(failed), error: reason }) : reason,
+        refusal].filter(Boolean);
+      toast(wrong.length ? [...(added ? [added + '.'] : []), ...wrong].join(' ') : added, wrong.length > 0);
+    } catch (err) { toast(err.message, true); }
+    const rest = MEDIA_UPLOADS.get(Number(id)) - 1;
+    if (rest) MEDIA_UPLOADS.set(Number(id), rest); else MEDIA_UPLOADS.delete(Number(id));
+    // Der Eintrag kann inzwischen neu geoeffnet sein.
+    if (UPLOAD_VIEW?.itemId === Number(id)) UPLOAD_VIEW.mediaDone(!here() && finished > 0);
+  }
+  async function mediaDone(reload) {
+    if (!MEDIA_UPLOADS.has(Number(id))) atElement('drop-text', el => { el.textContent = t('entry.addMediaHint'); });
+    const fresh = reload && await api('GET', `/api/items/${id}`).catch(() => null);
+    if (!fresh || !here()) return;
+    item.photos = fresh.photos;
+    drawViewer(); drawThumbs();
   }
 
   const mediaInput = document.getElementById('file');
@@ -7933,8 +8321,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
 
   // Bilder aus der Zwischenablage — spart bei Bildschirmfotos den Umweg ueber eine Datei
   const onPaste = (e) => {
-    if (!mayEdit()) return;
-    const mark = document.activeElement?.tagName;
+    if (!here() || !mayEdit()) return;   // nach neuer Anmeldung haengt der Horcher der alten Ansicht noch
+    const mark = typingTag();
     if (mark === 'INPUT' || mark === 'TEXTAREA') return;
     const files = [...(e.clipboardData?.files || [])].filter(f => /^image\//.test(f.type));
     if (!files.length) return;
@@ -7943,16 +8331,12 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   };
   document.addEventListener('paste', onPaste);
 
-  const drop = document.getElementById('drop');
-  if (drop) {
-    ['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
-    ['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-    drop.addEventListener('drop', e => uploadFiles([...(e.dataTransfer?.files || [])]
-      .filter(f => /^(image|video|audio)\//.test(f.type) || isAudioName(f.name))));
-  }
+  if (mayEdit()) fileDrop(document.getElementById('media'), (files, folder) => uploadFiles(files.filter(isMediaFile),
+    files.filter(f => !isMediaFile(f)).map(f => f.name), folder));
 
   const keyNav = e => {
-    const mark = document.activeElement?.tagName;
+    if (!here()) return;
+    const mark = typingTag();
     if (mark === 'INPUT' || mark === 'TEXTAREA' || mark === 'SELECT') return;
     if (document.querySelector('.backdrop') || lightboxOpen) return;
     // Ein Video mit Fokus spult, statt zu blaettern.
@@ -7965,6 +8349,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   window.addEventListener('hashchange', () => {
     document.removeEventListener('keydown', keyNav);
     document.removeEventListener('paste', onPaste);
+    if (viewKey(location.hash) !== `#/item/${id}`) descKept();
   }, { once: true });
 
   /* 45 Pixel und mehr waagerecht als senkrecht, wie beim Wischen in
@@ -7990,6 +8375,17 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     }
   }, { passive: true });
 
+  /* Die Antwort traegt den ganzen Eintrag, auch was ein anderer Tab geaendert hat. */
+  let titleFollow = () => {};
+  async function saveEntry(fields) {
+    const saved = item = await entrySaving(api('PUT', `/api/items/${id}`, fields));
+    if (item.description !== descShown) drawDesc();
+    titleFollow();
+    return saved;
+  }
+  /* Entwurf nach dem Speichern. Eine neuere Ansicht hat vielleicht schon einen anderen angefangen. */
+  const draftSettle = (what, field, track) => { if (here() || draftParse(what)?.text === field.value) track(); };
+
   /* ---- Schalter ---- */
   function drawSwitches() {
     const toggle = document.getElementById('sw-test'), r = document.getElementById('sw-rej');
@@ -8005,7 +8401,9 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       toggle.className = 'switch' + (item.tested ? ' on-green' : '') + (locked ? ' locked' : '');
       toggle.title = locked ? t('entry.lockedByDays') : '';
       toggle.querySelector('.sw-lock').hidden = !locked;
+      toggle.setAttribute('aria-pressed', String(!!item.tested));
       r.className = 'switch' + (item.rejected ? ' on-red' : '');
+      r.setAttribute('aria-pressed', String(!!item.rejected));
     }
     drawRejection();
   }
@@ -8030,10 +8428,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
 
     /* Das Feld steht offen, solange eine Ablehnung keinen Grund hat. */
     const open = item.rejected && mine && (!reason || reasonOpen);
-    if (!open) reasonOpen = false;
+    if (!open) { reasonOpen = false; delete field.dataset.changed; }
     row.hidden = !open;
     // Beim Oeffnen steht die bisherige Begruendung zum Ueberschreiben im Feld.
-    if (open && document.activeElement !== field) field.value = item.rejected_reason || '';
+    if (open && document.activeElement !== field && !field.dataset.changed) field.value = item.rejected_reason || '';
 
     const when = item.rejected_at ? fmtDate(item.rejected_at) : '';
     const who = item.rejectedAuthor && multipleUsers() ? authorName(item.rejectedAuthor) : '';
@@ -8093,7 +8491,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!await confirmBox(t('entry.reasonDeleteAsk'),
       t('entry.reasonDeleteHint'), t('dialog.delete'), 'danger')) return;
     try {
-      item = await api('PUT', `/api/items/${id}`, { rejectedReason: '' });
+      await saveEntry({ rejectedReason: '' });
       reasonOpen = false; drawSwitches(); toast(t('entry.reasonRemoved'));
     } catch (e) { toast(e.message, true); }
   }
@@ -8101,7 +8499,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     // Am Telefon gibt es keinen Titel; der Grund steht in der Meldung.
     if (item.tested && item.testDays.length) return toast(t('entry.testedLocked'));
     try {
-      item = await api('PUT', `/api/items/${id}`, { tested: !item.tested });
+      await saveEntry({ tested: !item.tested });
       /* „Getestet" kehrt die Klapp-Regel der Bloecke um; die Ausnahmen in GLANCE verfallen. */
       GLANCE.clear();
       drawSwitches(); drawTestDays(); drawRatings();
@@ -8114,7 +8512,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       ? { rejected: false }
       : { rejected: true, rejectedReason: item.rejected_reason || '' };
     try {
-      item = await api('PUT', `/api/items/${id}`, core);
+      await saveEntry(core);
       /* Ob das Feld offen steht, entscheidet drawRejection(). */
       reasonOpen = false;
       drawSwitches();
@@ -8128,9 +8526,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     const save = async () => {
       const v = field.value.trim();
       if (v !== (item.rejected_reason || '')) {
-        try { item = await api('PUT', `/api/items/${id}`, { rejectedReason: v }); toast(t('list.saved')); }
-        catch (e) { toast(e.message, true); field.value = item.rejected_reason || ''; }
+        try { await saveEntry({ rejectedReason: v }); toast(t('list.saved')); }
+        catch (e) {
+          toast(e.message, true);
+          // Ungespeichertes bleibt im offenen Feld, ausser der Server lehnt das Recht ab.
+          if (e.status !== 403) { field.dataset.changed = '1'; return; }
+        }
       }
+      delete field.dataset.changed;
       reasonOpen = false;
       drawSwitches();
     };
@@ -8142,6 +8545,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       else if (e.key === 'Escape') {
         e.preventDefault();
         field.value = item.rejected_reason || '';
+        delete field.dataset.changed;
         reasonOpen = false;
         drawRejection();
       }
@@ -8151,14 +8555,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   function drawPin() {
     const b = document.getElementById('pin');
     if (!b) return;
-    b.className = 'pin-btn' + (item.favorite ? ' on' : '');
+    setPressed(b, item.favorite);
     b.textContent = item.favorite ? '★' : '☆';
     // Der Tooltip benennt die naechste Handlung und wechselt deshalb mit.
     b.title = item.favorite ? t('entry.unmarkFavorite') : t('entry.markFavorite');
   }
   document.getElementById('pin').onclick = async () => {
     try {
-      item = await api('PUT', `/api/items/${id}`, { favorite: !item.favorite });
+      await saveEntry({ favorite: !item.favorite });
       drawPin();
     } catch (err) { toast(err.message, true); }
   };
@@ -8168,26 +8572,59 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   if (mayEdit()) {
     /* Enter speichert: der Titel ist einzeilig, auch wenn er umbricht. */
     const titleFit = autoGrow(titleEl);
+    // Der Text im Feld, der nicht gespeichert werden muss; `item.title` kann schon neuer sein.
+    let titleClean = titleEl.value;
+    const titleTrack = () => draftTrack(titleEl, `title-${id}`, !!titleEl.value.trim() && titleEl.value !== titleClean, titleClean);
+    const titleSet = (text) => { titleEl.value = titleClean = text; titleFit(); titleTrack(); };
+    titleFollow = () => { if (titleEl.value === titleClean && titleClean !== item.title) titleSet(item.title); };
+    titleEl.addEventListener('input', titleTrack);
     titleEl.onkeydown = e => {
       if (e.key === 'Enter') { e.preventDefault(); titleEl.blur(); }
-      if (e.key === 'Escape') { titleEl.value = item.title; titleFit(); titleEl.blur(); }
+      if (e.key === 'Escape') { titleSet(item.title); titleEl.blur(); }
     };
     // Leer bleibt das Feld stehen, damit ein Name aus einem anderen Tab eingefuegt werden kann.
     titleEl.placeholder = item.title;
     titleEl.onblur = async () => {
       const v = titleEl.value.replace(/[\r\n]+/g, ' ').trim();
       if (titleEl.value !== v) { titleEl.value = v; titleFit(); }
+      titleTrack();
       if (!v) return toast(t('entry.titleEmpty'));
-      if (v === item.title) return;
-      try { item = await api('PUT', `/api/items/${id}`, { title: v }); titleEl.placeholder = item.title; toast(t('list.saved')); }
-      catch (e) { toast(e.message, true); titleEl.value = item.title; titleFit(); }
+      if (v === titleClean) return;
+      try {
+        await saveEntry({ title: v });
+        titleClean = v;
+        titleEl.placeholder = item.title;
+        titleFollow();
+        draftSettle(`title-${id}`, titleEl, titleTrack);
+        toast(t('list.saved'));
+      }
+      // Ungespeichertes bleibt im Feld, ausser der Server lehnt das Recht ab.
+      catch (e) { toast(e.message, true); if (e.status === 403) titleSet(item.title); }
     };
+    const left = draftParse(`title-${id}`);
+    if (left && left.before === titleClean) { titleEl.value = left.text; titleFit(); titleTrack(); titleEl.focus(); }
+    else if (left) {
+      titleTrack();
+      if (left.text !== item.title) toast(t('entry.titleChanged', { title: left.text }), true);
+    }
   }
   /* ---- Beschreibung ---- */
   const descEl = document.getElementById('desc');
   const descView = document.getElementById('descview');
+  const descClash = document.getElementById('desc-clash');
   const descFit = autoGrow(descEl);
+  const DESC_DRAFT = `desc-${id}`;
+  /* `clean`: Feldinhalt, der nicht gespeichert werden muss. `before`: der Text des Servers, auf dem er beruht. */
+  let descFrom, descShown, descError = '';
+  // `descSent`: der Text, der unterwegs ist. `descAgain`: waehrenddessen wurde das Feld noch einmal verlassen.
+  let descSaving = false, descSent = '', descAgain = false;
+  function descFill(text) {
+    descEl.value = text;
+    descFrom = { clean: descEl.value, before: text };
+  }
+  const descTrack = () => draftTrack(descEl, DESC_DRAFT, descSaving || descEl.value !== descFrom.clean, descFrom.before);
   function drawDesc() {
+    descShown = item.description;
     descView.replaceChildren();
     if (!item.description) {
       const hint = document.createElement('span');
@@ -8200,13 +8637,29 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (missing.length) markupRefLoad(missing).then(came => { if (came) drawDesc(); });
     descView.appendChild(markupNodes(item.description, term, []));
   }
-  function descWrite(on) {
+  function descWrite(on, focus = true) {
+    if (on && !descEl.hidden) return focus && descEl.focus();
     descView.hidden = on;
     descEl.hidden = !on;
     if (!on) return drawDesc();
-    descEl.value = item.description;
-    descEl.focus();
+    descAgain = false;
+    // Was noch nicht gespeichert ist, steht weiter im Feld.
+    if (!descSaving && descEl.value === descFrom.clean) descFill(item.description);
+    if (focus) descEl.focus();
     descFit();
+  }
+  /* Der neuere Text steht ueber dem Feld, bis einer der beiden gewaehlt ist. */
+  function descConflict(on) {
+    descClash.hidden = !on;
+    if (on) { drawDesc(); descView.hidden = false; }
+  }
+  function descDiscard() {
+    descError = '';
+    // Was unterwegs ist, gilt als gespeichert.
+    if (descSaving) descEl.value = descSent; else descFill(item.description);
+    descTrack();
+    descConflict(false);
+    descWrite(false);
   }
   const descEdit = document.getElementById('descedit');
   if (descEdit) descEdit.onclick = () => { openBlock('beschreibung'); descWrite(true); };
@@ -8218,28 +8671,81 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (picked && !picked.isCollapsed) return;
     descWrite(true);
   };
-  // Escape verwirft und stellt den zuletzt gespeicherten Text her.
+  descEl.addEventListener('input', descTrack);
+  /* Escape verwirft und stellt den zuletzt gespeicherten Text her: erst den Text zuruecknehmen, dann
+     umschalten, denn das Verstecken loest `focusout` aus, und das speichert. */
   descEl.onkeydown = (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();
-    /* Erst den Text zuruecknehmen, dann umschalten: das Verstecken loest
-       `focusout` aus, und das speichert. */
-    descEl.value = item.description;
-    descWrite(false);
+    descDiscard();
   };
-  /* Geht der Fokus ins `.markup-menu`, wird dort noch eine Marke gewaehlt. */
-  descEl.addEventListener('focusout', async (e) => {
-    if (e.relatedTarget && e.relatedTarget.closest('.markup-menu')) return;
-    const value = descEl.value;
-    afterClick(() => { if (document.activeElement !== descEl) descWrite(false); });
-    if (value === item.description) return;
-    try { item = await api('PUT', `/api/items/${id}`, { description: value }); drawDesc(); toast(t('list.saved')); }
-    catch (err) {
-      /* Der ungespeicherte Text bleibt im Feld, ausser der Server lehnt das Recht ab. */
-      if (err.status !== 403) { descWrite(true); descEl.value = value; }
-      toast(err.message, true);
+  // Eine fruehere Ansicht desselben Eintrags hat noch gespeichert: ihr Text ist hier der Ausgangstext.
+  function descSaved(text, value) {
+    if (descSaving) return;
+    item.description = text;
+    descFrom = { clean: value, before: text };
+    if (descEl.hidden) descFill(text);
+    drawDesc();
+    descTrack();
+  }
+  async function descSave() {
+    if (descSaving) { descAgain = true; return; }
+    descSaving = true;
+    descAgain = false;
+    descError = '';
+    const value = descSent = descEl.value;
+    let error = null;
+    try {
+      const saved = await saveEntry({ description: value, descriptionBefore: descFrom.before });
+      descFrom = { clean: value, before: saved.description };
+      if (!here() && UPLOAD_VIEW?.itemId === Number(id)) UPLOAD_VIEW.descSaved(saved.description, value);
+    } catch (err) { error = err; }
+    descSaving = false;
+    if (!error) {
+      draftSettle(DESC_DRAFT, descEl, descTrack);
+      toast(t('list.saved'));
+      // Waehrend des Speicherns weitergeschrieben und schon wieder verlassen.
+      return descAgain && descEl.value !== value ? descSave() : undefined;
     }
+    /* Der ungespeicherte Text bleibt im Feld, ausser der Server lehnt das Recht ab. */
+    if (error.message === SESSION_GONE) return;
+    descError = error.message;
+    afterClick(() => {
+      if (!here()) {
+        // Wieder im Eintrag: die neue Ansicht zeigt den Text und bei 409 auch die Wahl.
+        if (viewKey(location.hash) !== `#/item/${id}`) descKept();
+        else if (error.status !== 409) toast(error.message, true);
+        return;
+      }
+      // Wer schon woanders tippt, behaelt den Fokus und bekommt eine Meldung.
+      const elsewhere = document.activeElement !== descEl && ['INPUT', 'TEXTAREA'].includes(typingTag());
+      if (error.status === 403) descDiscard(); else descWrite(true, !elsewhere);
+      if (error.status !== 409 || elsewhere) toast(error.message, true);
+      if (error.status !== 409) return;
+      item.description = error.data.description;
+      descConflict(true);
+    });
+  }
+  // Die Ansicht wechselt, der Entwurf bleibt. Ohne ihn ist gespeichert, verworfen oder jemand anders angemeldet.
+  function descKept() {
+    if (descError && draftParse(DESC_DRAFT)?.text === descEl.value)
+      toast(t('entry.descKept', { title: item.title, error: descError }), true);
+  }
+  /* Geht der Fokus ins `.markup-menu`, wird dort noch eine Marke gewaehlt. */
+  descEl.addEventListener('focusout', (e) => {
+    if (e.relatedTarget && e.relatedTarget.closest('.markup-menu')) return;
+    if (!descClash.hidden) return;
+    afterClick(() => { if (document.activeElement !== descEl && descClash.hidden) descWrite(false); });
+    if (descSaving || descEl.value !== descFrom.clean) entrySaving(descSave());
   });
+  document.getElementById('desc-reload').onclick = descDiscard;
+  document.getElementById('desc-force').onclick = () => {
+    descFrom.before = descShown;   // `item` kann schon neuer sein als die Anzeige
+    descConflict(false);
+    descWrite(false);
+    entrySaving(descSave());
+  };
+  descFill(item.description);
   drawDesc();
 
   /* ---- Verfasser und Kategorie ---- */
@@ -8262,7 +8768,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     s.innerHTML = `<option value="">${tH('entry.none')}</option>` + cats.map(c =>
       `<option value="${Number(c.id)}"${item.category && item.category.id === c.id ? ' selected' : ''}>${esc(c.name)}</option>`).join('');
     s.onchange = async () => {
-      try { item = await api('PUT', `/api/items/${id}`, { productCategoryId: s.value ? +s.value : null }); toast(t('list.saved')); }
+      try { await saveEntry({ productCategoryId: s.value ? +s.value : null }); toast(t('list.saved')); }
       catch (e) { toast(e.message, true); drawCat(); }
     };
     setUpBlocksOut(item);
@@ -8273,7 +8779,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!name) return;
     try {
       const c = await api('POST', '/api/product-categories', { name });
-      item = await api('PUT', `/api/items/${id}`, { productCategoryId: c.id });
+      await saveEntry({ productCategoryId: c.id });
       cats = await api('GET', '/api/product-categories');
       el.value = ''; drawCat(); toast(t('list.saved'));
     } catch (e) { toast(e.message, true); }
@@ -8312,11 +8818,13 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!box) return;
     const assigned = new Set(item.tags.map(tag => tag.id));
     const list = sortCloud(allTags, assigned);
+    const refocus = holdFocus(box);
     box.innerHTML = '';
     if (!list.length) { box.innerHTML = `<span class="hint">${tH('entry.noTagsCreated')}</span>`; more.hidden = true; return; }
     list.forEach(tag => {
       const b = document.createElement('button');
-      b.className = 'pill pill-tag' + (assigned.has(tag.id) ? ' on' : '');
+      b.className = 'pill pill-tag';
+      setPressed(b, assigned.has(tag.id));
       b.innerHTML = `${esc(tag.name)}<span class="n">${Number(tag.usage_count)}</span>`;
       b.title = assigned.has(tag.id) ? t('entry.removeTag') : t('entry.setTag');
       b.onclick = async () => {
@@ -8333,6 +8841,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     more.hidden = !trimmed && !cloudOpen.detail;
     more.textContent = cloudOpen.detail ? t('list.less') : t('list.more');
     more.onclick = () => { cloudOpen.detail = !cloudOpen.detail; drawCloud(); };
+    refocus();
   }
 
   async function loadTagList() {
@@ -8373,6 +8882,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     /* Das Grid sitzt am Kasten und nicht an der Zeile, damit sich jede Spalte
        an ihrer breitesten Zelle ausrichtet. */
     const withAverage = multipleUsers();
+    const refocus = holdFocus(box);
     box.className = 'rlist' + (withAverage ? '' : ' no-average');
     box.innerHTML = rows.length ? ''
       : `<span class="hint">${ADMIN
@@ -8412,12 +8922,13 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       const acts = document.createElement('div');
       acts.className = 'racts';
       const set = v => enqueue(async () => {
-        try { item = await api('PUT', `/api/items/${id}/ratings`, { criterionId: r.criterion_id, value: v }); drawRatings(); }
+        try { item = await api('PUT', `/api/items/${id}/ratings`, { criterionId: r.criterion_id, value: v }); }
         catch (err) { toast(err.message, true); }
+        if (here()) drawRatings();
       });
       /* Zuruecksetzen ist `PUT` mit 0: eine Zeile mit 0 zaehlt der Server nicht
          als Stimme. */
-      const s = stars(r.value, set);
+      const s = stars(r.value, set, r.name);
       const back = resetButton(r.value, () => {
         const old = r.value;
         set(0);
@@ -8449,6 +8960,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       row.append(zz);
       box.appendChild(row);
     });
+    refocus();
   }
   /* ---- Rechenweg ---- */
   const weightNumber = (n) => {
@@ -8465,9 +8977,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     const names = new Map(item.ratings.map(r => [r.criterion_id, r.name]));
     const withWeight = removed.rows.some(z => Number(z.weight) !== 1);
     const sameNumber = Number(removed.equalResult) === Number(removed.result);
-    const bd = document.createElement('div');
-    bd.className = 'backdrop';
-    bd.innerHTML = `<div class="modal calc-modal" id="calc-modal">
+    const { bd, done } = openModal(`<div class="modal calc-modal" id="calc-modal">
       <h2>${tH('entry.calcHowAvg', { avg: weightNumber(removed.result) })}</h2>
       <p>${tH('entry.calcStepsHint',
           { extra: withWeight ? t('entry.calcWithWeight') : t('entry.calcAllEqual') })}</p>
@@ -8497,18 +9007,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
         : `<p id="calc-same-note">${tH('entry.calcIfEqual', {
             equal: weightNumber(removed.equalResult), result: weightNumber(removed.result) })}
             <strong>${tH('entry.calcDifference')}</strong></p>`) : ''}
-      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`;
-    document.body.appendChild(bd);
-    const zu = () => { bd.remove(); document.removeEventListener('keydown', onKey, true); };
-    /* Escape schliesst nur den obersten Dialog. */
-    const onKey = e => {
-      if (e.key !== 'Escape') return;
-      if ([...document.querySelectorAll('.backdrop')].pop() !== bd) return;
-      zu();
-    };
-    document.addEventListener('keydown', onKey, true);
-    bd.querySelector('[data-no]').onclick = zu;
-    bd.onclick = e => { if (fromBackdrop(e, bd)) zu(); };
+      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`, () => {}, null);
+    bd.querySelector('[data-no]').onclick = () => done(null);
   }
 
   async function showMatch(boxId) {
@@ -8517,23 +9017,11 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     catch (e) { return toast(e.message, true); }
     const title = t('entry.whoRatedWord',
       { word: boxId.phase === 'before' ? V.potential : V.ratingOne });
-    const bd = document.createElement('div');
-    bd.className = 'backdrop';
-    bd.innerHTML = `<div class="modal" id="votes-modal"><h2>${esc(title)}</h2>
+    const { bd, done } = openModal(`<div class="modal" id="votes-modal"><h2>${esc(title)}</h2>
       <p>${tH('entry.adminOnlyHint')}</p>
       <div class="vote-list" id="vote-list"></div>
-      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`;
-    document.body.appendChild(bd);
-    const zu = () => { bd.remove(); document.removeEventListener('keydown', onKey, true); };
-    // Escape schliesst nur den obersten Dialog.
-    const onKey = e => {
-      if (e.key !== 'Escape') return;
-      if ([...document.querySelectorAll('.backdrop')].pop() !== bd) return;
-      zu();
-    };
-    document.addEventListener('keydown', onKey, true);
-    bd.querySelector('[data-no]').onclick = zu;
-    bd.onclick = e => { if (fromBackdrop(e, bd)) zu(); };
+      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`, () => {}, null);
+    bd.querySelector('[data-no]').onclick = () => done(null);
     drawMatch();
 
     function drawMatch() {
@@ -8609,13 +9097,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       return;
     }
     const n = item.testDays.length;
+    const refocus = holdFocus(box);
     box.innerHTML = `<div class="block-head"><span class="label">${esc(V.dayMany)}</span>
         <span class="hint">${n ? tH('entry.daysSummary',
           { n: n, dayWord: vTime(n), average: number(item.testAvg, 1), latest: item.testLast }) : ''}</span></div>
       ${sparkline(item.testDays)}
       <div class="test-scroll" id="tdays"></div>
       <div class="test-add">
-        <input type="date" class="input input-sm" id="tdate" max="${esc(today())}" value="${esc(today())}">
+        <input type="date" class="input input-sm" id="tdate" aria-label="${esc(V.dayOne)}" min="${DATE_MIN}" max="${esc(today())}" value="${esc(today())}">
         <span class="hint">${tH('entry.gradeLabel')}</span><span id="tstars"></span>
         <button class="btn btn-sm" id="tadd">${tH('entry.addDay')}</button>
       </div>`;
@@ -8631,9 +9120,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       wd.className = 'tweek'; wd.textContent = weekday(d.day);
       // Keine Null bei Tagesnoten: ein Testtag hat eine Note oder wird geloescht. Die Note aendert nur der Verfasser.
       const s = stars(d.rating, d.mine !== true ? null : v => enqueue(async () => {
-        try { item = await api('PUT', `/api/test-days/${d.id}`, { rating: v }); drawTestDays(); }
+        try { item = await api('PUT', `/api/test-days/${d.id}`, { rating: v }); }
         catch (e) { toast(e.message, true); }
-      }));
+        if (here()) drawTestDays();
+      }), `${t('entry.grade')} ${fmtDay(d.day)}`);
       const folder = d.folder != null ? (item.folders || []).find(f => f.id === d.folder) : null;
       // Loeschen wie DELETE /api/test-days/:id: Verfasser des Testtags und Admin.
       const x = document.createElement('button');
@@ -8739,8 +9229,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     let newRating = 4;
     const starBox = box.querySelector('#tstars');
     const drawNewStars = () => {
+      const refocus = holdFocus(starBox);
       starBox.innerHTML = '';
-      starBox.appendChild(stars(newRating, v => { newRating = v; drawNewStars(); }));
+      starBox.appendChild(stars(newRating, v => { newRating = v; drawNewStars(); }, t('entry.grade')));
+      refocus();
     };
     drawNewStars();
 
@@ -8755,6 +9247,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       } catch (e) { toast(e.message, true); }
     };
     setUpBlocksOut(item);
+    refocus();
   }
 
   /* ---- Links ---- */
@@ -8774,6 +9267,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       const provider = search ? searchList() : [];
       const isDefault = provider[0] || null;
       const top = search ? l.url : dom;
+      const address = !search ? l.url : isDefault ? searchAddress(isDefault.template, l.url) : '';
 
       // Ab dem zweiten Account steht der Name an jedem Link, auch am eigenen.
       const showFrom = multipleUsers();
@@ -8795,9 +9289,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
                           : (path ? `<span class="path">${esc(path)}</span>` : '');
       row.innerHTML = `${mayEdit() ? `<span class="grip" title="${esc(t('entry.dragToSort'))}">⣿</span>` : ''}
         <span class="lnum">${Number(n + 1)}</span>
-        <span class="lurl"><span class="dom">${esc(top)}</span>${
+        <span class="lurl">${address ? `<a href="${esc(address)}" target="_blank" rel="noopener noreferrer" draggable="false">` : ''}<span
+          class="dom">${esc(top)}</span>${address && search ? '</a>' : ''}${
           bottom ? `<span class="lbottom">${bottom}</span>` : ''
-        }</span>
+        }${address && !search ? '</a>' : ''}</span>
         ${showFrom ? `<span class="lfrom">(${esc(authorName(l.author))})</span>` : ''}
         <span class="go">${search ? ICON_SEARCH : '↗'}</span>
         ${mayPath ? `<button class="mact rm" title="${esc(search ? t('entry.removeSearch') : t('entry.removeLink'))}">${ICON_DELETE}</button>` : ''}`;
@@ -8809,14 +9304,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
         const nameBox = row.querySelector('.snames');
         provider.forEach((a, i) => {
           if (i) nameBox.appendChild(document.createTextNode(' · '));
-          const s = document.createElement('span');
+          const s = document.createElement('a');
           s.className = 'sname';
           s.textContent = a.name;
           s.title = t('entry.searchForAt', { url: l.url, name: a.name });
-          s.onclick = (e) => {
-            e.stopPropagation();
-            window.open(searchAddress(a.template, l.url), '_blank', 'noopener,noreferrer');
-          };
+          s.href = searchAddress(a.template, l.url);
+          s.target = '_blank';
+          s.rel = 'noopener noreferrer';
+          s.draggable = false;
           nameBox.appendChild(s);
         });
       }
@@ -8829,17 +9324,17 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
         catch (err) { toast(err.message, true); }
       };
       const openLink = () => {
-        if (!search) return window.open(l.url, '_blank', 'noopener,noreferrer');
         // Ohne gueltigen Standard wird nicht ersatzweise woanders gesucht.
-        if (!isDefault) return toast(ADMIN
+        if (!address) return toast(ADMIN
           ? t('entry.noSearchEngineHint')
           : t('entry.noSearchEngine'), true);
-        window.open(searchAddress(isDefault.template, l.url), '_blank', 'noopener,noreferrer');
+        window.open(address, '_blank', 'noopener,noreferrer');
       };
-      // Klick oeffnet den Link, Ziehen sortiert (makeSortable).
-      if (!mayEdit()) row.onclick = openLink;
+      /* Klick neben den Link oeffnet ihn auch, Ziehen sortiert. Auf dem Link gilt der Browser:
+         Halten zeigt am Telefon sein Linkmenue. */
+      if (!mayEdit()) row.onclick = (e) => { if (!e.target.closest('a')) openLink(); };
       else makeSortable(row, {
-        axis: 'y', selector: '.lrow', ignore: '.mact, .sname',
+        axis: 'y', selector: '.lrow', ignore: '.mact, a',
         onClick: openLink,
         onDrop: async (children) => {
           try {
@@ -9037,16 +9532,19 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     // Bis PUT .../still antwortet, zeigt die Kachel das Standbild aus dem Browser.
     const coming = STILLS_ON_WAY.get(a.id)?.stillUrl || '';
     const missing = a.missing ? t('entry.fileMissing') : '';
+    // Der Proxy entsteht noch auf dem Server; bis dahin spielt der Browser das Video vielleicht nicht.
+    const making = a.proxySoon && !a.missing ? t('entry.proxyMaking') : '';
     li.classList.toggle('missing', !!a.missing);
+    li.classList.toggle('making', !!making);
     fillTile(li, { name: a.filename, size: filesize(a.size), kind, meta: from,
-      duration: length, note: missing, corner: a.missing ? { kind: 'fail', text: '⚠' } : null,
+      duration: length, note: missing || making, corner: a.missing ? { kind: 'fail', text: '⚠' } : null,
       // Ohne Bild: dessen onerror ersetzte sonst das Zeichen ⚠ durch die Endung.
       picture: a.missing ? '' : a.preview === 'image' || ((video || audio) && a.still) || a.thumb ? fileTileSource(a) : coming,
       video: video || audio || /^video\//.test(a.mime_type || ''), badge: a.thumb ? kind : '',
       wave: audio && !a.missing ? wavePeaksOf(a) : undefined,
       date: fmtDateOnly(a.created_at), from, kindCell: kindParts(a), codec: video || image || audio ? codecName(a.codec) : '',
       label: [a.filename, kind, video || audio ? codecName(a.codec) : image && a.codec ? kindText(a) : '', video ? videoFormat(a) : '', length,
-        filesize(a.size), from, missing].filter(Boolean).join(', '),
+        filesize(a.size), from, missing || making].filter(Boolean).join(', '),
       open: openPreview === a.id || lightboxFile === a.id });
     if (video && !a.still && a.mine === true && shown) catchUpStill(id, a);
     if (audio && !a.peaks && !a.missing && a.mine === true && shown) catchUpWave(id, a);
@@ -9112,7 +9610,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     const state = failed ? `${t('entry.fileFailed')}: ${u.error}` : pausedLine || corner.text;
     // Nach einem Fehler steht der Grund an der Stelle der Groesse.
     fillTile(li, { name: u.name, size: failed || paused || runLine ? '' : filesize(u.size), kind, meta: pausedLine || runLine || u.error,
-      picture: u.stillUrl, video: !!u.stillUrl, note: state,
+      picture: u.stillUrl, video: !!u.stillUrl, note: [state, paused || failed ? '' : runLine].filter(Boolean).join(' · '),
       label: [u.name, kind, filesize(u.size), state].filter(Boolean).join(', '), corner });
     li.classList.toggle('busy', !failed);
     li.classList.toggle('failed', failed);
@@ -9379,24 +9877,48 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     awaitTiles();
   }
 
-  /* Vorschaubilder von Dokumenten und der Codec eines Videos entstehen auf dem Server nach dem
+  // null, wenn sich der Eintrag inzwischen geaendert hat; die Antwort ist dann aelter als die Ansicht.
+  async function freshEntry() {
+    const before = item, fresh = await api('GET', `/api/items/${id}`);
+    return attsBox.isConnected && item === before ? fresh : null;
+  }
+  async function reloadFiles() {
+    const fresh = await freshEntry().catch(() => null);
+    if (!fresh) return;
+    item = { ...item, attachments: fresh.attachments, uploads: fresh.uploads };
+    drawAtts();
+  }
+
+  /* Vorschaubilder von Dokumenten, der Codec und der Proxy eines Videos entstehen auf dem Server nach dem
      Upload; nachgefragt wird nach TILE_WAITS, fuer jede neue Menge wartender Dateien von vorn. */
   const TILE_WAITS = [3000, 6000, 12000, 24000];
+  // Ein Proxy braucht auch Stunden; gefragt wird bis er da ist, hoechstens alle zwei Minuten.
+  const PROXY_WAITS = [...TILE_WAITS, 48000, 96000, 120000];
   let tileTimer = null, tileTries = 0, tileWaiting = '';
   function awaitTiles() {
-    const waiting = (item.attachments || []).filter(a => a.thumbSoon || a.infoSoon).map(a => a.id).join(',');
+    const files = (item.attachments || []).filter(a => a.thumbSoon || a.infoSoon || a.proxySoon);
+    const proxy = files.some(a => a.proxySoon);
+    const waiting = files.map(a => a.id + (a.proxySoon ? 'p' : '')).join(',');
     if (waiting !== tileWaiting) { tileWaiting = waiting; tileTries = 0; }
-    if (!waiting || tileTimer || tileTries >= TILE_WAITS.length) return;
+    if (!waiting || tileTimer || (!proxy && tileTries >= TILE_WAITS.length)) return;
     tileTimer = setTimeout(async () => {
       tileTimer = null;
+      if (!attsBox.isConnected || document.visibilityState === 'hidden') return;
       tileTries++;
-      if (!attsBox.isConnected) return;
       let fresh;
-      try { fresh = await api('GET', `/api/items/${id}`); } catch { return; }
-      if (!attsBox.isConnected) return;
+      try { fresh = await freshEntry(); }
+      catch (e) { if (e.message === SESSION_GONE || e.status === 404) return; }
+      if (!fresh) return awaitTiles();
       item.attachments = fresh.attachments;
+      LIGHTBOX_FRESH?.(item.attachments);
       drawAtts();
-    }, TILE_WAITS[tileTries]);
+    }, PROXY_WAITS[Math.min(tileTries, PROXY_WAITS.length - 1)]);
+  }
+  function wakeTiles() {
+    clearTimeout(tileTimer);
+    tileTimer = null;
+    tileTries = 0;
+    awaitTiles();
   }
 
   function tileAction(li) {
@@ -9694,6 +10216,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     openBlock('dateien');
     drawAtts();
     drawTestDays();
+    // Der Sprung im Verlauf setzte die Rollstellung sonst zurueck.
+    await dialogSettled();
     if (fresh) groupBox(fresh.id)?.querySelector('.afolder-face')?.focus();
   }
 
@@ -9742,7 +10266,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   // `final`: das Ziel gibt es nicht mehr, ein neuer Versuch scheiterte ebenso.
   function uploadMenu(u, li) {
     const items = u.state === 'failed'
-      ? [...(u.final ? [] : [{ label: t('entry.uploadRetry'), run: () => uploadRetry(u) }]),
+      ? [...(u.final ? [] : [{ label: t('entry.uploadAgain'), run: () => uploadRetry(u) }]),
          { label: t('entry.remove'), run: () => uploadCancel(u) }]
       : u.state === 'paused'
       ? [{ label: t('entry.uploadResume'), run: () => uploadRetry(u) },
@@ -9763,7 +10287,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!await confirmBox(t('entry.uploadCancelAsk'), t('entry.uploadCancelHint', { name: x.filename }),
                           t('entry.uploadStop'), 'danger', t('entry.uploadKeep'))) return;
     try { item = await api('DELETE', `/api/uploads/${x.id}`); drawAtts(); }
-    catch (e) { toast(e.message, true); }
+    catch (e) {
+      toast(e.message, true);
+      if (e.status === 404) reloadFiles();
+    }
   }
 
   async function deleteFile(a) {
@@ -9875,10 +10402,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     const holder = `office-${Number(a.id)}`;
     body.innerHTML = `<div class="aoffice"><div id="office-${Number(a.id)}"></div></div>
       <p class="hint aoffice-hint"></p>`;
-    const failed = () => {
+    const failed = (e) => {
       if (run !== previewRun) return;
       endOfficeViewer();
-      body.innerHTML = `<p class="hint">${tH('entry.officeFailed')}</p>`;
+      body.innerHTML = `<p class="hint">${esc(officeFailText(e))}</p>`;
       // Bei .docx bleibt die Textvorschau als Rueckfall.
       if (/\.docx$/i.test(a.filename)) {
         const rest = document.createElement('div');
@@ -9923,7 +10450,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     const refusal = uploadRefusal(id, files, (item.attachments || []).length + remoteUploads().length);
     if (refusal) return toast(refusal, true);
     if (folderId) FOLDERS_OPEN.open.add(folderId);
-    queueUploads(id, files, folderId);
+    queueUploads(id, files, folderId, item.attachments);
   }
   fileInput.onchange = (e) => {
     const files = [...e.target.files];
@@ -9935,7 +10462,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     if (!file) return;
     if (file.name !== x.filename || file.size !== x.size || file.lastModified !== x.modified)
       return toast(t('entry.uploadOtherFile'), true);
-    queueUploads(id, [file], remoteGroup(x));
+    queueUploads(id, [file], remoteGroup(x), item.attachments);
   };
 
   // Nur Dateien; ohne preventDefault oeffnete der Browser eine abgelegte Datei im Tab.
@@ -9969,7 +10496,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     dragDepth = 0;
     fileBlock.classList.remove('over');
     markDrop(null);
-    addFiles([...(e.dataTransfer.files || [])], Number(dropFolder(e)?.dataset.folder) || 0);
+    const files = droppedFiles(e);
+    if (files.length) addFiles(files, Number(dropFolder(e)?.dataset.folder) || 0);
   });
   document.getElementById('afolder-new').onclick = newFolder;
   const deletedOpener = document.getElementById('adeleted');
@@ -10019,6 +10547,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
             backup: chosen.filter(f => !f.trash).map(f => ({ name: f.backup, file: f.file })) });
           item = r;
           drawAtts();
+          // Verweise auf eine geholte Datei galten als geloescht.
+          COMMENT_REFS.clear();
+          drawDesc();
+          if (!document.querySelector('#cmts textarea')) drawComments();
           if (r.fetched) toast(t('entry.deletedFetched', { n: r.fetched }));
           if (r.refused && r.refused.length) toast(r.refused.map(x => `${x.filename}: ${x.reason}`).join(' · '), true);
           load();
@@ -10085,14 +10617,19 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   };
   drawSortControls();
 
-  UPLOAD_VIEW = { itemId: Number(id), redraw: drawAtts, took: (fresh) => { item = fresh; drawAtts(); } };
+  UPLOAD_VIEW = { itemId: Number(id), redraw: drawAtts, reload: reloadFiles, wake: wakeTiles, took: (fresh) => { item = fresh; drawAtts(); },
+    tookFile: (a) => { item = { ...item, attachments: item.attachments.map(b => (b.id === a.id ? a : b)) }; drawAtts(); }, mediaDone, commentDone, descSaved };
 
   /* ---- Kommentare ---- */
+  let tasksShown = null;
   function drawComments() {
     if (!here()) return;
     const box = document.getElementById('cmts');
     /* Die Zahlen stehen in der Kopfzeile, damit sie auch eingeklappt sichtbar sind. */
     const counts = commentNumbers(item.comments);
+    const tasks = item.comments.filter(c => c.kind === 'task').length;
+    if (tasksShown !== null && tasks !== tasksShown) { OPEN_TASKS += tasks - tasksShown; drawHeadCounts(); }
+    tasksShown = tasks;
     const ccount = document.getElementById('ccount');
     ccount.innerHTML = counts.html;
     ccount.title = counts.text;
@@ -10120,13 +10657,13 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       /* Das Faelligkeitsdatum sieht jeder, deshalb steht `.marks` nicht nur
          hinter `manage`. */
       const dueShown = (task || done) && c.dueDate;
-      const dueState = c.dueDate ? dueOf(c, true) : 'none';
+      const dueState = () => dueOf(c, true);
       el.innerHTML = `<div class="cmt-head">
           ${manage || dueShown ? `<span class="marks">
           ${manage ? `
-            <button class="mark pin${c.pinned ? ' on' : ''}" title="${esc(c.pinned ? t('entry.unpin') : t('entry.pinHint'))}">${ICON_PIN}</button>
-            <button class="mark kind${report ? ' on' : ''}" title="${esc(report ? t('entry.unmarkReport') : t('entry.markReport'))}">${esc(V.reportOne)}</button>
-            <button class="mark task${task ? ' on' : ''}${done ? ' on done' : ''}" title="${esc(
+            <button class="mark pin${c.pinned ? ' on' : ''}" aria-pressed="${c.pinned ? 'true' : 'false'}" title="${esc(c.pinned ? t('entry.unpin') : t('entry.pinHint'))}">${ICON_PIN}</button>
+            <button class="mark kind${report ? ' on' : ''}" aria-pressed="${report ? 'true' : 'false'}" title="${esc(report ? t('entry.unmarkReport') : t('entry.markReport'))}">${esc(V.reportOne)}</button>
+            <button class="mark task${task ? ' on' : ''}${done ? ' on done' : ''}" aria-pressed="${task || done ? 'true' : 'false'}" title="${esc(
               done ? t('entry.unmark')
                        : task ? t('list.setDone')
                                  : t('entry.markTask')
@@ -10134,10 +10671,10 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
             ` : ''}
             ${manage
               ? (task || done ? `<button class="link-btn cmt-due${
-                  c.dueDate ? ` on due-${esc(dueState)}` : ''}"
+                  c.dueDate ? ` on due-${esc(dueState())}` : ''}"
                   title="${esc(t('entry.dueHint'))}">${c.dueDate
                     ? esc(fmtDay(c.dueDate)) : tH('entry.dueSet')}</button>` : '')
-              : `<span class="cmt-due on due-${esc(dueState)}"
+              : `<span class="cmt-due on due-${esc(dueState())}"
                   title="${esc(t('entry.dueHint'))}">${esc(fmtDay(c.dueDate))}</span>`}
           </span>` : ''}
           <span class="cmt-when">${multipleUsers()
@@ -10176,15 +10713,57 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
         el.querySelector('.kind').onclick = () => flip('kind', report ? 'note' : 'report');
         el.querySelector('.task').onclick = () => flip('kind', taskMore(c.kind));
         const dueButton = el.querySelector('.cmt-due');
+        // Nur der Knopf: neu gezeichnet schloesse die Liste, was der naechste Klick geoeffnet hat.
+        const showDue = () => afterClick(() => {
+          dueButton.className = `link-btn cmt-due${c.dueDate ? ` on due-${dueState()}` : ''}`;
+          dueButton.textContent = c.dueDate ? fmtDay(c.dueDate) : t('entry.dueSet');
+        });
+        let savedDue = c.dueDate;
+        const saveDue = async (value) => {
+          // Vor der Antwort: ein gleich wieder geoeffnetes Feld naehme sonst den alten Wert und speicherte ihn.
+          c.dueDate = value;
+          showDue();
+          try {
+            const fresh = await api('PUT', `/api/comments/${c.id}`, { dueDate: value });
+            savedDue = value;
+            // Inzwischen neu gezeichnet: was dort steht, kann juenger sein als diese Antwort.
+            const now = !el.isConnected && item.comments.find(x => x.id === c.id);
+            if (now) now.dueDate = value; else item = fresh;
+          } catch (e) {
+            if (c.dueDate === value) c.dueDate = savedDue;
+            showDue();
+            toast(e.message, true);
+          }
+          if (!el.isConnected) afterClick(drawComments);
+        };
         if (dueButton) dueButton.onclick = () => {
           const field = document.createElement('input');
           field.type = 'date';
           field.className = 'input input-sm cmt-due-in';
+          field.min = DATE_MIN;
           field.value = c.dueDate || '';
-          field.onchange = () => flip('dueDate', field.value || null);
-          /* Ohne gewaehltes Datum aendert sich nichts; deshalb nur den Knopf
-             zurueck, nicht neu zeichnen. */
-          field.onblur = () => { if (field.isConnected) field.replaceWith(dueButton); };
+          let typed = false, open = true;
+          const close = (save) => {
+            if (!open) return;
+            open = false;
+            const { value } = field, half = field.validity.badInput;
+            field.replaceWith(dueButton);
+            if (!save) return dueButton.focus();
+            // Halb getippt meldet das Feld einen leeren Wert.
+            if (half) return toast(t('server.dueInvalid'), true);
+            if (value !== (c.dueDate || '')) saveDue(value || null);
+          };
+          /* `change` kommt beim Tippen schon mit jeder Ziffer. Die Auswahl im Kalender loest kein keydown aus. */
+          field.onpointerdown = () => { typed = false; };
+          field.onkeydown = (e) => {
+            // Leertaste, F4 und Alt mit Pfeil oeffnen den Kalender.
+            typed = !(e.key === ' ' || e.key === 'F4' || e.altKey);
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            e.preventDefault();
+            close(e.key === 'Enter');
+          };
+          field.onchange = () => { if (!typed) close(true); };
+          field.onblur = () => close(true);
           dueButton.replaceWith(field);
           field.focus();
           try { field.showPicker(); } catch { /* nicht jeder Browser kann das */ }
@@ -10252,12 +10831,13 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
 
         // Der Kommentar hat schon eine ID: Bilder gehen sofort an den Server,
         // nicht erst beim Speichern.
-        const addLater = async (files) => {
+        const addLater = async (files, refusal = '') => {
           const images = files.filter(f => !/^video\//.test(f.type));
           const videos = files.filter(f => /^video\//.test(f.type));
           if (!files.length) return;
+          const say = (text, bad) => toast(refusal ? `${text.replace(/[^.!?]$/, '$&.')} ${refusal}` : text, bad || !!refusal);
           const big = overLimit(images, 'commentImage') || overLimit(videos, 'commentVideo');
-          if (big) return toast(tooBigText(big, big.type.startsWith('video/') ? 'commentVideo' : 'commentImage'), true);
+          if (big) return say(tooBigText(big, big.type.startsWith('video/') ? 'commentVideo' : 'commentImage'), true);
           let sent = 0;
           try {
             if (images.length) {
@@ -10271,8 +10851,8 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
               item = await sendForm(`/api/comments/${c.id}/videos`, await videoForm(f));
               sent++;
             }
-            toast(t('entry.imagesAttached', { n: sent }));
-          } catch (e) { toast(e.message, true); }
+            say(t('entry.imagesAttached', { n: sent }));
+          } catch (e) { if (e.message !== SESSION_GONE) say(e.message, true); }
           if (!sent) return;
           // Neu zeichnen schliesst den Editor; er geht mit dem ungespeicherten Text wieder auf.
           const draft = ta.value;
@@ -10284,6 +10864,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
           if (field) { field.value = draft; autoGrow(field); field.dispatchEvent(new Event('input')); }
         };
         wrap.querySelector('.addimg').onclick = () => pickImages(addLater, true);
+        fileDrop(wrap, onlyImages(addLater));
         ta.addEventListener('paste', (e) => {
           const images = imagesFromClipboard(e);
           if (!images.length) return;
@@ -10316,21 +10897,32 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   const ctextField = document.getElementById('ctext');
   ctextField.value = draftRead(`comment-${id}`);
   fitCtext();
-  ctextField.addEventListener('input', () => draftWrite(`comment-${id}`, ctextField.value));
   let newImages = [], newVideo = null;
-  let newPinned = false, newKind = 'note';
+  // Bilder passen nicht in sessionStorage; `images` nennt nur, wie viele es waren.
+  let { kind: newKind = 'note', pinned: newPinned = false, images: imagesGone = 0 } = draftParse(`marks-${id}`) || {};
+  function trackComment() {
+    const text = ctextField.value.trim();
+    const images = newImages.length + (newVideo ? 1 : 0) || (text ? imagesGone : 0);
+    const marks = images || (text && (newKind !== 'note' || newPinned));
+    // `own`: ohne die Bilder, die gerade mit dem vorigen Kommentar unterwegs sind.
+    const away = COMMENTS_SENDING.get(Number(id));
+    const own = newImages.filter(f => !away?.images.includes(f)).length + (newVideo && newVideo !== away?.video ? 1 : 0);
+    draftWrite(`comment-${id}`, ctextField.value);
+    draftWrite(`marks-${id}`, marks ? JSON.stringify({ kind: newKind, pinned: newPinned, images, own }) : '');
+  }
+  ctextField.addEventListener('input', trackComment);
 
   function drawNewMarks() {
     const pin = document.getElementById('cpin');
-    pin.classList.toggle('on', newPinned);
+    setPressed(pin, newPinned);
     pin.title = newPinned ? t('entry.unpin') : t('entry.pinHint');
     const kind = document.getElementById('ckind');
-    kind.classList.toggle('on', newKind === 'report');
+    setPressed(kind, newKind === 'report');
     kind.textContent = V.reportOne;
     kind.title = newKind === 'report' ? t('entry.unmarkReport') : t('entry.markReport');
     const taskBtn = document.getElementById('ctask');
     const finished = newKind === 'done';
-    taskBtn.classList.toggle('on', newKind === 'task' || finished);
+    setPressed(taskBtn, newKind === 'task' || finished);
     taskBtn.classList.toggle('done', finished);
     taskBtn.textContent = finished ? V.taskDone : V.taskOne;
     taskBtn.title = finished ? t('entry.unmark')
@@ -10339,7 +10931,9 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   }
   function drawNewImages() {
     const box = document.getElementById('cnew-imgs');
-    box.innerHTML = '';
+    if (newImages.length || newVideo) imagesGone = 0;
+    box.innerHTML = imagesGone && !COMMENTS_SENDING.has(Number(id)) ? `<span class="hint">${tH('entry.draftImagesGone')}</span>` : '';
+    trackComment();
     newImages.forEach((f, i) => {
       const k = document.createElement('div');
       k.className = 'cmt-img';
@@ -10360,6 +10954,12 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     k.querySelector('.del').onclick = () => { newVideo = null; drawNewImages(); };
     box.appendChild(k);
   }
+  const onlyImages = (take) => (files, folder) => {
+    const good = files.filter(f => /^(image|video)\//.test(f.type));
+    const refusal = refusedText(files.filter(f => !good.includes(f)).map(f => f.name), folder);
+    if (refusal) toast(refusal, true);
+    take(good, refusal);
+  };
   const takeImages = async (files) => {
     const images = files.filter(f => f.type.startsWith('image/'));
     const videos = files.filter(f => f.type.startsWith('video/'));
@@ -10376,13 +10976,14 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     newImages = [...newImages, ...images];
     drawNewImages();
   };
-  drawNewMarks();
+  drawNewMarks(); drawNewImages();
+  fileDrop(document.querySelector('.cmt-form'), onlyImages(takeImages));
 
-  document.getElementById('cpin').onclick = () => { newPinned = !newPinned; drawNewMarks(); };
+  document.getElementById('cpin').onclick = () => { newPinned = !newPinned; drawNewMarks(); trackComment(); };
   document.getElementById('ckind').onclick =
-    () => { newKind = newKind === 'report' ? 'note' : 'report'; drawNewMarks(); };
+    () => { newKind = newKind === 'report' ? 'note' : 'report'; drawNewMarks(); trackComment(); };
   document.getElementById('ctask').onclick =
-    () => { newKind = taskMore(newKind); drawNewMarks(); };
+    () => { newKind = taskMore(newKind); drawNewMarks(); trackComment(); };
   document.getElementById('cimg').onclick = () => pickImages(takeImages, true);
 
   document.getElementById('cjump').onclick = () => {
@@ -10393,7 +10994,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
     }
     const field = document.getElementById('ctext');
     if (!field) return;
-    field.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    field.scrollIntoView({ behavior: SOFT_OK() ? 'smooth' : 'auto', block: 'center' });
     field.focus({ preventScroll: true });
   };
   document.getElementById('ctext').addEventListener('paste', (e) => {
@@ -10404,11 +11005,32 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   });
 
   const commentButton = document.getElementById('cadd');
+  commentButton.disabled = COMMENTS_SENDING.has(Number(id));
+  // Auch fuer eine Ansicht, die erst waehrend des Sendens geoeffnet wurde; `fresh` fehlt nach einem Fehler.
+  function commentDone(fresh, sent) {
+    if (!commentButton.isConnected) return;
+    commentButton.disabled = false;
+    if (fresh) {
+      item = fresh;
+      if (ctextField.value.trim() === sent.text) { ctextField.value = ''; fitCtext(); }
+      // Was noch wie gesendet dasteht, gehoerte zum gesendeten Kommentar.
+      if (newKind === sent.kind) newKind = 'note';
+      if (newPinned === sent.pinned) newPinned = false;
+      newImages = newImages.filter(f => !sent.images.includes(f));
+      if (newVideo === sent.video) newVideo = null;
+      imagesGone = Math.max(0, imagesGone - sent.count);
+      drawNewMarks();
+      drawComments();
+    }
+    drawNewImages();
+  }
   commentButton.onclick = async () => {
     if (commentButton.disabled) return;
     const ta = document.getElementById('ctext');
     const v = ta.value.trim();
     if (!v) return toast(t('server.textMissing'), true);
+    const sent = { text: v, kind: newKind, pinned: newPinned, images: newImages, video: newVideo,
+      count: newImages.length + (newVideo ? 1 : 0) || imagesGone };
     const fd = new FormData();
     fd.append('text', v);
     fd.append('kind', newKind);
@@ -10420,15 +11042,22 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
       if (newVideo.duration) fd.append('duration', String(newVideo.duration));
     }
     commentButton.disabled = true;
-    try {
-      item = await sendForm(`/api/items/${id}/comments`, fd);
-      if (!here()) return;
-      ta.value = ''; fitCtext();
-      draftWrite(`comment-${id}`, '');
-      newImages = []; newVideo = null; newPinned = false; newKind = 'note';
-      drawNewImages(); drawNewMarks(); drawComments();
-    } catch (e) { toast(e.message, true); }
-    finally { commentButton.disabled = false; }
+    COMMENTS_SENDING.set(Number(id), sent);
+    const fresh = await sendForm(`/api/items/${id}/comments`, fd).catch(e => { toast(e.message, true); return null; });
+    COMMENTS_SENDING.delete(Number(id));
+    if (fresh) {
+      // Der Entwurf geht auch, wenn die Ansicht schon weg ist; ein neu begonnener bleibt.
+      if (draftRead(`comment-${id}`).trim() === v) [`comment-${id}`, `marks-${id}`].forEach(what => draftWrite(what, ''));
+      // Ohne offenen Eintrag zieht commentDone() nichts vom Entwurf des naechsten ab.
+      const marks = UPLOAD_VIEW?.itemId !== Number(id) && draftParse(`marks-${id}`);
+      if (marks) {
+        if (marks.kind === sent.kind) marks.kind = 'note';
+        if (marks.pinned === sent.pinned) marks.pinned = false;
+        marks.images = marks.own || 0;
+        draftWrite(`marks-${id}`, marks.images || marks.kind !== 'note' || marks.pinned ? JSON.stringify(marks) : '');
+      }
+    }
+    if (UPLOAD_VIEW?.itemId === Number(id)) UPLOAD_VIEW.commentDone(fresh, sent);
   };
 
   /* Die Zahlen kommen vom Server: nur er trennt eigene von fremden Beitraegen. */
@@ -10490,6 +11119,18 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   drawViewer(); drawThumbs(); drawSwitches(); drawAuthor(); drawCat(); drawTags();
   catchUpPhotoWaves();
   drawRatings(); drawTestDays(); drawLinks(); drawAtts(); drawComments();
+  const descLeft = mayEdit() && draftParse(DESC_DRAFT);
+  if (descLeft && descLeft.text !== item.description) {
+    openBlock('beschreibung');
+    descFill(descLeft.before);
+    descEl.value = descLeft.text;
+    descWrite(true);
+    descTrack();
+    if (descLeft.before !== item.description) {
+      descError = t('server.descriptionChanged');
+      descConflict(true);
+    }
+  } else if (descLeft) descTrack();
   if (LIT_COMMENT) commentJump(LIT_COMMENT);
   if (photoWanted) showPhoto(photoWanted);
   if (fileWanted) showFile(fileWanted);
@@ -10530,6 +11171,15 @@ const sysUrl = (key) => `#/system/${key}`;
 
 /* Was eine Karte nicht zeigt, bekommt keinen Handler. */
 const atElement = (id, tu) => { const el = document.getElementById(id); if (el) tu(el); };
+// Ein Dateifeld nimmt keinen Text an; mit dem Fokus darauf gelten die Kuerzel der Ansicht weiter.
+const typingTag = () => (document.activeElement?.type === 'file' ? '' : document.activeElement?.tagName);
+function dropZone(drop, take) {
+  for (const name of ['dragenter', 'dragover', 'dragleave', 'drop']) drop.addEventListener(name, (e) => {
+    e.preventDefault();
+    drop.classList.toggle('over', name === 'dragenter' || name === 'dragover');
+    if (name === 'drop') take([...(e.dataTransfer?.files || [])]);
+  });
+}
 
 /* navigator.clipboard gibt es nur im sicheren Kontext (https, localhost,
    127.0.0.1); sonst kopiert ein kurzlebiges Feld. */
@@ -10670,24 +11320,25 @@ function pillRow({ boxId, levels, get, set, label, apply, key, mark }) {
   const box = document.getElementById(boxId);
   if (!box) return;
   box.dataset.bar = '';
+  // Die Pillen bleiben dieselben, damit der Fokus auf ihnen bleibt.
   const draw = () => {
-    box.innerHTML = '';
-    levels.forEach(level => {
-      const b = document.createElement('button');
-      b.className = 'pill' + (get() === level ? ' on' : '');
-      b.textContent = label(level);
-      b.onclick = async () => {
-        const before = get();
-        set(level);
-        if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert
-        draw();
-        try { await api('PUT', '/api/settings', { [key]: level }); saved(mark ? b : undefined); }
-        catch (e) { set(before); if (apply) apply(); draw(); toast(e.message, true); }
-      };
-      box.appendChild(b);
-    });
+    [...box.children].forEach((b, i) => setPressed(b, get() === levels[i]));
     fitBar(box);
   };
+  box.replaceChildren(...levels.map(level => {
+    const b = document.createElement('button');
+    b.className = 'pill';
+    b.textContent = label(level);
+    b.onclick = async () => {
+      const before = get();
+      set(level);
+      if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert
+      draw();
+      try { await api('PUT', '/api/settings', { [key]: level }); saved(mark ? b : undefined); }
+      catch (e) { set(before); if (apply) apply(); draw(); toast(e.message, true); }
+    };
+    return b;
+  }));
   draw();
 }
 
@@ -10718,6 +11369,9 @@ function officeScript(src) {
   return officeLoading;
 }
 
+// `officeHost` steht nur am Fehler von startOffice(), wenn der Browser api.js nicht laden konnte.
+const officeFailText = (e) => (e?.officeHost ? t('entry.officeNoBrowser', { host: e.officeHost }) : t('entry.officeFailed'));
+
 // null, wenn `holder` inzwischen nicht mehr im Dokument steht.
 // Mit `edit` entscheidet der Server, ob der Editor kommt; sonst der Betrachter.
 // `mobile=1` liefert `type: 'embedded'` (viewerConfig() in docserver.js).
@@ -10729,7 +11383,7 @@ async function startOffice(a, holder, hint, failed, edit = false, embedded = fal
   const editing = v.config?.editorConfig?.mode === 'edit';
   if (hint) hint.textContent = v.editFailed ? t('entry.editUnavailable')
     : editing ? t('entry.officeEditHint', { host: v.host }) : t('entry.officeHint', { host: v.host });
-  await officeScript(v.script);
+  await officeScript(v.script).catch(e => { throw Object.assign(e, { officeHost: v.host }); });
   if (!document.getElementById(holder)) return null;
   return new window.DocsAPI.DocEditor(holder, { ...v.config, events: { onError: failed } });
 }
@@ -10807,7 +11461,7 @@ async function renderFileView(itemId, fileId, editWanted = false) {
   let item;
   try { item = await api('GET', `/api/items/${itemId}`); }
   catch (e) {
-    if (run === VIEW_RUN && e.message !== SESSION_GONE) viewFailed(loadFailed(e));
+    if (run === VIEW_RUN && e.message !== SESSION_GONE) viewFailed(loadFailed(e), undefined, undefined, e.status !== 404);
     return;
   }
   if (run !== VIEW_RUN) return;
@@ -10858,10 +11512,12 @@ async function renderFileView(itemId, fileId, editWanted = false) {
   });
   if (plain && a.preview !== 'keine') filePreview(a, document.querySelector('.fileview-doc'));
   if (!shown) return;
-  const failed = () => {
+  const foot = document.querySelector('.fileview .aoffice-hint');
+  const failed = (e) => {
     endFileViewer();
     const box = document.querySelector('.fileview-doc');
-    if (box) box.innerHTML = `<p class="hint">${tH('entry.officeFailed')}</p>`;
+    if (box) box.innerHTML = `<p class="hint">${esc(officeFailText(e))}</p>`;
+    foot.hidden = true;
   };
   // Vor einer Umwandlung fragen; ohne Zustimmung bleibt es beim Betrachter.
   let edit = editWanted && a.edit === true;
@@ -10869,8 +11525,7 @@ async function renderFileView(itemId, fileId, editWanted = false) {
     edit = await confirmBox(t('entry.convertAsk'), t('entry.convertHint',
       { filename: a.filename, target: a.filename.replace(/\.[^.]*$/, '.' + a.convertTo) }),
       t('entry.convertConfirm'), 'accent');
-  startOffice(a, `office-full-${Number(a.id)}`, document.querySelector('.fileview .aoffice-hint'), failed,
-              edit)
+  startOffice(a, `office-full-${Number(a.id)}`, foot, failed, edit)
     .then(editor => { if (editor) fileViewer = editor; })
     .catch(failed);
 }
@@ -10956,15 +11611,32 @@ function sysVisibleSections(fetched) {
 }
 
 
+/* Vor dem Neuzeichnen nach einer Antwort. Auch die Adresse zaehlt: beim Verlassen bleibt die Karte
+   stehen, bis die naechste Ansicht geladen ist. */
+const cardOpen = (selector) => location.hash === SYS_HERE && !!document.querySelector(selector);
+
+/* Wo der Fokus in den Karten steht: das naechste Element mit id und die Stelle darin; das Neuzeichnen setzt ihn dorthin zurueck. */
+const focusPlace = () => {
+  const el = document.activeElement, box = el?.closest('.sys-grid [id]');
+  return box && { id: box.id, at: el === box ? -1 : [...box.querySelectorAll('*')].indexOf(el) };
+};
+function focusAgain(place) {
+  const box = place && document.getElementById(place.id);
+  (box && place.at >= 0 ? box.querySelectorAll('*')[place.at] : box)?.focus({ preventScroll: true });
+}
+
 /* `keepScroll` behaelt die Scrollposition ueber das Neuzeichnen. */
 async function renderSystem({ keepScroll = false } = {}) {
   const run = ++VIEW_RUN;
   const side = document.scrollingElement || document.documentElement;
   const scrollBefore = keepScroll && side ? side.scrollTop : 0;
+  const before = app.querySelector('.sys-grid');
   loadingLater(run);
   const fetched = {};
+  const desired = (SYS_PATTERN.exec(location.hash || '') || [])[1] || '';
   try {
-    /* Nur holen, was eine sichtbare Karte braucht; Bedingungen wie `visible` in SYS_CARDS. */
+    /* Nur holen, was eine sichtbare Karte braucht; Bedingungen wie `visible` in SYS_CARDS.
+       /api/backup liest den Backup-Ordner und gehoert nur zu seinem Reiter. */
     [fetched.stats, fetched.titles, fetched.cats, fetched.tags, fetched.crits, fetched.account,
      fetched.trash, fetched.backup, fetched.sessions, fetched.log,
      fetched.mailStatus, fetched.requests, fetched.documents] = await Promise.all([
@@ -10972,7 +11644,7 @@ async function renderSystem({ keepScroll = false } = {}) {
       ADMIN ? api('GET', '/api/product-categories') : null, ADMIN ? api('GET', '/api/tags') : null,
       ADMIN ? api('GET', '/api/criteria') : null,
       api('GET', '/api/account'), ADMIN ? api('GET', '/api/trash') : null,
-      OWNER ? api('GET', '/api/backup') : null, api('GET', '/api/sessions'),
+      OWNER && desired === 'backup' ? api('GET', '/api/backup') : null, api('GET', '/api/sessions'),
       OWNER ? api('GET', '/api/security-log') : null,
       OWNER ? api('GET', '/api/mail') : null,
       ADMIN ? api('GET', '/api/requests') : null,
@@ -10985,11 +11657,10 @@ async function renderSystem({ keepScroll = false } = {}) {
 
   /* Unbekannter oder fuer diesen Account unsichtbarer Abschnitt: der erste sichtbare. */
   const visibleOnes = sysVisibleSections(fetched);
-  const fromAddress = (SYS_PATTERN.exec(location.hash || '') || [])[1] || '';
-  const desired = fromAddress;
   const open = visibleOnes.find(a => a.key === desired) || visibleOnes[0];
   const cards = SYS_CARDS.filter(k => k.section === open.key && k.visible(fetched));
   const cardMarkup = cards.map(k => k.markup(fetched)).join('\n');
+  const place = focusPlace();
 
   app.innerHTML = `<div class="shell">
     ${subhead({ searchBox: false })}
@@ -11022,6 +11693,8 @@ async function renderSystem({ keepScroll = false } = {}) {
   });
 
   for (const k of cards) if (k.wireUp) k.wireUp(fetched);
+  keepInput(before);
+  focusAgain(place);
 
   /* Nur die Adresse angleichen, ohne neuen Eintrag in der History. */
   if (location.hash !== sysUrl(open.key) &&
@@ -11046,14 +11719,15 @@ function cardTitle(fetched) {
   return `<div class="sys-card" data-watch>
         <h3>${tH('list.title')}</h3>
         ${setting('', tH('card.publicTitleHint'), tH('card.internalTitleHint'))}
-        <div class="field"><label>${tH('card.titleBeforeLogin')}</label>
+        <div class="field"><label for="tp">${tH('card.titleBeforeLogin')}</label>
           <input class="input" id="tp" value="${esc(titles.publicTitle)}"></div>
-        <div class="field"><label>${tH('card.titleAfterLogin')}</label>
+        <div class="field"><label for="ta2">${tH('card.titleAfterLogin')}</label>
           <input class="input" id="ta2" value="${esc(titles.appTitle)}"></div>
         <button class="btn btn-accent btn-sm" id="tsave">${tH('card.saveTitle')}</button>
       </div>`;
 }
 function setUpTitleOut() {
+  enterClicks('tsave', 'tp', 'ta2');
   atElement('tsave', tsave => tsave.onclick = async () => {
     const p = document.getElementById('tp').value.trim();
     const a = document.getElementById('ta2').value.trim();
@@ -11061,6 +11735,7 @@ function setUpTitleOut() {
       const r = await api('PUT', '/api/titles', { publicTitle: p, appTitle: a });
       TITLE_PUBLIC = r.publicTitle; TITLE_APP = r.appTitle;
       document.title = TITLE_APP;
+      document.querySelector('.masthead .brand h1').textContent = TITLE_APP;
       watchReset(tsave);
       toast(t('card.titleSaved'));
     } catch (e) { toast(e.message, true); }
@@ -11194,7 +11869,11 @@ function setUpDocumentsOut(fetched) {
   checkDocuments();
 }
 
-  // Die Seite wartet nicht darauf; die Pruefung kann bis zu 25 s brauchen.
+  // true, wenn `work` in `ms` ohne Fehler fertig wird.
+  const inTime = (work, ms) => Promise.race([work.then(() => true, () => false),
+    new Promise(r => setTimeout(r, ms, false))]);
+
+  // Die Seite wartet nicht darauf; die Pruefung kann bis zu 45 s brauchen.
   async function checkDocuments() {
     const box = document.getElementById('doc-check');
     const button = document.getElementById('doc-check-b');
@@ -11203,12 +11882,24 @@ function setUpDocumentsOut(fetched) {
     if (button) button.disabled = true;
     try {
       const r = await api('POST', '/api/document-server/check');
-      box.innerHTML = `<div class="${r.key === 'server.docReady' ? 'ok-box' : 'warn-box'}">${
-        tH(r.key, r.values || {})}</div>`;
+      const ready = r.key === 'server.docReady';
+      // Der Server prueft nur seinen eigenen Weg; der Browser laedt api.js ueber DOCUMENT_SERVER_ADDRESS.
+      const reached = !ready || !r.script || await inTime(officeScript(r.script), 20000);
+      box.innerHTML = `<div class="${ready && reached ? 'ok-box' : 'warn-box'}">${
+        reached ? tH(r.key, r.values || {}) : tH('entry.officeNoBrowser', { host: r.host })}</div>`;
     } catch (e) { box.innerHTML = `<div class="warn-box">${esc(e.message)}</div>`; }
     finally { if (button) button.disabled = false; }
   }
 
+
+// Enter in einem der Felder klickt den Knopf.
+function enterClicks(buttonId, ...fieldIds) {
+  for (const id of fieldIds) document.getElementById(id)?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    document.getElementById(buttonId).click();
+  });
+}
 
 /* ---- Karte „Mein Account" — Abschnitt „Persönlich" ---- */
 function cardUser(fetched) {
@@ -11216,11 +11907,11 @@ function cardUser(fetched) {
   return `<div class="sys-card" data-watch>
         <h3>${tH('card.myAccount')}</h3>
         <p class="desc">${tH('card.accountHint')}</p>
-        <div class="field"><label>${tH('login.username')}</label>
+        <div class="field"><label for="acc-user">${tH('login.username')}</label>
           <input class="input" id="acc-user" autocomplete="username" autocapitalize="off"
             spellcheck="false" value="${esc(account.username || '')}"></div>
         ${/* Die eigene Adresse steht hier und nicht in der Karte „Benutzer". */''}
-        <div class="field"><label>${tH('login.email')} <span class="hint">${
+        <div class="field"><label for="acc-mail">${tH('login.email')} <span class="hint">${
           SIGNUP ? t('card.required') : t('card.optional')}</span></label>
           <input class="input" id="acc-mail" type="email" autocomplete="email"
             autocapitalize="off" spellcheck="false" value="${esc(account.email || '')}"
@@ -11238,17 +11929,18 @@ function setUpUserOut(fetched) {
     const name = document.getElementById('acc-user').value.trim();
     const address = document.getElementById('acc-mail').value.trim();
     if (!name) return toast(t('login.usernameMissing'), true);
-    const e = await confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false);
-    if (e === null) return;
-    try {
-      // Die Adresse geht immer mit: fehlt das Feld, bleibt sie, leer loescht sie.
-      await api('PUT', '/api/account', { oldPassword: e.password, username: name, email: address });
-      toast(t('list.saved'));
-      // Die Kopfzeile nennt den Namen.
-      NAME = name;
-      renderSystem();
-    } catch (err) { toast(err.message, true); }
+    if (address && !ADDRESS_FORM.test(address)) return fieldError(document.getElementById('acc-mail'), t('login.emailInvalid'));
+    // Die Adresse geht immer mit: fehlt das Feld, bleibt sie, leer loescht sie.
+    const saved = await confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false,
+      (e) => api('PUT', '/api/account', { oldPassword: e.password, username: name, email: address }));
+    if (saved === null) return;
+    toast(t('list.saved'));
+    // Die Kopfzeile nennt den Namen.
+    NAME = name;
+    watchReset(document.getElementById('acc-save'));
+    renderSystem();
   };
+  enterClicks('acc-save', 'acc-user', 'acc-mail');
   drawTwoFactor(fetched.account.twoFactor);
 }
 
@@ -11257,12 +11949,12 @@ function cardPassword() {
   return `<div class="sys-card" data-watch>
         <h3>${tH('login.password')}</h3>
         <p class="desc">${tH('card.passwordSessionsHint')}</p>
-        <div class="field"><label>${tH('card.oldPassword')}</label>
+        <div class="field"><label for="acc-old">${tH('card.oldPassword')}</label>
           <input class="input" id="acc-old" type="password" autocomplete="current-password"></div>
-        <div class="field"><label>${tH('dialog.newPassword')}
+        <div class="field"><label for="acc-new">${tH('dialog.newPassword')}
           <span class="hint">${tH('card.minCharsHint', { minPassword: MIN_PASSWORD })}</span></label>
           <input class="input" id="acc-new" type="password" autocomplete="new-password"></div>
-        <div class="field"><label>${tH('card.repeatNewPassword')}</label>
+        <div class="field"><label for="acc-new2">${tH('card.repeatNewPassword')}</label>
           <input class="input" id="acc-new2" type="password" autocomplete="new-password"></div>
         <button class="btn btn-accent btn-sm" id="pw-save">${tH('dialog.save')}</button>
         <div class="acc-after">${serverBox(t('card.forgotPasswordHint'), 'docker compose exec kriterion node usertool.js password <name>') ||
@@ -11281,9 +11973,11 @@ function setUpPasswordOut() {
     try {
       await api('PUT', '/api/account', { oldPassword: old, newPassword: new1 });
       toast(t('card.passwordChanged'));
-      renderSystem();   // leert die Passwortfelder
+      watchReset(document.getElementById('pw-save'));
+      if (cardOpen('#pw-save')) renderSystem();   // leert die Passwortfelder
     } catch (e) { toast(e.message, true); }
   };
+  enterClicks('pw-save', 'acc-old', 'acc-new', 'acc-new2');
 }
 
   /* Zeichnet aus der Antwort der Aktion und fragt nicht erneut, wie drawRequests(). */
@@ -11306,37 +12000,28 @@ function setUpPasswordOut() {
       <button class="btn btn-sm" id="two-factor-on">${tH('card.twoFactorOn')}</button>`;
 
     /* Das Passwort wird bei jeder Aktion verlangt, auch beim Einschalten. */
-    const ask = (title, event, withCode) => confirmFieldFree(title, event, withCode);
-
     atElement('two-factor-on', b => b.onclick = async () => {
-      const e = await ask(t('card.twoFactorOn'),
-        t('card.passwordNeeded'), false);
-      if (e === null) return;
-      try { showSecret(await api('POST', '/api/two-factor/start', { password: e.password })); }
-      catch (err) { toast(err.message, true); }
+      const r = await confirmFieldFree(t('card.twoFactorOn'), t('card.passwordNeeded'), false,
+        (e) => api('POST', '/api/two-factor/start', e));
+      if (r !== null) showSecret(r);
     });
 
     atElement('two-factor-new', b => b.onclick = async () => {
-      const e = await ask(t('card.newRecoveryCodes'),
-        t('card.codesInvalidHint'), true);
-      if (e === null) return;
-      try {
-        const r = await api('POST', '/api/two-factor/codes', e);
-        drawTwoFactor(r);
-        showAgainCodes(r.codes);
-        toast(t('card.recoveryCodesMade'));
-      } catch (err) { toast(err.message, true); }
+      const r = await confirmFieldFree(t('card.newRecoveryCodes'), t('card.codesInvalidHint'), true,
+        (e) => api('POST', '/api/two-factor/codes', e));
+      if (r === null) return;
+      drawTwoFactor(r);
+      showAgainCodes(r.codes);
+      toast(t('card.recoveryCodesMade'));
     });
 
     atElement('two-factor-off', b => b.onclick = async () => {
-      const e = await ask(t('card.twoFactorOff'),
-        t('card.twoFactorOffHint'), true);
-      if (e === null) return;
-      try {
-        drawTwoFactor(await api('DELETE', '/api/two-factor', e));
-        TWO_FACTOR = false;
-        toast(t('card.twoFactorTurnedOff'));
-      } catch (err) { toast(err.message, true); }
+      const r = await confirmFieldFree(t('card.twoFactorOff'), t('card.twoFactorOffHint'), true,
+        (e) => api('DELETE', '/api/two-factor', e));
+      if (r === null) return;
+      drawTwoFactor(r);
+      TWO_FACTOR = false;
+      toast(t('card.twoFactorTurnedOff'));
     });
   }
 
@@ -11357,7 +12042,7 @@ function setUpPasswordOut() {
       </div>
       <div class="field" style="margin:12px 0 0"><label for="two-factor-check">${tH('card.twoFactorStep2', { digits: d.digits })}</label>
         <input class="input" id="two-factor-check" inputmode="numeric" autocomplete="one-time-code"
-          spellcheck="false" maxlength="6"></div>
+          spellcheck="false" maxlength="8"></div>
       <p class="desc" style="margin:0 0 10px">${tH('card.twoFactorProofHint')}</p>
       <div class="row-in">
         <button class="btn btn-accent btn-sm" id="two-factor-done">${tH('card.turnOn')}</button>
@@ -11368,17 +12053,16 @@ function setUpPasswordOut() {
       copyText(d.secret, t('card.keyCopied'), 'card.typeByHand');
     document.getElementById('two-factor-cancel').onclick = () => renderSystem();
     document.getElementById('two-factor-done').onclick = async () => {
-      const e = await confirmFieldFree(t('card.twoFactorOn'),
-        t('card.passwordAgainHint'), false);
-      if (e === null) return;
-      try {
-        const r = await api('POST', '/api/two-factor/on', { password: e.password, code: field.value });
-        drawTwoFactor(r);
-        showAgainCodes(r.codes);
-        TWO_FACTOR = true;
-        toast(t('card.twoFactorTurnedOn'));
-      } catch (err) { toast(err.message, true); }
+      if (!field.value.trim()) return fieldError(field, t('login.codeWrong'));
+      const r = await confirmFieldFree(t('card.twoFactorOn'), t('card.passwordAgainHint'), false,
+        (e) => api('POST', '/api/two-factor/on', { password: e.password, code: field.value }));
+      if (r === null) return;
+      drawTwoFactor(r);
+      showAgainCodes(r.codes);
+      TWO_FACTOR = true;
+      toast(t('card.twoFactorTurnedOn'));
     };
+    enterClicks('two-factor-done', 'two-factor-check');
     field.focus();
   }
 
@@ -11393,8 +12077,7 @@ function setUpPasswordOut() {
       <div class="two-factor-codes">${codes.map(c => `<span>${esc(c)}</span>`).join('')}</div>
       <button type="button" class="btn btn-sm codes-copy" data-copy="${esc(codes.join('\n'))}">${tH('card.copyAll')}</button>
       <p class="desc" style="margin:8px 0 0">${tH('card.allCodesUsed')}</p>
-      ${serverBox(t('card.twoFactorOffUser'), 'docker compose exec kriterion node usertool.js twofactor <name>') ||
-        `<p class="desc" style="margin:8px 0 0">${tH('card.twoFactorAskAdmin')}</p>`}`;
+      ${serverBox(t('card.twoFactorOffUser'), 'docker compose exec kriterion node usertool.js twofactor <name>')}`;
     box.appendChild(boxId);
   }
 
@@ -11580,7 +12263,9 @@ function setUpDetailViewOut() {
         await loadLanguages(code);
         applyLanguage();
         // Die ganze Ansicht neu -- die Karte selbst steht mitten darin.
-        await renderSystem({ keepScroll: true });
+        if (cardOpen('#lang')) await renderSystem({ keepScroll: true });
+        // Inzwischen steht eine andere Ansicht da, noch in der alten Sprache.
+        else if (!document.body.classList.contains('login')) route();
         // Die Karten davor aendern mit der Sprache ihre Hoehe.
         const again = document.getElementById('lang')?.closest('.sys-card');
         if (card && again) window.scrollBy(0, again.getBoundingClientRect().top - top);
@@ -11588,7 +12273,8 @@ function setUpDetailViewOut() {
     };
     choices.forEach(a => {
       const b = document.createElement('button');
-      b.className = 'pill' + (LANGUAGE === a.code ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, LANGUAGE === a.code);
       b.textContent = a.name;
       b.onclick = () => pick(a.code);
       box.appendChild(b);
@@ -11730,7 +12416,7 @@ function setUpCriteriaOut(fetched, phase) {
   };
   if (phase === 'before') createToggle('pot-mode', 'potentialMode',
     () => POTENTIAL_MODE, v => { POTENTIAL_MODE = v; },
-    () => renderSystem({ keepScroll: true }));
+    () => { if (cardOpen('#pot-mode')) renderSystem({ keepScroll: true }); });
 }
 
   /* Ohne Adminrechte fehlt der Haken; einer, der immer 403 erzeugt,
@@ -11905,6 +12591,8 @@ function setUpCriteriaOut(fetched, phase) {
           // Zeigt die Rundung: 1,234 steht danach als 1,23 im Feld.
           weightInput.value = weightText(now.weight);
           toast(t('card.weightSaved'));
+          // Nach einer Umbenennung kann die Liste inzwischen neu dastehen, noch mit dem alten Gewicht.
+          if (!row.isConnected) adminNew(fetched);
         } catch (e) {
           toast(e.message, true);
           // Kein Wert im Feld, der nicht gespeichert ist.
@@ -11924,17 +12612,24 @@ function setUpCriteriaOut(fetched, phase) {
         const save = async () => {
           const name = inp.value.trim();
           /* Ein leeres Feld sendet nichts: ✎ oeffnen und wegklicken heisst abbrechen. */
-          if (!name || name === entry.name) return adminNew(fetched);
+          if (!name || (!entry.nameFallback && name === entry.name)) return adminNew(fetched);
           const body = spec.perLanguage ? { name, language: namesLanguage() } : { name };
           const other = spec.perLanguage && namesLanguage() !== LANGUAGE
             ? LANGUAGES.find(a => a.code === namesLanguage()) : null;
+          const before = { name: entry.name, nameFallback: entry.nameFallback };
+          // Das Gewicht der Zeile geht sonst mit dem alten Namen hinaus, bis die Liste neu steht.
+          Object.assign(entry, { name, nameFallback: undefined });
           try { await api('PUT', `${url}/${entry.id}`, body);
                 toast(other ? t('card.renamedIn', { language: other.name }) : t('card.renamed'));
                 adminNew(fetched); }
-          catch (e) { toast(e.message, true); adminNew(fetched); }
+          catch (e) { Object.assign(entry, before); toast(e.message, true); adminNew(fetched); }
         };
         inp.onblur = save;
-        inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); if (e.key === 'Escape') adminNew(fetched); };
+        inp.onkeydown = e => {
+          if (e.key === 'Enter') inp.blur();
+          // Das Entfernen eines Felds mit Fokus loest blur aus.
+          if (e.key === 'Escape') { inp.onblur = null; inp.blur(); adminNew(fetched); }
+        };
       };
       /* ✕ entfernt nur den Namen in der gezeigten Sprache, nicht den Eintrag. */
       const clearKnob = row.querySelector('.nx');
@@ -11977,13 +12672,14 @@ function setUpCriteriaOut(fetched, phase) {
     ]);
     [fetched.cats, fetched.tags, fetched.crits] = [cats, tags, crits];
     takeNames(settings);
-    drawAdmin(fetched);
+    // Solange ein Name bearbeitet wird, bleibt die Liste stehen; sein Ende zeichnet sie neu.
+    afterClick(() => { if (!document.querySelector('.medit:focus')) drawAdmin(fetched); });
   }
 
 
 /* ---- Karte „Vokabular" — Abschnitt „Installation" ---- */
 function cardVocabulary() {
-  return `<div class="sys-card wide" data-watch>
+  return `<div class="sys-card wide" data-watch="${esc(namesLanguage())}">
         <h3>${tH('card.vocabulary')}</h3>
         ${setting('', tH('card.vocabularyHint'), tH('card.vocabularyHintMore'))}
         ${namesBar('vlang', true)}
@@ -12080,7 +12776,8 @@ function drawNameLanguages(boxId, key, rows) {
   const only = rows ? new Set(rows.map(z => z.id)) : null;
   LANGUAGES.filter(a => a.active).forEach(a => {
     const b = document.createElement('button');
-    b.className = 'pill' + (shownCode === a.code ? ' on' : '');
+    b.className = 'pill';
+    setPressed(b, shownCode === a.code);
     const gaps = namesMissing(key, a.code, only);
     b.innerHTML = esc(a.name) + (gaps
       ? `<span class="n">${Number(gaps)}</span>`
@@ -12180,14 +12877,16 @@ function setUpVocabularyOut() {
     box.innerHTML = '';
     LANGUAGES.filter(a => a.active).forEach(a => {
       const b = document.createElement('button');
-      b.className = 'pill' + (namesLanguage() === a.code ? ' on' : '');
+      b.className = 'pill';
+      setPressed(b, namesLanguage() === a.code);
       /* Dieselbe Form wie in drawNameLanguages(). */
       const gaps = vocabularyMissing(a.code);
       b.innerHTML = esc(a.name) + (gaps
         ? `<span class="n">${Number(gaps)}</span>`
         : '<span class="dot" aria-hidden="true">●</span>');
       b.title = gaps ? t('card.wordsMissing', { n: gaps }) : t('card.languageComplete');
-      b.onclick = () => {
+      b.onclick = async () => {
+        if (namesLanguage() !== a.code && box.closest('.sys-card.unsaved') && !await discardBox()) return;
         /* NAMES_SHOWN gilt auch fuer die drei Namenskarten unter „Bestand". */
         NAMES_SHOWN = a.code;
         renderSystem({ keepScroll: true });
@@ -12204,12 +12903,14 @@ function setUpVocabularyOut() {
   if (document.getElementById('vpreview')) drawPreview();
 
   const vocabularyBody = (words) => ({ [namesLanguage()]: words });
+  enterClicks('vsave', ...VOCABULARY_FIELDS.map(([id]) => id));
   atElement('vsave', vsave => vsave.onclick = async () => {
     try {
       const r = await api('PUT', '/api/settings', { vocabulary: vocabularyBody(vFields()) });
       takeVocabulary(r);
       toast(t('card.vocabularySaved'));
-      renderSystem({ keepScroll: true });
+      watchReset(vsave);
+      if (cardOpen('#vsave')) renderSystem({ keepScroll: true });
     } catch (e) { toast(e.message, true); }
   });
   atElement('vreset', vreset => vreset.onclick = async () => {
@@ -12222,7 +12923,8 @@ function setUpVocabularyOut() {
       const r = await api('PUT', '/api/settings', { vocabulary: vocabularyBody(empty) });
       takeVocabulary(r);
       toast(t('card.defaultsRestored'));
-      renderSystem({ keepScroll: true });
+      watchReset(vreset);
+      if (cardOpen('#vsave')) renderSystem({ keepScroll: true });
     } catch (e) { toast(e.message, true); }
   });
 }
@@ -12270,10 +12972,11 @@ function setUpSearchProviderOut() {
     try {
       const s = await api('PUT', '/api/settings', body);
       if (Array.isArray(s.searchProviders)) SEARCH_PROVIDERS = s.searchProviders;
-      drawProvider(); drawOwn();
-      watchReset(document.getElementById('engines'));
+      drawProvider();
+      // Ein Klick in die Liste und ein Fehler lassen die Felder darunter stehen.
+      if (body.searchOwn) { drawOwn(); watchReset(document.getElementById('engines')); }
       toast(message);
-    } catch (e) { drawProvider(); drawOwn(); toast(e.message, true); }
+    } catch (e) { drawProvider(); toast(e.message, true); }
   }
 
   function drawProvider() {
@@ -12328,6 +13031,7 @@ function setUpSearchProviderOut() {
       vl.value = a.template || '';
       row.append(nm, vl);
       box.appendChild(row);
+      enterClicks('se-save', nm.id, vl.id);
     });
     const save = document.getElementById('se-save');
     if (save) save.onclick = () => sendOwn();
@@ -12390,19 +13094,21 @@ function setUpTrashOut(fetched) {
       const name = file ? [z.entry, z.folder, z.title].filter(Boolean).join(' › ') : z.title;
       // Knoepfe nur fuer den Eigentuemer; der Server verweigert es allen anderen.
       row.innerHTML = `<span class="mname">${esc(name)}</span>
+        <span class="trash-meta">${esc(meta.join(' · '))}</span>
         ${OWNER ? `<button class="mact trash-back" title="${esc(t('card.restore'))}">${ICON_RESTORE} ${tH('card.restore')}</button>
-        <button class="mact rm trash-remove">${tH('card.deleteForGood')}</button>` : ''}
-        <span class="trash-meta">${esc(meta.join(' · '))}</span>`;
+        <button class="mact rm trash-remove">${tH('card.deleteForGood')}</button>` : ''}`;
       box.appendChild(row);
       const back = row.querySelector('.trash-back');
       if (back) back.onclick = async () => {
         try {
           const r = await api('POST', `/api/trash/${z.id}/restore`);
+          COMMENT_REFS.clear();
           // Beitraege unbekannter Verfasser gehen beim Zurueckholen an den eigenen
           // Account; die Meldung nennt sie.
           const open = (r && Array.isArray(r.authorUnknown)) ? r.authorUnknown : [];
+          const skipped = skippedLine(r?.authorSkipped);
           toast(t('card.restored', { instanceTitle: z.title }) + droppedLine(r?.dropped) +
-            (open.length ? t('card.postsAssignedHint', { names: open.join(', ') }) : ''));
+            (open.length ? t('card.postsAssignedHint', { names: open.join(', ') }) : '') + (skipped && ` ${skipped}`));
           trashNew(fetched);
         } catch (e) { toast(e.message, true); }
       };
@@ -12427,6 +13133,12 @@ function droppedLine(dropped) {
     ...of('tags').map(name => t('card.droppedTag', { name })),
     ...of('criteria').map(name => t('card.droppedCriterion', { name }))];
   return parts.length ? t('card.restoredDropped', { names: parts.join(', ') }) : '';
+}
+
+function skippedLine({ ratings = 0, testDays = 0 } = {}) {
+  const parts = [ratings ? `${ratings} ${vRating(ratings)}` : '',
+    testDays ? `${testDays} ${vTime(testDays)}` : ''].filter(Boolean);
+  return parts.length ? t('card.importSkipped', { counts: listText(parts) }) : '';
 }
 
 /* ---- Karte „Benutzer" — Abschnitt „Benutzer" ---- */
@@ -12480,7 +13192,7 @@ function setUpUsersOut() {
     kind = next;
     if (!userKind || !userCreate || !userPass) return;
     const link = kind === 'link';
-    for (const b of userKind.querySelectorAll('[data-kind]')) b.classList.toggle('on', b.dataset.kind === kind);
+    for (const b of userKind.querySelectorAll('[data-kind]')) setPressed(b, b.dataset.kind === kind);
     userPass.hidden = link;
     // Leeren statt nur verstecken: sonst ginge ein unsichtbares Passwort mit.
     if (link) userPass.value = '';
@@ -12510,9 +13222,9 @@ function setUpUsersOut() {
       toast(byInvite ? t('card.userCreatedLink') : t('card.userCreated'));
       if (byInvite) showLink(d);
     } catch (e) { return toast(e.message, true); }
-    drawUsers();
+    usersFresh();
   };
-
+  enterClicks('user-create', 'user-name', 'user-mail', 'user-pass');
 }
 
   /* ---- Benutzerliste ---- */
@@ -12533,9 +13245,12 @@ function setUpUsersOut() {
     /* Ohne Mailadresse: ein Admin sieht die Adressen anderer Benutzer nicht. */
     if (d.delivery === 'ok')
       return `<p class="user-send user-send-ok">${tH('card.testMailSent')}</p>`;
-    if (d.delivery === 'fehlgeschlagen')
+    if (d.delivery === 'fehlgeschlagen') {
+      // Der Text eines Mailservers endet oft ohne Punkt.
+      const reason = (d.deliveryReason || t('card.noValue')).replace(/([^.!?…])$/, '$1.');
       return `<p class="user-send user-send-fail"><strong>${tH('card.deliveryFailed')}</strong> —
-        ${tH('card.passLinkByHandEnd', { reason: d.deliveryReason || t('card.noValue') })}</p>`;
+        ${esc(reason)} ${tH('card.passLinkByHand')}</p>`;
+    }
     if (d.delivery === 'aus')
       return `<p class="user-send">${tH('card.noMailSent')} ${esc(d.deliveryReason || '')}
         ${tH('card.passLinkByHand')}</p>`;
@@ -12576,6 +13291,7 @@ function setUpUsersOut() {
     };
   }
 
+  const usersFresh = () => { drawUsers(); logFresh(); };
   async function drawUsers() {
     const box = document.getElementById('musers');
     if (!box) return;
@@ -12637,10 +13353,10 @@ function setUpUsersOut() {
           // Vor dem ersten await lesen: danach ist das Feld schon neu gezeichnet.
           const fresh = roleField.value;
           if (!await secondConfirm('role', z.id, t('card.roleGiven'),
-            t('card.getsRoleHint', { username: z.username, role: rolesWord(fresh) }))) { drawUsers(); return; }
+            t('card.getsRoleHint', { username: z.username, role: rolesWord(fresh) }))) { usersFresh(); return; }
           try { await api('PUT', `/api/users/${z.id}`, { role: fresh }); toast(t('card.roleChanged')); }
           catch (e) { toast(e.message, true); }
-          drawUsers();
+          usersFresh();
         };
 
         tool.querySelector('.user-lock-btn').onclick = async () => {
@@ -12650,7 +13366,7 @@ function setUpUsersOut() {
             t('card.lock'), 'accent')) return;
           try { await api('PUT', `/api/users/${z.id}`, { status: fresh }); toast(fresh === 'active' ? t('card.unlocked') : t('card.lockedToast')); }
           catch (e) { toast(e.message, true); }
-          drawUsers();
+          usersFresh();
         };
 
         tool.querySelector('.user-link-btn').onclick = async () => {
@@ -12663,7 +13379,7 @@ function setUpUsersOut() {
             t('card.linkHolderUser', { username: z.username }))) return;
           try { showLink(await api('POST', `/api/users/${z.id}/token`, { purpose })); }
           catch (e) { toast(e.message, true); }
-          drawUsers();
+          usersFresh();
         };
 
         tool.querySelector('.user-pass-btn').onclick = async () => {
@@ -12674,7 +13390,7 @@ function setUpUsersOut() {
             t('card.getsPasswordHint', { username: z.username }))) return;
           try { await api('PUT', `/api/users/${z.id}`, { password: fresh }); toast(t('card.passwordSet')); }
           catch (e) { toast(e.message, true); }
-          drawUsers();
+          usersFresh();
         };
 
         tool.querySelector('.user-x').onclick = async () => {
@@ -12689,7 +13405,7 @@ function setUpUsersOut() {
             await api('DELETE', `/api/users/${z.id}?entries=${choice.entries ? 1 : 0}&posts=${choice.posts ? 1 : 0}`);
             toast(t('card.userDeleted'));
           } catch (e) { toast(e.message, true); }
-          drawUsers();
+          usersFresh();
         };
       }
       box.appendChild(row);
@@ -12718,23 +13434,11 @@ function setUpUsersOut() {
 
   function showTombstones() {
     const doc = document;
-    const bd = doc.createElement('div');
-    bd.className = 'backdrop';
-    bd.innerHTML = `<div class="modal" id="tombstone-modal"><h2>${tH('card.deletedUsers')}</h2>
+    const { bd, done } = openModal(`<div class="modal" id="tombstone-modal"><h2>${tH('card.deletedUsers')}</h2>
       <p>${tH('card.nameFreedHint')}</p>
       <div class="manage-list" id="tombstone-list"></div>
-      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`;
-    doc.body.appendChild(bd);
-    const zu = () => { bd.remove(); doc.removeEventListener('keydown', onKey, true); };
-    /* Escape schliesst nur den obersten Dialog. */
-    const onKey = e => {
-      if (e.key !== 'Escape') return;
-      if ([...doc.querySelectorAll('.backdrop')].pop() !== bd) return;
-      zu();
-    };
-    doc.addEventListener('keydown', onKey, true);
-    bd.querySelector('[data-no]').onclick = zu;
-    bd.onclick = e => { if (fromBackdrop(e, bd)) zu(); };
+      <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('list.close')}</button></div></div>`, () => {}, null);
+    bd.querySelector('[data-no]').onclick = () => done(null);
     const box = bd.querySelector('#tombstone-list');
     if (!userTombstones.length) {
       box.innerHTML = `<span class="hint">${tH('card.noUserDeleted')}</span>`;
@@ -12766,6 +13470,7 @@ function cardRequests(fetched) {
         <div class="kv"><span class="k">${tH('card.openRequests')}</span><span class="v" id="signup-used">${tH('card.ofAtMost', { used: requests.used, cap: requests.cap })}</span></div>
         ${requests.an && !requests.deliveryReady ? `<p class="warn-box" id="signup-broken" style="margin:10px 0 0">
           <strong>${tH('card.mailBrokenHint')}</strong> ${esc(requests.deliveryReason)}</p>` : ''}
+        <div id="signup-mail-failed"></div>
         ${!requests.an && !requests.deliveryReady ? `<p class="desc" id="signup-notready">
           <strong>${tH('card.needsMailHint')}</strong>
           ${esc(requests.deliveryReason)}</p>` : ''}
@@ -12795,6 +13500,18 @@ function setUpRequestsOut(fetched) {
   };
 }
 
+  /* Zeichnet nur diese Karte neu; ein gezeigter Link bleibt, er ist nur einmal zu sehen. */
+  async function requestsFresh(fetched) {
+    fetched.requests = await api('GET', '/api/requests');
+    atElement('mrequests', (box) => {
+      const link = document.getElementById('signup-link');
+      box.closest('.sys-card').outerHTML = cardRequests(fetched);
+      document.getElementById('signup-link').replaceWith(link);
+      setUpRequestsOut(fetched);
+      trimMore(document.querySelector('.sys-grid'));
+    });
+  }
+
   function drawRequests(status) {
     const box = document.getElementById('mrequests');
     if (!box || !status) return;
@@ -12805,6 +13522,13 @@ function setUpRequestsOut(fetched) {
       : `<strong class="mail-off">${tH('card.off')}</strong>`;
     const used = document.getElementById('signup-used');
     if (used) used.textContent = t('card.ofAtMost', { used: status.used, cap: status.cap });
+    const failed = status.an && status.mailFailed;
+    atElement('signup-mail-failed', el => {
+      el.innerHTML = failed ? `<p class="warn-box" style="margin:10px 0 0">
+        <strong>${tH('card.signupMailFailed', { at: fmtDate(failed.at) })}</strong> ${esc(failed.reason)}
+        ${failed.kept ? tH('card.signupMailKept', { hours: status.hours })
+          : failed.paused ? tH('card.signupMailPaused', { hours: status.hours }) : tH('card.signupMailGone')}</p>` : '';
+    });
     const toggle = document.getElementById('signup-toggle');
     if (toggle) {
       toggle.textContent = status.an ? t('card.turnSignupOff') : t('card.turnSignupOn');
@@ -12841,7 +13565,7 @@ function setUpRequestsOut(fetched) {
           toast(t('card.approvedLinkBelow'));
           showLink(d, 'signup-link');
           drawRequests(d);
-          drawUsers();
+          usersFresh();
         } catch (e) { toast(e.message, true); }
       };
       tool.querySelector('.signup-reject').onclick = async () => {
@@ -12851,6 +13575,7 @@ function setUpRequestsOut(fetched) {
           const d = await api('DELETE', `/api/requests/${a.id}`);
           toast(t('card.requestRejected'));
           drawRequests(d);
+          logFresh();
         } catch (e) { toast(e.message, true); }
       };
       box.appendChild(row);
@@ -12933,7 +13658,7 @@ function setUpLogOut(fetched) {
     ['', 'list.all'],
     ['failed', 'card.failed'],
     ['logins', 'card.logins'],
-    ['users', 'card.user'],
+    ['users', 'card.users'],
     ['twofactor', 'card.twoFactor'],
     ['inventory', 'card.database']
   ];
@@ -12945,12 +13670,12 @@ function setUpLogOut(fetched) {
     twofactor: 'card.logTwoFactorHint',
     inventory: 'card.logDataHint'
   };
-  let logGroup = '';
+  let logGroup = '', logRun = 0;
 
   function jumpToUser(id) {
     const row = document.querySelector(`#musers .mrow[data-mid="${Number(id) || 0}"]`);
     if (!row) return toast(t('card.userGone'), true);
-    row.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    row.scrollIntoView?.({ behavior: SOFT_OK() ? 'smooth' : 'auto', block: 'center' });
     row.classList.add('mrow-flash');
     setTimeout(() => row.classList.remove('mrow-flash'), 1600);
   }
@@ -12981,7 +13706,8 @@ function setUpLogOut(fetched) {
       const b = document.createElement('button');
       const n = Number(numbers[key || 'all']) || 0;
       const empty = n === 0 && logGroup !== key;
-      b.className = 'pill' + (logGroup === key ? ' on' : '') + (empty ? ' blank' : '');
+      b.className = 'pill' + (empty ? ' blank' : '');
+      setPressed(b, logGroup === key);
       b.dataset.group = key;
       b.innerHTML = `${esc(t(word))}<span class="n">${Number(n)}</span>`;
       b.title = LOG_VIEW_HELP[key] ? t(LOG_VIEW_HELP[key]) : '';
@@ -12990,8 +13716,12 @@ function setUpLogOut(fetched) {
     }
   }
 
+  // Nach einem eigenen Vorgang; nur der Reiter „Benutzer" zeigt die Karte.
+  const logFresh = () => atElement('log-list', () => logNew(logGroup));
+
   async function logNew(group) {
     logGroup = group || '';
+    const run = ++logRun;
     let d;
     try {
       d = await api('GET', '/api/security-log' +
@@ -13001,7 +13731,7 @@ function setUpLogOut(fetched) {
       if (box) box.innerHTML = `<p class="hint">${esc(e.message)}</p>`;
       return;
     }
-    drawLog(d);
+    if (run === logRun) drawLog(d);
   }
 
   function drawLog(d) {
@@ -13070,13 +13800,13 @@ function cardMailDelivery(fetched) {
         <div class="kv"><span class="k">${tH('card.publicAddress')}</span><span class="v">${mailStatus.addressSet
           ? esc(mailStatus.address)
           : `<strong class="${mailStatus.configured ? 'mail-bad' : 'mail-off'}">${tH('card.notSetNoSend')}</strong>`}</span></div>
-        <div class="kv"><span class="k">${tH('card.lastTestedOk')}</span><span class="v">${mailStatus.testedAt
-          ? esc(mailStatus.testedAt) : tH('card.never')}</span></div>
+        <div class="kv"><span class="k">${tH('card.lastTestedOk')}</span><span class="v" id="mail-tested">${mailStatus.testedAt
+          ? fmtDate(mailStatus.testedAt) : tH('card.never')}</span></div>
         ${mailStatus.addressSet ? '' : `<p class="${mailStatus.configured ? 'warn-box' : 'plain-box'}" style="margin:10px 0 0">
           ${tMarks('card.withoutServerSetting', { word: '<code>PUBLIC_ADDRESS</code>' })}</p>`}
         <div class="row-in" style="margin-top:14px">
-          <button class="btn btn-accent btn-sm" id="mail-setup">${tH('card.mailAccount')} ${
-            mailStatus.configured ? tH('card.change') : tH('card.setUp')}</button>
+          <button class="btn btn-accent btn-sm" id="mail-setup">${
+            mailStatus.configured ? tH('card.mailChange') : tH('card.mailSetUp')}</button>
           <button class="btn btn-sm" id="mail-test">${tH('card.testMailToMe')}</button>
         </div>
         <div style="margin:10px 0 0">${setting('', tH('card.testMailGoesHint'),
@@ -13101,10 +13831,8 @@ function mailDialog(mailStatus) {
   return new Promise(resolve => {
     const list = Array.isArray(mailStatus.providerList) ? mailStatus.providerList : [];
     const template = (key) => list.find(a => a.key === key) || null;
-    const bd = document.createElement('div');
-    bd.className = 'backdrop';
-    bd.innerHTML = `<div class="modal mail-dialog" id="mail-dialog">
-      <h2>${tH('card.mailAccount')} ${mailStatus.configured ? tH('card.change') : tH('card.setUp')}</h2>
+    const { bd, done } = openModal(`<div class="modal mail-dialog" id="mail-dialog">
+      <h2>${mailStatus.configured ? tH('card.mailChange') : tH('card.mailSetUp')}</h2>
       <div class="field"><label for="mail-provider">${tH('card.provider')}</label>
         <select class="input" id="mail-provider">
           <option value=""${mailStatus.provider ? '' : ' selected'}>${tH('card.noDelivery')}</option>
@@ -13140,8 +13868,7 @@ function mailDialog(mailStatus) {
           autocomplete="off" autocapitalize="off" spellcheck="false"></div>
       <p class="desc mail-hint" id="mail-sender-hint">${esc(mailStatus.hintAlways)}</p>
       <div class="modal-acts"><button class="btn btn-ghost" data-no>${tH('dialog.cancel')}</button>
-        <button class="btn btn-accent" id="mail-save">${tH('dialog.save')}</button></div></div>`;
-    document.body.appendChild(bd);
+        <button class="btn btn-accent" id="mail-save">${tH('dialog.save')}</button></div></div>`, resolve, false);
     const field = (id) => bd.querySelector('#mail-' + id);
     const selection = field('provider');
     const hint = bd.querySelector('#mail-provider-hint');
@@ -13164,19 +13891,21 @@ function mailDialog(mailStatus) {
     selection.onchange = afterSelection;
     afterSelection();
 
-    const finished = (v) => {
-      document.removeEventListener('keydown', onKey, true); bd.remove(); resolve(v);
-    };
-    /* Escape schliesst nur den obersten Dialog, etwa die zweite Bestaetigung darueber. */
-    const onKey = e => {
-      if (e.key !== 'Escape') return;
-      if ([...document.querySelectorAll('.backdrop')].pop() !== bd) return;
-      finished(false);
-    };
-    document.addEventListener('keydown', onKey, true);
-    bd.querySelector('[data-no]').onclick = () => finished(false);
-    bd.onclick = e => { if (fromBackdrop(e, bd)) finished(false); };
+    bd.querySelector('[data-no]').onclick = () => done(false);
 
+    /* Wie checkInput() in mail.js; so kostet ein Tippfehler keine Passwortfrage. In der Reihenfolge der Felder. */
+    const fieldErrors = (body) => {
+      if (!body.provider) return [];
+      const own = body.provider === 'eigen';
+      const same = body.provider === mailStatus.provider && body.user === mailStatus.user && (!own || body.server === mailStatus.server);
+      return [
+        ['server', own && !body.server && t('mail.serverMissing')],
+        ['port', own && !(Number.isInteger(body.port) && body.port >= 1 && body.port <= 65535) && t('mail.portRange', { min: 1, max: 65535 })],
+        ['user', !body.user && t('mail.userMissing')],
+        ['pass', !body.password && !(same && mailStatus.passwordSet) && t('mail.passwordMissing')],
+        ['sender', !ADDRESS_FORM.test(body.sender) && t('mail.senderInvalid')]
+      ].filter(([, text]) => text);
+    };
     bd.querySelector('#mail-save').onclick = async () => {
       const body = {
         provider: selection.value,
@@ -13189,12 +13918,16 @@ function mailDialog(mailStatus) {
         password: field('pass').value,
         sender: field('sender').value.trim()
       };
+      const errors = fieldErrors(body);
+      // Rueckwaerts, damit der Fokus im ersten falschen Feld steht.
+      for (const [id, text] of [...errors].reverse()) fieldError(field(id), text);
+      if (errors.length) return;
       if (!await secondConfirm('mail', null, t('card.saveMailAccount'),
         t('card.mailServerHint'))) return;
       try {
         await api('PUT', '/api/mail', body);
         toast(t('card.mailAccountSaved'));
-        finished(true);
+        done(true);
       } catch (e) { toast(e.message, true); }
     };
     selection.focus();
@@ -13210,7 +13943,7 @@ function setUpMailDeliveryOut(fetched) {
 
     const mailResult = (text, good, detail = '') => {
       const box = document.getElementById('mail-result');
-      if (box) box.innerHTML = `<p class="warn-box ${good ? 'mail-ok' : ''}"
+      if (box) box.innerHTML = `<p class="${good ? 'ok-box' : 'warn-box'}"
         style="margin:10px 0 0">${esc(text)}${detail ? `<small class="mail-detail">${esc(detail)}</small>` : ''}</p>`;
     };
 
@@ -13223,7 +13956,11 @@ function setUpMailDeliveryOut(fetched) {
         mailResult(r.ok
           ? t('card.testMailHint', { address: r.sentTo })
           : t('card.sendFailed', { reason: r.reason }), r.ok, r.ok ? '' : r.detail);
-        if (r.ok) toast(t('card.testMailSentShort'));
+        if (r.ok) {
+          toast(t('card.testMailSentShort'));
+          atElement('mail-tested', el => { el.textContent = fmtDate(r.testedAt); });
+          await requestsFresh(fetched);
+        }
       } catch (err) { mailResult(err.message, false); }
       button.disabled = false; button.textContent = t('card.testMailToMe');
     };
@@ -13464,6 +14201,7 @@ function drawMaintenance(m) {
   if (!out) return;
   const check = MAINT_CHECK || {};
   const unknown = m.unknown || [], missing = m.missing || [];
+  const fileOf = (f) => [f.filename || f.name, f.folder].filter(Boolean).join(' · ');
   out.innerHTML = `<div class="sys-part"></div>
     ${!unknown.length && !missing.length ? `<p class="desc">${tH('card.maintClean')}</p>` : ''}
     ${unknown.length ? `<h4 class="sys-sub">${tH('card.maintUnknown', { n: unknown.length })}</h4>
@@ -13472,7 +14210,7 @@ function drawMaintenance(m) {
       <div class="manage-list" id="maint-unknown">${unknown.map(f => `<div class="mrow">
         <input type="checkbox" class="maint-pick" data-name="${esc(f.name)}" aria-label="${esc(f.name)}"${
           f.free ? '' : ' disabled'}>
-        <span class="mname">${esc(f.name)}</span>
+        <span class="mname" title="${esc(f.name)}">${esc(f.name)}</span>
         <span class="mcount">${esc(fmtBytes(f.size))} · ${esc(fmtDate(f.at))}</span>
         <span class="mfiles">${f.kind === 'dir' ? `${tH('card.maintDir', { n: f.files })} · `
           : f.kind === 'link' ? `${tH('card.maintLink')} · ` : f.kind === 'other' ? `${tH('card.maintOther')} · ` : ''}${
@@ -13483,9 +14221,9 @@ function drawMaintenance(m) {
       <div class="manage-list" id="maint-missing">${missing.map(f => `<div class="mrow">
         <input type="checkbox" class="maint-back" data-name="${esc(f.name)}" aria-label="${esc(f.filename || f.name)}"${
           f.copy ? '' : ' disabled'}>
-        <span class="mname">${f.item ? `<a href="#/item/${Number(f.item.id)}">${esc(f.item.title)}</a>`
+        <span class="mname" title="${esc(f.item ? f.item.title : f.trash || '')}">${f.item ? `<a href="#/item/${Number(f.item.id)}">${esc(f.item.title)}</a>`
           : esc(f.trash || '')}</span>
-        <span class="mcount">${esc(f.filename || f.name)}${f.folder ? ` · ${esc(f.folder)}` : ''}</span>
+        <span class="mcount" title="${esc(fileOf(f))}">${esc(fileOf(f))}</span>
         <span class="mfiles">${f.place === 'trash' ? `${tH('card.maintInTrash')} · `
           : f.place === 'previous' ? `${tH('card.maintPrevious')} · ` : ''}${
           f.copy ? tH('card.maintCopyThere') : f.why === 'noFolder' ? tH('server.backupDirUnreachable')
@@ -13525,8 +14263,10 @@ function drawMaintenance(m) {
   atElement('maint-delete', x => x.onclick = async () => {
     const names = chosen('maint-pick');
     const bytes = unknown.filter(f => names.includes(f.name)).reduce((n, f) => n + f.size, 0);
+    const first = names.slice(0, 3), rest = names.length - first.length;
+    const named = listText([...first, ...(rest ? [t('entry.sumOthers', { n: rest })] : [])]);
     if (!names.length || !await confirmBox(t('card.maintDeleteAsk', { n: names.length, bytes: fmtBytes(bytes) }),
-      t('card.maintDeleteHint'), t('dialog.delete'), 'danger')) return;
+      `${named}. ${t('card.maintDeleteHint')}`, t('dialog.delete'), 'danger')) return;
     try {
       const r = await api('DELETE', '/api/files/unknown', { names });
       after(r, t('card.maintDeleted', { n: r.removed, bytes: fmtBytes(r.bytes) }));
@@ -13671,7 +14411,7 @@ function followBatchRun(stats) {
     if (inFlight.size) return;
     stop();
     for (const message of finished) toast(message);
-    if (finished.length) renderSystem();
+    if (finished.length && cardOpen('.sys-grid')) renderSystem();
   }, 1500);
 }
 
@@ -13687,7 +14427,7 @@ function setUpImageStoreOut(fetched) {
         if (back && back.imageStore) IMAGE_STORE = back.imageStore;
         saved();
       } catch (e) { IMAGE_STORE = before; toast(e.message, true); }
-      renderSystem();
+      if (cardOpen('[data-store-pick]')) renderSystem();
     };
   }
 
@@ -13704,7 +14444,7 @@ function setUpImageStoreOut(fetched) {
       try { await api('POST', '/api/images/convert', {}); }
       catch (e) { return toast(e.message, true); }
       // Neu zeichnen: /api/stats traegt den Lauf, setUpImageStoreOut() startet followBatchRun().
-      renderSystem();
+      if (cardOpen('[data-store-pick]')) renderSystem();
     };
   });
 
@@ -13772,7 +14512,7 @@ function setUpBackupOut(fetched) {
       ${situation}
       <div class="field"><label>${tH('card.backupDir')}</label>
         <p class="desc" style="margin:0">${tMarks('card.configuredIs',
-          { word: `<code>${esc(d.root || '')}</code>` })}</p></div>
+          { word: `<code>${esc(d.root || '')}</code>` })} ${tH('card.backupFilesFolder')}</p></div>
       <div class="sys-part"></div>
       ${stateBox}
       ${changeBox}
@@ -13794,10 +14534,9 @@ function setUpBackupOut(fetched) {
           fetched.backup = { ...fetched.backup, copy: r.copy };
           return drawBackup(fetched);
         }
-        fetched.backup = { ...fetched.backup, reachable: r.reachable, last: r.last, number: r.number,
-                      changedAt: r.changedAt, outdated: r.outdated, copy: r.copy };
         toast(t('card.backupWrittenFile', { file: r.file, bytes: fmtBytes(r.bytes) }));
-        drawBackup(fetched);
+        // Der ganze Reiter: „Alte Backups" nennt das neue Backup ebenfalls.
+        if (cardOpen('#backup-box')) renderSystem({ keepScroll: true });
       } catch (err) {
         toast(err.message, true);
         button.disabled = false;
@@ -13817,10 +14556,16 @@ let BACKUP_CLOCK = null;
 function followBackup(fetched) {
   if (BACKUP_CLOCK) return;
   const stop = () => { clearInterval(BACKUP_CLOCK); BACKUP_CLOCK = null; };
+  let asking = false;
   BACKUP_CLOCK = setInterval(async () => {
     if (!document.getElementById('backup-box')) return stop();
+    if (asking) return;
+    asking = true;
     let d;
-    try { d = await api('GET', '/api/backup'); } catch { return stop(); }
+    // Ohne Verbindung weiterfragen; nur mit der Sitzung endet auch die Abfrage.
+    try { d = await api('GET', '/api/backup'); } catch (e) { return e.message === SESSION_GONE ? stop() : undefined; }
+    finally { asking = false; }
+    if (!cardOpen('#backup-box')) return stop();
     fetched.backup = d;
     if (d.copy?.running) return atElement('backup-copy', el => { el.textContent = backupCopyText(d.copy); });
     stop();
@@ -13889,7 +14634,7 @@ function setUpCleanupOut(fetched) {
         <span class="mname">#${z.nr} · ${esc(fmtDate(z.at))}</span>${mark}
         <span class="mcount">${esc(fmtBytes(z.bytes))} · ${
           esc(ageWords(z.daysAgo))}</span>
-        <button class="link-btn backup-check" data-nr="${z.nr}">${tH('card.checkBackup')}</button>
+        <button class="link-btn backup-check" data-nr="${z.nr}" data-file="${esc(z.file)}">${tH('card.checkBackup')}</button>
         ${filesLine(z)}
         </div><div class="backup-probe" id="probe-${z.nr}" hidden></div>`;
     };
@@ -13992,8 +14737,14 @@ function setUpCleanupOut(fetched) {
             fetched.backup = { ...fetched.backup,
                                  cleanup: { ...(fetched.backup || {}).cleanup,
                                                [id === 'cleanup-keep' ? 'keep' : 'days']: n } };
+            // Hierhin springt ein abgelehnter Wert zurueck.
+            el.defaultValue = el.value;
             saved();
-          } catch (e) { toast(e.message, true); }
+          } catch (e) {
+            el.value = el.defaultValue;
+            previewNew();
+            toast(e.message, true);
+          }
         };
       });
 
@@ -14009,7 +14760,7 @@ function setUpCleanupOut(fetched) {
       toast(t('card.backupsDeleted', { n: r.removed, bytes: fmtBytes(r.bytes + (r.copyBytes || 0)),
         extra: r.notDeleted ? t('card.notDeleted', { notDeleted: r.notDeleted }) : '' }));
       // Die Karte "Backup" nennt das letzte Backup, und das kann jetzt ein anderes sein.
-      renderSystem();
+      if (cardOpen('#cleanup-box')) renderSystem();
     };
     atElement('cleanup-run', (button) => {
       button.onclick = () => clear('rule', t('card.deleteBackups'),
@@ -14046,7 +14797,7 @@ function setUpCleanupOut(fetched) {
                            cleanup: { ...(fetched.backup || {}).cleanup, ...r.cleanup } };
       toast(t('card.backupsDeleted', { n: r.removed, bytes: fmtBytes(r.bytes + (r.copyBytes || 0)),
         extra: r.notDeleted ? t('card.notDeleted', { notDeleted: r.notDeleted }) : '' }));
-      renderSystem();
+      if (cardOpen('#cleanup-box')) renderSystem();
     };
     if (pickBar) {
       pickBar.hidden = !CLEANUP_PICK;
@@ -14077,13 +14828,12 @@ function setUpCleanupOut(fetched) {
     /* Ohne Rueckfrage: die Pruefung liest nur. */
     box.querySelectorAll('.backup-check').forEach(button => {
       button.onclick = async () => {
-        const nr = Number(button.dataset.nr);
-        const out = document.getElementById('probe-' + nr);
+        const out = document.getElementById('probe-' + button.dataset.nr);
         const word = button.textContent;
         button.disabled = true;
         button.textContent = t('card.checkRunning');
         try {
-          const r = await api('POST', '/api/backup/check', { nr });
+          const r = await api('POST', '/api/backup/check', { file: button.dataset.file });
           if (out) {
             out.hidden = false;
             out.innerHTML = r.ok
@@ -14179,12 +14929,20 @@ function setUpExportOut(fetched) {
     e.target.value = '';
     if (file) askImport(file, fetched.stats);
   });
+  atElement('imp-drop', drop => dropZone(drop, files => files[0] && askImport(files[0], fetched.stats)));
 }
 
   // Dateien und Videos sind Vorgabe aus: bei 50 MB je Datei waere die
   // Exportdatei sonst schnell unhandlich.
   const withFiles = () => (document.getElementById('ex-files')?.checked ? '&files=1' : '') +
                            (document.getElementById('ex-videos')?.checked ? '&videos=1' : '');
+
+  // Jede Zahl mit ihrem Wort, damit bei 1 die Einzahl steht.
+  function importSum(r) {
+    return t('card.importedCounts', { list: [`${r.items} ${vThing(r.items)}`,
+      t('list.photoCount', { n: r.photos }), t('list.videoCount', { n: r.videos || 0 }),
+      t('list.audioCount', { n: r.audios || 0 }), t('card.lostFiles', { n: r.attachments })].join(', ') });
+  }
 
   /* Ohne „nicht mehr zeigen": Export und Import sind selten. */
   function longRunNotice(titleKey) {
@@ -14305,15 +15063,20 @@ function setUpExportOut(fetched) {
    Strings werden nur gesammelt, wo sie gebraucht werden; Base64 wird nur gezaehlt. */
 const SCAN_PIECE = 4 * 1024 * 1024;
 async function scanExport(file) {
-  const info = { count: 0, date: null, title: null, withPhotos: false, withVideos: false, withFiles: false };
+  const info = { count: 0, items: false, version: null, date: null, title: null, authors: new Set(),
+    withPhotos: false, withVideos: false, withFiles: false };
+  const HEAD = { exported_at: 'date', title: 'title', version: 'version' };
   // Je Ebene: Art, Schluessel im Elternobjekt, letzter Schluessel, ob ein Schluessel folgt.
   const stack = [];
   let str = null, escape = 0, hex = '', started = false;
   const top = () => stack[stack.length - 1];
   const photoFrame = () => stack.length === 5 && stack[3].key === 'photos';
   const valueKey = () => (top() && top().t === '{' ? top().at : null);
+  const headKey = () => (stack.length > 1 ? undefined : HEAD[valueKey()]);
+  const authorKey = () => stack.length > 2 && ['author', 'rejected_author'].includes(valueKey());
   const opened = (t) => {
     const f = top();
+    if (stack.length === 1 && t === '[' && valueKey() === 'items') info.items = true;
     if (f && f.t === '[') {
       if (stack.length === 2 && f.key === 'items' && t === '{') info.count++;
       if ((stack.length === 4 && f.key === 'attachments') || (stack.length === 6 && f.key === 'images')) info.withFiles = true;
@@ -14325,7 +15088,8 @@ async function scanExport(file) {
     str = null;
     const f = top();
     if (s.isKey) { f.at = s.text; f.wantKey = false; return; }
-    if (stack.length === 1 && (f.at === 'exported_at' || f.at === 'title')) info[f.at === 'title' ? 'title' : 'date'] = s.text;
+    if (headKey()) info[headKey()] = s.text;
+    if (authorKey() && s.text.trim()) info.authors.add(s.text.trim());
     if (photoFrame() && f.at === 'kind') f.kind = s.text;
     if (photoFrame() && f.at === 'data_base64') f.data = s.length > 0;
   };
@@ -14375,30 +15139,48 @@ async function scanExport(file) {
       else if (c === '"') {
         const isKey = top().t === '{' && top().wantKey;
         const key = valueKey();
-        str = { isKey, keep: isKey || (stack.length === 1 && (key === 'exported_at' || key === 'title')) || (photoFrame() && key === 'kind'),
-          text: '', length: 0 };
-      }
+        str = { isKey, keep: isKey || !!headKey() || authorKey() || (photoFrame() && key === 'kind'), text: '', length: 0 };
+      } else if (headKey() === 'version' && /\d/.test(c)) info.version = (info.version || '') + c;
     }
   }
   return started && !stack.length && !str ? info : null;
 }
 
+/* `deleted-3` steht in der Datei fuer einen dort geloeschten Benutzer. */
+const authorLabel = (name) => {
+  const gone = /^deleted-(\d+)$/i.exec(name);
+  return gone ? t('list.deletedUser', { id: gone[1] }) : name;
+};
+// Wie users.username verglichen wird: nur A bis Z ohne Gross und Klein.
+const nameFold = (name) => name.replace(/[A-Z]/g, c => c.toLowerCase());
+
 function askImport(file, stats) {
   // Kein Export traegt die grossen Videos; „ersetzen" nennt, was dabei faellt.
   const large = stats?.disk?.largeCount ? t('card.replaceLargeHint',
     { n: stats.disk.largeCount, bytes: fmtBytes(stats.disk.largeBytes) }) : '';
-  let info = null;
-  scanExport(file).catch(() => null).then(found => { info = found; show(); });
+  let info = null, unknown = [];
+  const users = api('GET', '/api/users').then(d => new Set(d.users.map(u => nameFold(u.username)))).catch(() => null);
+  scanExport(file).catch(() => null).then(async (found) => {
+    info = found;
+    const known = await users;
+    if (info && known) unknown = [...info.authors].filter(name => !known.has(nameFold(name))).sort((a, b) => a.localeCompare(b, LOCALE));
+    // Mit dem Ende der Sitzung steht dort die Anmeldeseite.
+    if (cardOpen('#imp-drop')) show();
+  });
+  const tell = (title, text) => {
+    const { bd, done } = openModal(`<div class="modal"><h2>${esc(title)}</h2>
+      <p>${esc(text)}</p>
+      <div class="modal-acts"><button class="btn btn-ghost" data-close>${tH('list.close')}</button></div></div>`,
+    () => {}, null);
+    bd.querySelector('[data-close]').onclick = () => done(null);
+  };
 
   function show() {
-    if (!info) {
-      const { bd, done } = openModal(`<div class="modal"><h2>${tH('card.importNotPossible')}</h2>
-        <p>${tH('card.fileNotExport')}</p>
-        <div class="modal-acts"><button class="btn btn-ghost" data-close>${tH('list.close')}</button></div></div>`,
-      () => {}, null);
-      bd.querySelector('[data-close]').onclick = () => done(null);
-      return;
-    }
+    // Dieselben Gruende, aus denen der Server die Datei abweist, vor Passwort und Hochladen.
+    const oldest = stats?.export?.oldest || 0;
+    const refused = !info ? t('card.fileNotExport') : !info.items ? t('server.exportEmpty')
+      : !(Number(info.version || NaN) >= oldest) ? t('server.exportTooOld', { format: info.version || '?', oldest }) : '';
+    if (refused) return tell(t('card.importNotPossible'), refused);
     const fileDate = info.date ? fmtDate(info.date.replace('T',' ').slice(0,19)) : '';
     const { bd, done } = openModal(`<div class="modal"><h2>${tH('card.import')}</h2>
       <p>${tH('card.fileContainsHint', { n: info.count, thing: vThing(info.count),
@@ -14406,6 +15188,8 @@ function askImport(file, stats) {
         info.title && fileDate ? tH('card.fileOrigin', { title: info.title, date: fileDate })
         : info.title ? tH('card.fileOriginTitle', { title: info.title })
         : fileDate ? tH('card.fileOriginDate', { date: fileDate }) : ''}</p>
+      ${unknown.length ? `<p class="import-unknown">${tH('card.importUnknownHint', { names: listText(unknown.map(authorLabel)) })}${
+        unknown.some(name => authorLabel(name) === name) ? tH('card.importCreateHint') : ''}</p>` : ''}
       <p>${tH('card.importQuestion')}</p>
       <div class="plain-box"><span class="plain-danger">${tH('card.replaceExplainHint')}</span><br><br>
         ${tH('card.mergeExplainHint')}</div>
@@ -14450,25 +15234,31 @@ function askImport(file, stats) {
            Hauptbild geworden sein. */
         const missing = (r.videosWithoutFile || 0) + (r.videosUnreadable || 0);
         const empty = Array.isArray(r.filesWithoutContent) ? r.filesWithoutContent : [];
-        const notes = [missing ? t('card.videosMissing', { n: missing }) : '',
+        const notes = [skippedLine(r.authorSkipped), missing ? t('card.videosMissing', { n: missing }) : '',
           r.audiosMissing ? t('card.audiosMissing', { n: r.audiosMissing }) : '',
           empty.length ? t('card.filesWithoutContent', { n: empty.length, names: empty.join(', ') }) : '',
           r.foldersWithoutDay ? t('card.foldersWithoutDay', { n: r.foldersWithoutDay }) : ''].filter(Boolean);
+        COMMENT_REFS.clear();
         // Ohne Navigation: deren popstate schloesse den Dialog mit dem Ergebnis.
         await dialogSettled();
         history.replaceState(null, '', '#/');
         route();
         // Ergebnis und Hinweise in einem Dialog: ein zweiter Toast verdraengte den ersten.
         const { bd: shown, done: finish } = openModal(`<div class="modal import-result"><h2>${tH('card.importDone')}</h2>
-          <p>${esc(t('card.importedCounts', { items: r.items, thing: vThing(r.items),
-            photos: r.photos, videos: r.videos || 0, audios: r.audios || 0, attachments: r.attachments }) + '.' +
-            (open.length ? t('card.postsAssignedHint', { names: open.join(', ') }) : ''))}</p>
+          <p>${esc(importSum(r) + '.' +
+            (open.length ? t('card.postsAssignedHint', { names: open.map(authorLabel).join(', ') }) : ''))}</p>
           ${notes.map(x => `<p class="warn-text">${esc(x)}</p>`).join('')}
           <div class="modal-acts"><button class="btn btn-ghost" data-yes>${tH('list.close')}</button></div></div>`,
           () => {}, null);
         shown.querySelector('[data-yes]').onclick = () => finish(null);
         shown.querySelector('[data-yes]').focus();
-      } catch (e) { busy.remove(); toast(e.message, true); }
+      } catch (e) {
+        busy.remove();
+        // Ohne JSON antwortet ein Proxy; nach einem Zeitlimit arbeitet der Server weiter.
+        if ([502, 504, 524].includes(e.status) && !e.data)
+          return tell(t('card.importNoAnswer'), t('card.importStillRunning', { status: e.status }));
+        toast(e.status === 413 && !e.data ? t('card.importTooLarge') : e.message, true);
+      }
     };
     bd.querySelector('[data-merge]').onclick = () => run('merge');
     bd.querySelector('[data-replace]').onclick = () => run('replace');
@@ -14477,6 +15267,16 @@ function askImport(file, stats) {
 
 /* ---- Start ---- */
 let setupNeeded = false;
+/* Zu einem Link hin und von ihm weg, waehrend die Anmeldeseite steht; route() hoert erst nach start() mit. */
+window.addEventListener('hashchange', (e) => {
+  if (setupNeeded || !document.body.classList.contains('login')) return;
+  if (openLink()) return e.stopImmediatePropagation();
+  if (!LINK_OPEN) return;
+  e.stopImmediatePropagation();
+  const run = VIEW_RUN;   // „Vor“ vor der Antwort oeffnet den Link wieder
+  signedIn().then(yes => run === VIEW_RUN && (yes ? start() : showLogin()),
+    () => run === VIEW_RUN && showLogin(t('login.serverUnreachable')));
+});
 (async function boot() {
   /* Konfiguration und Sprache vor dem ersten Zeichnen laden, damit nichts aufblitzt. */
   let cfg = null;
@@ -14504,15 +15304,9 @@ let setupNeeded = false;
   // Die Einrichtung geht vor: ohne Zugang hilft keine Anmeldemaske.
   if (setupNeeded) return showSetup();
   /* Nach der Einrichtung, vor der Anmeldemaske: wer einen Einladungs- oder
-     Ruecksetzlink hat, kennt kein Passwort. */
-  translateAddress();
-  const invite = (location.hash || '').match(/^#\/invite\/([0-9a-f]{16,128})$/);
-  if (invite) return showInvite(invite[1]);
-  /* Der Bestaetigungslink geht vor, auch wenn im Browser noch jemand angemeldet ist. */
-  const best = (location.hash || '').match(/^#\/confirm\/([0-9a-f]{16,128})$/);
-  if (best) return showConfirm(best[1]);
+     Ruecksetzlink hat, kennt kein Passwort. Auch wenn im Browser noch jemand angemeldet ist. */
+  if (openLink()) return;
   try {
-    const s = await fetch('/api/session', { credentials: 'same-origin' }).then(r => r.json());
-    if (s.authenticated) start(); else showLogin();
+    if (await signedIn()) start(); else showLogin();
   } catch { showLogin(t('login.serverUnreachable')); }
 })();

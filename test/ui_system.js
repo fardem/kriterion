@@ -406,7 +406,7 @@ async function run() {
   rUser.w.showAgainCodes(['1111-2222', '3333-4444']);
   const rCodes = rUser.w.document.getElementById('two-factor-codebox');
   check('Bei den Wiederherstellungscodes ebenso: der Hinweis statt des Befehls',
-    !!rCodes && D.shows(rCodes.textContent, 'card.twoFactorAskAdmin') && !/usertool\.js/.test(rCodes.textContent),
+    !!rCodes && D.shows(rCodes.textContent, 'card.allCodesUsed') && !/usertool\.js/.test(rCodes.textContent),
     rCodes?.textContent?.slice(-220) || '(kein Kasten)');
   {
     await sysSection(rEig.w, 'personal');
@@ -496,8 +496,8 @@ async function run() {
 
   /* Ein Zustand der Anmeldeseite statt einer zweiten Datei: sonst gaebe es eine
      zweite Stelle fuer Kopfzeilen und Content-Security-Policy. */
-  const eiBuild = async (key) => {
-    const d = buildDom(JSDOM, { hash: `#/invite/${key}` });
+  const eiBuild = async (key, more = {}) => {
+    const d = buildDom(JSDOM, { hash: `#/invite/${key}`, ...more });
     await until(d.w, (x) => x.document.querySelector('#ep, #eb-again, #lu, #count') &&
       openRequests(x) === 0, 2000, 'die Einladungsseite');
     return d;
@@ -545,7 +545,7 @@ async function run() {
     eiBack.w.document.body.textContent.slice(0, 200));
 
   /* Die Adresse wird geleert, damit ein Neuladen den ungueltigen Link nicht erneut versucht. */
-  const eiPath = await eiBuild('9'.repeat(64));
+  const eiPath = await eiBuild('9'.repeat(64), { loggedIn: false });
   check('Ein Link, der nicht mehr gilt, fuehrt auf die Anmeldeseite',
     !!eiPath.w.document.getElementById('lu') && !!eiPath.w.document.getElementById('lp'),
     'keine Anmeldemaske');
@@ -565,7 +565,7 @@ async function run() {
   check('Und sagt, was nach der Frist zu tun ist',
     /danach\s+brauchst du einen neuen vom Admin/i.test(eiGood.w.document.body.textContent),
     eiGood.w.document.body.textContent.slice(0, 600));
-  check('Beim Ruecksetzen sagt sie, dass das Setzen die anderen Geraete abmeldet — 0.22.0',
+  check('Beim Ruecksetzen sagt sie, dass das Setzen die anderen Geraete abmeldet',
     /Nach dem Setzen wirst du auf allen anderen Geräten abgemeldet/.test(eiBack.w.document.body.textContent),
     eiBack.w.document.body.textContent.slice(0, 600));
   check('Und der Satz, der dasselbe zweimal sagte, steht nicht mehr da',
@@ -1038,7 +1038,11 @@ async function run() {
   await zkOut.w.renderSystem();
   await until(zkOut.w, (x) => x.document.querySelector('.sys-grid') && openRequests(x) === 0,
     2000, 'der neu gezeichnete Systembereich');
-  check('Beim naechsten Aufbau der Karte sind sie fort',
+  check('Ein Neuzeichnen desselben Reiters laesst sie stehen',
+    zkBox()?.querySelectorAll('.two-factor-codes span').length === 8, 'die Codes sind fort');
+  await D.sysSection(zkOut.w, 'inventory');
+  await D.sysSection(zkOut.w, 'personal');
+  check('Nach einem Wechsel des Reiters sind sie fort',
     !zkOut.w.document.getElementById('two-factor-codebox'), 'die Codes stehen noch da');
   check('Der Zustand "an" steht dagegen weiterhin ohne Klick da',
     /Zweiter Faktor: an/.test(zkBlock()?.textContent || ''), zkBlock()?.textContent?.slice(0, 90));
@@ -1067,8 +1071,11 @@ async function run() {
   await confirmImDom(zkOut, 'chefins-wort-100', false, '000000');
   check('Mit falschem Code bleibt er an',
     /Zweiter Faktor: an/.test(zkBlock()?.textContent || ''), zkBlock()?.textContent?.slice(0, 90));
-  await zdClickable(zkOut.w, zkOut.w.document.getElementById('two-factor-off'),
-    (x) => x.document.getElementById('confirm-pass'), 'das Passwortfenster');
+  const zkCode = zkOut.w.document.getElementById('confirm-code');
+  check('Und der Dialog steht noch da, mit dem Fehler am Codefeld',
+    zkCode?.closest('.field')?.querySelector('.field-err')?.textContent === 'Der Code stimmt nicht.',
+    zkCode?.closest('.modal')?.textContent.slice(0, 200));
+  if (zkCode) zkCode.dispatchEvent(new zkOut.w.Event('input', { bubbles: true }));
   await confirmImDom(zkOut, 'chefins-wort-100', false, '123456');
   check('Mit richtigem Code steht der Zustand wieder auf "aus"',
     /Zweiter Faktor: aus/.test(zkBlock()?.textContent || ''), zkBlock()?.textContent?.slice(0, 90));
@@ -1602,7 +1609,7 @@ async function run() {
       /Wer den Link hat, kann das Passwort setzen/.test(zlText()), zlText().slice(0, 240));
     check('Sie nennt die Frist und die Einmaligkeit',
       /7 Tage gültig/.test(zlText()) && /einmal nutzbar/.test(zlText()), zlText().slice(0, 240));
-    check('Und dass er nur an die richtige Person geht — 0.22.0',
+    check('Und dass er nur an die richtige Person geht',
       /Nur an die richtige Person weitergeben/.test(zlText()), zlText().slice(0, 240));
     check('Der Kasten sagt, dass der Link nur dieses eine Mal erscheint',
       /wird nur einmal angezeigt/.test(zlText()), zlText().slice(0, 240));
@@ -1709,7 +1716,7 @@ async function run() {
 
     /* `wer IS NULL` heisst: ueber usertool.js am Server, ausser bei `login.fail`. */
     check('Die Zeile vom Wirt ist ueberhaupt da', !!spRow('user.password'));
-    check('Sie sagt, dass sie per Kommandozeile am Server kam — 0.22.0',
+    check('Sie sagt, dass sie per Kommandozeile am Server kam',
       /per Kommandozeile am Server/.test(spRow('user.password')?.textContent || ''),
       spRow('user.password')?.textContent?.replace(/\s+/g, ' '));
     check('Die gescheiterte Anmeldung ist ueberhaupt da', !!spRow('login.fail'));
@@ -1979,7 +1986,7 @@ async function run() {
     await until(d.w, (x) => !passButton || x.document.getElementById('np-pass'),
       2000, 'das Fenster fuer das fremde Passwort');
     const npField = d.w.document.getElementById('np-pass');
-    check('Vor dem fremden Passwort steht ein Fenster mit Passwortfeld — 0.22.0',
+    check('Vor dem fremden Passwort steht ein Fenster mit Passwortfeld',
       npField?.type === 'password' && /Passwort für „carla“ setzen/.test(npField?.closest('.modal')?.textContent || ''),
       npField?.closest('.modal')?.textContent?.replace(/\s+/g, ' ').slice(0, 160) || '(kein Fenster)');
     check('Und es nennt die Vorgabe und die Folge',
@@ -2009,7 +2016,7 @@ async function run() {
       (x.document.getElementById('delete-user') && openRequests(x) === 0),
       2000, 'das Fenster zum Loeschen');
     const zdModal = d.w.document.getElementById('delete-user');
-    check('Vor dem Loeschen steht EIN Fenster mit den Haekchen — 0.22.0',
+    check('Vor dem Loeschen steht EIN Fenster mit den Haekchen',
       !!zdModal && !zdDialog(d), zdModal ? 'steht' : 'kein Fenster');
     const zdText = zdModal?.textContent.replace(/\s+/g, ' ') || '';
     check('Es nennt den umkehrbaren Weg: sperren statt loeschen',
@@ -2252,9 +2259,9 @@ async function run() {
     check('Das Adressfeld steht in der Karte „Mein Account“', !!field, 'kein Feld');
     check('Und es traegt die Adresse aus der Antwort',
       field?.value === 'chefin@beispiel.de', JSON.stringify(field?.value));
-    check('Die Karte sagt, dass die Adresse optional ist — 0.22.0',
+    check('Die Karte sagt, dass die Adresse optional ist',
       /E-Mail-Adresse \(optional\)/.test(d.w.document.body.textContent.replace(/\s+/g, ' ')), 'kein Hinweis');
-    check('Und sie sagt in einem Satz, was sie enthaelt — 0.22.0',
+    check('Und sie sagt in einem Satz, was sie enthaelt',
       D.shows(d.w.document.body.textContent, 'card.accountHint'),
       d.w.document.body.textContent.slice(0, 100));
   }
@@ -2316,7 +2323,7 @@ async function run() {
       { publicAddress: 'https://kriterion.beispiel.de' });
     const k = mvCard(d);
     check('Die Karte „Mailversand“ steht da', !!k, 'keine Karte');
-    check('Sie sagt, dass E-Mail optional ist — 0.22.0',
+    check('Sie sagt, dass E-Mail optional ist',
       /E-Mail ist optional\./.test(k?.textContent || ''),
       k?.textContent?.slice(0, 300));
     check('Sie sagt "eingerichtet"',
@@ -2346,7 +2353,7 @@ async function run() {
       equal(mvButtons, ['mail-setup:Mailzugang ändern', 'mail-test:Testmail an mich']),
       JSON.stringify(mvButtons));
     check('Die Karte nennt die zuletzt erfolgreiche Probe',
-      /2026-08-20 08:30:00/.test(k?.textContent || ''), k?.textContent?.slice(0, 600));
+      (k?.textContent || '').includes(d.w.fmtDate('2026-08-20 08:30:00')), k?.textContent?.slice(0, 600));
     check('Und sie nennt die oeffentliche Adresse',
       /kriterion\.beispiel\.de/.test(k?.textContent || ''), k?.textContent?.slice(0, 600));
     d.w.close();
@@ -2444,7 +2451,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Der Dialog „Mailzugang einrichten“ — 0.17.3');
+  group('Der Dialog „Mailzugang einrichten“');
 
   const mdOpen = async (d) => {
     const setupButton = d.w.document.getElementById('mail-setup');
@@ -2688,7 +2695,7 @@ async function run() {
   check('Die Karte benutzt das Vokabular',
     /Gelöschte Maschinen/.test(pkCard(pkuVok)?.querySelector('.desc')?.textContent || ''),
     pkCard(pkuVok)?.querySelector('.desc')?.textContent);
-  check('Und das Standardwort steht nicht daneben — 0.22.0',
+  check('Und das Standardwort steht nicht daneben',
     !/Eintr(ag|äge)/.test(pkCard(pkuVok)?.querySelector('.desc')?.textContent || ''),
     pkCard(pkuVok)?.querySelector('.desc')?.textContent);
 
@@ -2828,7 +2835,7 @@ async function run() {
       !/Lücke ausnutzen|welcher Bibliothek/.test(card?.textContent || ''),
       card?.textContent?.replace(/\s+/g, ' ').slice(-260));
     /* Ohne diese Pruefung bliebe die Verneinung darueber auch ohne den Absatz gruen. */
-    check('Der Satz zum Schluessel neben der Datenbank bleibt dagegen stehen — 0.22.0',
+    check('Der Satz zum Schluessel neben der Datenbank bleibt dagegen stehen',
       /liegt (weiterhin im Datenbankverzeichnis|im selben Verzeichnis wie die Datenbank)/
         .test(card?.textContent || ''),
       card?.textContent?.replace(/\s+/g, ' ').slice(-260));
@@ -2883,11 +2890,11 @@ async function run() {
       !baRows(kEig).some(z => z.startsWith('GIF')), baRows(kEig).join(' · '));
     const baPicked = kEig?.querySelector('.engine .sdefault.on')
       ?.closest('.engine')?.getAttribute('data-store');
-    check('Und PNG traegt den Zusatz genau dann, wenn umkodiert wird — 0.22.0',
+    check('Und PNG traegt den Zusatz genau dann, wenn umkodiert wird',
       baRows(kEig).some(z => /^PNG/.test(z) &&
         /wird beim Upload zu WebP/.test(z) === (baPicked !== 'png')),
       `Wahl ${baPicked}: ` + baRows(kEig).join(' · '));
-    check('Und JPEG den, dass es unveraendert bleibt — 0.22.0',
+    check('Und JPEG den, dass es unveraendert bleibt',
       baRows(kEig).some(z => /^JPEG.*bleibt unverändert/.test(z)), baRows(kEig).join(' · '));
 
     const storeRows = [...(baEig.w.document.querySelectorAll('.sys-card .engine[data-store]') || [])];
@@ -2951,11 +2958,11 @@ async function run() {
       dialogText.replace(/\s+/g, ' ').slice(0, 160));
     check('Und sagt vorher, wie viele Bilder es trifft', /12 PNG-Fotos \(6,0 MB\)/.test(dialogText),
       dialogText.replace(/\s+/g, ' ').slice(0, 300));
-    check('Und dass die Originale ersetzt werden — 0.22.0',
+    check('Und dass die Originale ersetzt werden',
       /die Originale ersetzt \(danach etwa/.test(dialogText), dialogText.replace(/\s+/g, ' ').slice(0, 300));
     /* Gesucht wird der Satz des Dialogs, nicht das Wort: die Karte sagt weiterhin
        „Vorschaubilder: in jedem Fall WebP". */
-    check('Und dass die Vorschaubilder NICHT mehr mitgehen — 0.33.0',
+    check('Und dass die Vorschaubilder NICHT mehr mitgehen',
       !/JPEG-Vorschaubilder werden dabei neu generiert/
         .test(dialogText.replace(/\s+/g, ' ')),
       dialogText.replace(/\s+/g, ' ').slice(0, 400));
@@ -2965,7 +2972,7 @@ async function run() {
     check('Und dass sich die Dauer nicht vorhersagen laesst',
       /Dauer: Minuten bis Stunden\./.test(dialogText),
       dialogText.replace(/\s+/g, ' ').slice(0, 460));
-    check('Und bittet nicht mehr um ein Zeitfenster — 0.22.0',
+    check('Und bittet nicht mehr um ein Zeitfenster',
       !/Zeitfenster/.test(dialogText),
       dialogText.replace(/\s+/g, ' ').slice(0, 460));
     check('Aber keine erfundene Zeitangabe',
@@ -3001,7 +3008,7 @@ async function run() {
     const baEmpty = await pkSystem({ isAdmin: true, isOwner: true },
       { statsImageFormats: { webp: { count: 9, bytes: 65536 } } });
     await sysSection(baEmpty.w, 'database');
-    check('Ohne PNG ist der Knopf wieder tot — 0.33.0',
+    check('Ohne PNG ist der Knopf wieder tot',
       baEmpty.w.document.getElementById('convert-run')?.disabled === true,
       String(baEmpty.w.document.getElementById('convert-run')?.disabled));
     check('Und die Karte sagt nichts mehr ueber Vorschaubilder, die anstuenden',
@@ -3081,7 +3088,7 @@ async function run() {
       geoEmpty.w.document.getElementById('thumbs-running')?.textContent);
     {
       const t = (baCard(geoEmpty)?.textContent || '').replace(/\s+/g, ' ');
-      check('Die Karte sagt, dass die Vorschaubilder nicht mitgezaehlt sind — 0.22.0',
+      check('Die Karte sagt, dass die Vorschaubilder nicht mitgezaehlt sind',
         /Vorschaubilder \(WebP\) sind nicht mitgezählt/.test(t) &&
         !/512 × 512/.test(t) && !/1600 px/.test(t), t.slice(0, 320));
     }
@@ -3153,7 +3160,7 @@ async function run() {
     check('Im Arbeitsverzeichnis ist der Kasten rot', !!box &&
       box.classList.contains('warn-box') === true &&
       box.classList.contains('ok-box') === false, box?.className);
-    check('Und er sagt, dass es anders empfohlen ist — 0.22.0',
+    check('Und er sagt, dass es anders empfohlen ist',
       /Empfohlen ist ein Ordner außerhalb/.test(box?.textContent || ''), box?.textContent);
     check('Er nennt den Grund und nicht nur das Urteil',
       D.shows(box?.textContent, 'card.backupDirHint'), box?.textContent);
@@ -3219,7 +3226,7 @@ async function run() {
       /Kein Backup passt zum aktuellen Schlüssel/.test(everythingRed), everythingRed.slice(0, 300));
     check('Und sie sagt, was jetzt zu tun ist',
       /Bitte jetzt ein neues Backup anlegen\./.test(everythingRed), everythingRed.slice(0, 400));
-    check('Und sie sagt, wohin der alte Schluessel gehoert — 0.22.0',
+    check('Und sie sagt, wohin der alte Schluessel gehoert',
       /Passwort-Manager/.test(everythingRed), everythingRed.slice(0, 400));
 
     const green = await siSystem({ isAdmin: true, isOwner: true },
@@ -3234,11 +3241,11 @@ async function run() {
   const siExportCard = [...siEig.w.document.querySelectorAll('.sys-grid > .sys-card')]
     .find(c => c.querySelector('h3')?.textContent.trim() === 'Export und Import');
   check('Die Exportkarte ist ueberhaupt da', !!siExportCard);
-  check('Sie sagt, wofuer der Export ist — 0.22.0',
+  check('Sie sagt, wofuer der Export ist',
     /für Umzug, Archiv und Weitergabe/.test(siExportCard?.textContent || ''), siExportCard?.textContent?.slice(0, 200));
   check('Und verweist auf das Backup',
     /Backup/.test(siExportCard?.textContent || ''), siExportCard?.textContent?.slice(0, 300));
-  check('Die Karte „Backup" sagt, was das Backup ist — 0.22.0',
+  check('Die Karte „Backup" sagt, was das Backup ist',
     /vollständige, verschlüsselte\s+Sicherung der Datenbank/.test(siCard(siEig)?.textContent || ''),
     siCard(siEig)?.textContent?.slice(0, 200));
   check('Und sagt, womit sie zurueckgeht: ./backuptool.sh auf dem Server',
@@ -3265,7 +3272,7 @@ async function run() {
     /50,0 MB/.test(siCard(siEig)?.textContent || ''),
     siCard(siEig)?.textContent?.slice(0, 600));
   /* VACUUM INTO laeuft synchron; die Instanz steht so lange still. */
-  check('Die Karte sagt vorher, dass Kriterion kurz nicht erreichbar ist — 0.22.0',
+  check('Die Karte sagt vorher, dass Kriterion kurz nicht erreichbar ist',
     /ist Kriterion kurz nicht\s+erreichbar/.test(siCard(siEig)?.textContent || ''),
     siCard(siEig)?.textContent?.slice(0, 700));
   check('Und nennt die erwartete Dauer aus der Antwort',
@@ -3410,7 +3417,7 @@ async function run() {
     JSON.stringify(afEig.w.document.getElementById('cleanup-toggle')?.checked));
   check('Und sagt in einem halben Satz, was ohne Haken gilt',
     /Ohne Häkchen nur auf Knopfdruck\./.test(afText(afEig)), afText(afEig).slice(0, 400));
-  check('Der Kopftext sagt, dass es endgueltig ist — 0.22.0',
+  check('Der Kopftext sagt, dass es endgueltig ist',
     /— endgültig\./.test(afText(afEig)), afText(afEig).slice(0, 300));
   check('Und dass nur das Namensschema der Installation gelöscht wird',
     /nur Backups, die Kriterion selbst angelegt hat/.test(afText(afEig)),
@@ -3492,7 +3499,7 @@ async function run() {
     check('Darunter stehen ihre Zahl und ihre Summe',
       /2 Backups öffnen sich nur mit dem alten Schlüssel \(100,0 MB\)/.test(afText(d)),
       afText(d).slice(0, 900));
-    check('Und die Karte sagt, dass das Aufraeumen sie nicht anfasst — 0.22.0',
+    check('Und die Karte sagt, dass das Aufraeumen sie nicht anfasst',
       /Das automatische Aufräumen löscht sie nicht\./.test(afText(d)), afText(d).slice(0, 900));
     check('Und sie bekommen einen eigenen Knopf',
       /2 Backups mit altem Schlüssel löschen/.test(
@@ -3577,7 +3584,7 @@ async function run() {
       2000, 'der Dialog der zweiten Bestaetigung');
     check('Der Knopf fragt erst nach dem Passwort',
       !!d.w.document.getElementById('confirm-pass'), 'kein Bestaetigungsfenster');
-    check('Und der Dialog nennt Zahl und Bytes und sagt, dass es endgueltig ist — 0.22.0',
+    check('Und der Dialog nennt Zahl und Bytes und sagt, dass es endgueltig ist',
       /2 Backups \(100,0 MB\) werden endgültig gelöscht\./.test(
         d.w.document.querySelector('.modal')?.textContent || ''),
       d.w.document.querySelector('.modal')?.textContent?.slice(0, 400));

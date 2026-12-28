@@ -15,7 +15,7 @@ async function run() {
   const TR = JSON.parse(read('public/languages/tr.json'));
   const appSource = read('public/app.js'), css = read('public/style.css');
   const narrowCss = (css.match(/\/\* ---- Telefon ---- \*\/\n@media \(max-width: 700px\), \(max-height: 500px\) and \(max-width: 960px\) \{\n[\s\S]*?\n\}\n/) || [''])[0];
-  const foldedCss = (css.match(/\/\* ---- Eingeklappte Kopfzeile ---- \*\/[\s\S]*?\n\}\n/) || [''])[0];
+  const foldedCss = css.slice(css.indexOf('/* ---- Eingeklappte Kopfzeile ---- */'), css.indexOf('/* ---- Telefon ---- */'));
   const overviewReady = (x) => !!x.document.getElementById('count') && openRequests(x) === 0;
   const inThree = (...keys) => keys.every(k => DE[k] && EN[k] && TR[k]);
   const threeLanguages = [{ code: 'de', name: 'Deutsch', isDefault: true, active: true },
@@ -140,7 +140,7 @@ async function run() {
     await until(w, (x) => !!x.document.getElementById('lang') && openRequests(x) === 0, 3000, 'die Karte').catch(() => {});
     check('Die Ansicht wird mit `keepScroll` neu gezeichnet und um den Versatz der Karte gerollt',
       sent.some(s => s.url === '/api/settings' && s.body?.language === 'en') && !!w.document.getElementById('lang') &&
-      appSource.includes('await renderSystem({ keepScroll: true });\n        // Die Karten davor aendern mit der Sprache ihre Hoehe.') &&
+      appSource.includes("if (cardOpen('#lang')) await renderSystem({ keepScroll: true });") &&
       appSource.includes("if (card && again) window.scrollBy(0, again.getBoundingClientRect().top - top);"),
       JSON.stringify(sent.filter(s => s.method === 'PUT').map(s => s.body)));
     w.close();
@@ -206,7 +206,7 @@ async function run() {
       !!fav && row?.lastElementChild === fav && (!own || (own.compareDocumentPosition(fav) & 4) === 4) &&
       !fav.closest('.pills'), [...(row?.children || [])].map(e => e.id || e.className).join(' | '));
     check('Am Telefon steht er in der dritten Spalte neben der letzten Leiste',
-      /\.frow > \.pill-fav \{ grid-column: 3; margin-left: 0; \}/.test(narrowCss) &&
+      /\.frow > \.pill-fav \{ grid-column: 3; \}/.test(narrowCss) &&
       /\.fgroup:has\(\+ \.pill-fav\) > \.pills \{ grid-column: 2; \}/.test(narrowCss), 'Regel fehlt');
     w.close();
   }
@@ -456,7 +456,7 @@ async function run() {
     check('„etwa 1 Sekunde“ in der Einzahl; die Zeile der Dateien nennt „nur in diesem Backup“ und wird nicht gekuerzt',
       w.document.querySelector('.sys-card')?.parentElement.textContent.includes('etwa 1 Sekunde.') &&
       DE['card.backupFiles'].includes('nur in diesem Backup') &&
-      /#cleanup-list \.mrow \.mfiles \{ flex: 0 0 100%; min-width: 0; font-family: var\(--mono\); font-size: \.68rem;\n  color: var\(--faint\); \}/.test(css),
+      /#cleanup-list \.mrow \.mfiles, #maint-out \.mrow \.mfiles \{ flex: 0 0 100%; min-width: 0; font-family: var\(--mono\); font-size: \.68rem;\n  color: var\(--faint\); \}/.test(css),
       DE['card.backupFiles']);
     w.close();
   }

@@ -16,7 +16,7 @@ const sharp = require('sharp');
    Kerne des Hosts, nicht das Kontingent. */
 sharp.concurrency(Math.max(1, Math.floor(os.cpus().length / 2)));
 const { makeVariants, VARIANTS, storeImage, IMAGE_STORES, IMAGE_STORE_DEFAULT, isImageStore } = require('./images');
-const { db, DATA_DIR, DB_FILE, keyFromEnv, keyHex, renumberCriteria, method, searchFold, emailsDoubled, incompleteDatabase, lateStatement, lateGroup, TITLE_DEFAULT } = require('./db');
+const { db, DATA_DIR, DB_FILE, keyFromEnv, keyHex, renumberCriteria, method, searchFold, emailsDoubled, incompleteDatabase, lateStatement, lateGroup, noSpace, TITLE_DEFAULT } = require('./db');
 /* Fuer die nur lesende Pruefung einer Backup-Datei. */
 const Database = require('better-sqlite3-multiple-ciphers');
 const auth = require('./auth');
@@ -246,8 +246,10 @@ mail.setTranslator(t);
 auth.setTranslator((req, key, values) => t(localeOf(req), key, values));
 auth.setCompareLocale(compareLocale);
 
-/* Der Leser bekommt „Unbekannter Fehler", das Containerprotokoll den Stack. */
+/* Der Leser bekommt „Unbekannter Fehler", das Containerprotokoll den Stack;
+   eine volle Platte geht an den Fehler-Handler. */
 const errorText = (req, e) => {
+  if (noSpace(e)) throw e;
   if (!(e && e.key)) logFail(e && e.stack ? e.stack : e);
   return (e && e.key)
     ? t(localeOf(req), e.key, e.values || {})
@@ -285,7 +287,7 @@ async function sendTokenLink(target, token, readerLocale) {
   const locale = languageOf(token.id);
   const letter = invite ? mail.mailInvite(locale, values2)
                           : mail.mailReset(locale, values2);
-  const e = await mail.send(account, target.email, letter.subject, letter.text);
+  const e = await mail.send(account, target.email, letter.subject, letter.text, values2.instanceTitle);
   /* Der Grund steht in der Sprache des Lesers: er erscheint in der Karte des
    Admins. */
   return e.ok ? { delivery: 'ok', deliveryReason: '' }
@@ -318,16 +320,43 @@ const deliveryWhy = (b, locale) => (b.key ? t(locale, b.key) : '');
 async function sendConfirm(name, address, plain, locale) {
   const account = mail.resolve(getSetting(mail.SETTING_KEY, null));
   if (!mail.configured(account) || !PUBLIC.address)
-    return { ok: false, reasonKey: '', reason: 'aus' };
+    return { ok: false, unsent: true, reasonKey: PUBLIC.address ? 'mail.noAccount' : 'server.noPublicAddress' };
   const instanceTitle = getSetting('title_public', TITLE_DEFAULT);
   /* Es gibt noch keinen Zugang mit einer Sprache; sie kommt vom Aufrufer. */
   const letter = mail.mailConfirm(locale, { instanceTitle, username: name,
     link: `${PUBLIC.address}/#/confirm/${plain}`,
     hours: auth.REQUEST_HOURS });
-  return mail.send(account, address, letter.subject, letter.text);
+  return mail.send(account, address, letter.subject, letter.text, instanceTitle);
+}
+
+/* Letzte gescheiterte Bestaetigungsmail: { at, key, code, kept }. Der Text des Mailservers fehlt,
+   weil er die Adresse enthalten kann. */
+const CONFIRM_FAILED_KEY = 'confirmMailFailed';
+const confirmWhy = (f, locale) => (f.key ? t(locale, f.key) : t(locale, 'mail.errRejected', { code: f.code }));
+function mailWorks() {
+  auth.forgetDropped();
+  putSetting.run(CONFIRM_FAILED_KEY, 'null');
+}
+function recordConfirm(plain, e) {
+  if (e.ok) return mailWorks();
+  const failed = {
+    at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    key: e.reasonKey || (e.code ? '' : 'mail.unknownError'), code: e.code || 0,
+    /* Ging keine Mail hinaus, darf derselbe Name sofort neu anfragen. Sonst bleibt die Zeile,
+       damit die Grenze je Adresse gilt. */
+    kept: !(e.unsent && auth.dropRequest(plain))
+  };
+  putSetting.run(CONFIRM_FAILED_KEY, JSON.stringify(failed));
+  logWarn(`Sign-up: confirmation mail not sent: ${confirmWhy(failed, 'en')}`);
 }
 
 const app = express();
+// Express 4 faengt kein abgelehntes Promise eines Handlers; hier geht es an den Fehler-Handler.
+const passRejection = (handler) => (req, res, next) => handler(req, res, next)?.catch?.(next);
+for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
+  const register = app[method].bind(app);
+  app[method] = (where, ...handlers) => register(where, ...handlers.map(passRejection));
+}
 app.use(express.json({ limit: '2mb' }));
 const DOC_ORIGIN = docserver.scriptOrigin();
 const CSP_APP =
@@ -397,10 +426,11 @@ const photoUpload = (bytes) => upload({
   storage: multer.memoryStorage(),
   limits: { fileSize: bytes },
   // Grobe Vorpruefung am gemeldeten Typ; den Inhalt prueft gridImage().
-  fileFilter: (req, file, cb) =>
-    /^image\//.test(file.mimetype)
-      ? cb(null, true)
-      : cb(new Message('server.imagesOnly'))
+  fileFilter: (req, file, cb) => {
+    const good = /^image\//.test(file.mimetype);
+    if (!good) (req.unreadable ||= []).push(file.originalname);
+    cb(null, good);
+  }
 });
 
 /* Grenzen beim Hochladen in MB. Die ersten sechs Obergrenzen sind fest: jede
@@ -436,12 +466,12 @@ function cappedLive(build, capsOf) {
   };
 }
 
-/* Prueft den Inhalt, nicht den gemeldeten Typ. */
-const GRID_FORMATS = ['jpeg', 'png', 'webp', 'avif', 'gif', 'tiff'];
+// Prueft den Inhalt, nicht den gemeldeten Typ. `heif` heisst bei sharp auch HEIC; das liest es nicht.
+const GRID_FORMATS = ['jpeg', 'png', 'webp', 'gif', 'tiff'];
 async function gridImage(buf) {
   try {
     const m = await sharp(buf).metadata();
-    return GRID_FORMATS.includes(m.format);
+    return GRID_FORMATS.includes(m.format) || (m.format === 'heif' && attachments.typeFromBytes(buf) === 'image/avif');
   } catch { return false; }
 }
 
@@ -559,13 +589,23 @@ function startBatchThread(task, rows, done, store) {
     if (batchStates[task]) batchStates[task].running = false;
     logFail(`Inventory run (${task}) aborted:`, e.message);
   });
-  w.on('exit', () => { batchThreads.delete(w); if (done) done(); });
+  w.on('exit', () => {
+    batchThreads.delete(w);
+    try { if (done) done(); }
+    catch (e) { logFail(`After the inventory run (${task}): ${e.message}`); }
+  });
   return w;
 }
 
 /* ---- Speicherpflege ---- */
+// Aufraeumen ist nachholbar: ein Fehler, etwa auf voller Platte, steht nur im Log.
+function tidy(cleanup) {
+  try { return cleanup(); }
+  catch (e) { logFail(`Clearing up: ${e.message}`); return 0; }
+}
+
 function reclaim() {
-  try { db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(TRUNCATE)'); } catch {}
+  try { db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(RESTART)'); } catch {}
 }
 
 /* ---- Schutz gegen fremde Formulare (CSRF) ---- */
@@ -637,8 +677,14 @@ app.get('/api/manifest.json', (req, res) => {
   });
 });
 
+// Vor Handlern, die ein Feld mit String() lesen: ein Objekt darin wirft. Fehlt ein Feld, entscheidet die Route.
+const textOnly = (...fields) => (req, res, next) =>
+  fields.every(f => req.body?.[f] == null || typeof req.body[f] === 'string') ? next()
+    : res.status(400).json({ error: t(localeOf(req), 'server.bodyInvalid') });
+const bodyText = (value) => (typeof value === 'string' ? value.trim() : '');
+
 // Offen, solange kein Zugang existiert.
-app.post('/api/setup', async (req, res) => {
+app.post('/api/setup', textOnly('user', 'password'), async (req, res) => {
   if (auth.userExists()) {
     return res.status(409).json({ error: t(localeOf(req), 'server.setupDone')});
   }
@@ -691,7 +737,7 @@ async function brakeFree(req, res, ip, name) {
   return true;
 }
 
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', textOnly('user', 'password'), async (req, res) => {
   const ip = auth.clientIp(req);
   await brakeTurn(res, ip);
   // `username` statt `user`: `user` ist in den Routen der Angemeldete (req.user).
@@ -725,7 +771,7 @@ app.post('/api/login', async (req, res) => {
 });
 
 /* Zweiter Faktor der Anmeldung. */
-app.post('/api/login/second', async (req, res) => {
+app.post('/api/login/second', textOnly('ticket', 'code'), async (req, res) => {
   const ip = auth.clientIp(req);
   await brakeTurn(res, ip);
   const { ticket, code } = req.body || {};
@@ -737,12 +783,13 @@ app.post('/api/login/second', async (req, res) => {
   if (throttle.delayMs) await new Promise(r => setTimeout(r, throttle.delayMs));
   const id = auth.useLoginTicket(ticket);
   if (!id) {
-    auth.noteFailure(ip, null);
+    // Ein abgelaufenes Ticket war echt und zaehlt nicht als Fehlversuch.
+    if (id === null) auth.noteFailure(ip, null);
     return res.status(401).json({ error: t(localeOf(req), 'server.sessionExpired')});
   }
   const account = auth.getUser2(id);
   const name = account ? account.username : null;
-  /* Zwischen den Schritten liegen bis zu zwei Minuten; in der Zeit kann ein
+  /* Zwischen den Schritten liegen bis zu fuenf Minuten; in der Zeit kann ein
    Admin gesperrt haben. */
   if (!account || account.status !== 'active') {
     return res.status(403).json({ error: t(localeOf(req), 'server.accountLocked')});
@@ -775,7 +822,10 @@ app.post('/api/logout', (req, res) => {
 // Nur ja/nein: der Endpunkt liegt vor der Anmeldung und verraet nichts ueber
 // den Benutzer.
 app.get('/api/session', (req, res) => {
-  res.json({ authenticated: Boolean(auth.sessionUser(auth.sessionToken(req))) });
+  const token = auth.sessionToken(req);
+  const user = auth.sessionUser(token);
+  if (user && user.renew) res.append('Set-Cookie', auth.sessionCookie(req, token));
+  res.json({ authenticated: Boolean(user) });
 });
 
 /* ---- Token vor der Anmeldung ---- */
@@ -794,7 +844,7 @@ async function tokenThrottleFree(req, res) {
 }
 
 /* Daten fuer die Seite vor dem Setzen des Passworts. */
-app.post('/api/token/check', async (req, res) => {
+app.post('/api/token/check', textOnly('token'), async (req, res) => {
   const ip = auth.clientIp(req);
   if (!await tokenThrottleFree(req, res)) return;
   const token = auth.checkToken((req.body || {}).token);
@@ -808,7 +858,7 @@ app.post('/api/token/check', async (req, res) => {
   });
 });
 
-app.post('/api/token/redeem', async (req, res) => {
+app.post('/api/token/redeem', textOnly('token', 'password'), async (req, res) => {
   const ip = auth.clientIp(req);
   if (!await tokenThrottleFree(req, res)) return;
   const { token, password } = req.body || {};
@@ -833,7 +883,7 @@ app.post('/api/token/redeem', async (req, res) => {
 /* Dieselbe Antwort fuer jede Lage, nur in der Sprache des Lesers. */
 const requestAnswer = (locale) => ({ ok: true, message: t(locale, 'server.signupThanks') });
 
-app.post('/api/signup', async (req, res) => {
+app.post('/api/signup', textOnly('name', 'address'), async (req, res) => {
   if (!await tokenThrottleFree(req, res)) return;
   /* Auch bei ausgeschalteter Registrierung dieselbe Antwort, keine Absage. */
   const an = getSetting('signup', false) === true;
@@ -849,13 +899,14 @@ app.post('/api/signup', async (req, res) => {
    Mail hinausgeht. */
   if (plain) {
     sendConfirm(String(name).trim(), String(address).trim(), plain, localeOf(req))
+      .then(e => recordConfirm(plain, e))
       .catch(e => logFail('Bestaetigungsmail:', e && e.message));
   }
 });
 
 /* Legt keinen Zugang an, setzt kein Passwort und meldet niemanden an; setzt
    nur einen Zeitpunkt. */
-app.post('/api/signup/confirm', async (req, res) => {
+app.post('/api/signup/confirm', textOnly('key'), async (req, res) => {
   const ip = auth.clientIp(req);
   if (!await tokenThrottleFree(req, res)) return;
   if (!auth.confirmRequest((req.body || {}).key)) {
@@ -962,7 +1013,8 @@ function saveEditedIn(id, key, data, filetype, sessionEnds, disk, by) {
       replaceDiskFile.run(as.filename, as.mime, data.length, id);
     }
     const current = docserver.editorKey(a, editingOf(id).revision) === key;
-    countSave.run(id, sessionEnds && current ? 1 : 0);
+    // Ein aelterer Schluessel kommt aus der Zeit vor dem Papierkorb; seine erste Speicherung wechselt den aktuellen.
+    countSave.run(id, (current ? sessionEnds : first) ? 1 : 0);
     recordSave.run(id, by);
     dropFileTile.run(id);
     touch.run(a.item_id);
@@ -1136,8 +1188,9 @@ app.put('/api/account', async (req, res) => {
   try {
     result = await auth.changeUser(req.user.id, oldPassword, username, newPassword, email);
   } catch (e) {
-    if (e.key === 'login.oldPasswordWrong') auth.noteFailure(ip, req.user.username);
-    return res.status(400).json({ error: errorText(req, e) });
+    const wrong = e.key === 'login.oldPasswordWrong';
+    if (wrong) auth.noteFailure(ip, req.user.username);
+    return res.status(wrong ? 403 : 400).json({ error: errorText(req, e) });
   }
   // Nur ein neues Passwort meldet die anderen Geraete ab, nicht Name oder Adresse.
   if (result.passwordChanged) auth.endOtherSessions(req.user.id, auth.sessionToken(req));
@@ -1189,11 +1242,11 @@ async function ownPasswordMatches(req, res, password) {
 function ownCodeMatches(req, res, code) {
   if (auth.checkTwoFactor(req.user.id, code)) return true;
   auth.noteFailure(auth.clientIp(req), req.user.username);
-  res.status(403).json({ error: t(localeOf(req), auth.twoFactorDenial(req.user.id, code))});
+  res.status(403).json({ error: t(localeOf(req), auth.twoFactorDenial(req.user.id, code)), twoFactor: true });
   return false;
 }
 
-app.post('/api/two-factor/start', async (req, res) => {
+app.post('/api/two-factor/start', textOnly('password'), async (req, res) => {
   if (!await ownPasswordMatches(req, res, (req.body || {}).password)) return;
   try {
     res.json(auth.startTwoFactor(req.user.id,
@@ -1202,7 +1255,7 @@ app.post('/api/two-factor/start', async (req, res) => {
 });
 
 /* Schritt zwei; nur diese Antwort enthaelt die Wiederherstellungscodes. */
-app.post('/api/two-factor/on', async (req, res) => {
+app.post('/api/two-factor/on', textOnly('password', 'code'), async (req, res) => {
   const { password, code } = req.body || {};
   if (!await ownPasswordMatches(req, res, password)) return;
   try {
@@ -1211,7 +1264,7 @@ app.post('/api/two-factor/on', async (req, res) => {
 });
 
 /* Neue Wiederherstellungscodes, wenn die alten verbraucht sind. */
-app.post('/api/two-factor/codes', async (req, res) => {
+app.post('/api/two-factor/codes', textOnly('password', 'code'), async (req, res) => {
   const { password, code } = req.body || {};
   if (!await ownPasswordMatches(req, res, password)) return;
   if (!ownCodeMatches(req, res, code)) return;
@@ -1223,7 +1276,7 @@ app.post('/api/two-factor/codes', async (req, res) => {
   } catch (e) { return res.status(400).json({ error: errorText(req, e) }); }
 });
 
-app.delete('/api/two-factor', async (req, res) => {
+app.delete('/api/two-factor', textOnly('password', 'code'), async (req, res) => {
   const { password, code } = req.body || {};
   if (!auth.twoFactorOn(req.user.id))
     return res.status(400).json({ error: t(localeOf(req), 'server.twoFactorOff')});
@@ -1236,7 +1289,7 @@ app.delete('/api/two-factor', async (req, res) => {
 /* ---- Freigabe holen ---- */
 /* Eine Route fuer alle Zwecke aus auth.CONFIRM_PURPOSES; sie prueft dasselbe
    Passwort noch einmal, kein zweites Geheimnis. */
-app.post('/api/confirm', async (req, res) => {
+app.post('/api/confirm', textOnly('password', 'code'), async (req, res) => {
   const ip = auth.clientIp(req);
   await brakeTurn(res, ip);
   const name = req.user.username;
@@ -1290,7 +1343,7 @@ app.post('/api/confirm', async (req, res) => {
 /* Nur der Eigentuemer: ein Admin saehe darin die Vorgaenge des Eigentuemers
    ueber ihn selbst. */
 app.get('/api/security-log', ownerOnly, (req, res) => {
-  auth.cleanupLog();
+  tidy(auth.cleanupLog);
   /* Gefiltert wird auf dem Server: unter den 100 juengsten Zeilen
    (auth.LOG_LIMIT) fehlen die gescheiterten Anmeldungen oft. */
   const group = req.query.group;
@@ -1319,7 +1372,7 @@ function targetUserFree(req, res, id, selfAllowed = false) {
 
 app.get('/api/users', adminOnly, (req, res) => {
   // Zweite Aufrufstelle des Aufraeumens; die erste steht beim Start.
-  auth.cleanupTokens();
+  tidy(auth.cleanupTokens);
   res.json({
     users: auth.listUsers(),
     ich: req.user.id,
@@ -1469,10 +1522,12 @@ app.post('/api/mail/test', ownerOnly, async (req, res) => {
   if (!mail.configured(raw))
     return res.status(400).json({ error: t(localeOf(req), 'server.mailAccountMissing')});
   const locale = localeOf(req);
-  const letter = mail.mailTest(locale, { instanceTitle: getSetting('title_public', TITLE_DEFAULT),
-                                          username: ownOne.username });
-  const e = await mail.send(raw, ownOne.email, letter.subject, letter.text);
+  const instanceTitle = getSetting('title_public', TITLE_DEFAULT);
+  const letter = mail.mailTest(locale, { instanceTitle, username: ownOne.username,
+    linkHint: t(locale, PUBLIC.address ? 'mail.testLinks' : 'server.noPublicAddress') });
+  const e = await mail.send(raw, ownOne.email, letter.subject, letter.text, instanceTitle);
   if (e.ok) {
+    mailWorks();
     putSetting.run(MAILTEST_KEY,
       JSON.stringify({ mark: mail.mark(raw), at: new Date().toISOString().slice(0, 19).replace('T', ' ') }));
   }
@@ -1484,19 +1539,23 @@ app.post('/api/mail/test', ownerOnly, async (req, res) => {
 /* ---- Registrierung verwalten (Admin) ---- */
 function requestCard(locale, self) {
   const b = deliveryReady(self);
+  const failed = getSetting(CONFIRM_FAILED_KEY, null);
   return {
     an: getSetting('signup', false) === true,
     deliveryReady: b.ok, deliveryReason: deliveryWhy(b, locale),
     requests: auth.listRequests(),
     cap: auth.REQUEST_CAP, used: auth.countRequests(),
-    hours: auth.REQUEST_HOURS
+    hours: auth.REQUEST_HOURS,
+    mailFailed: failed && { at: failed.at, reason: confirmWhy(failed, locale), kept: failed.kept,
+      // Voll nur durch abgewiesene Anfragen; die gibt eine gelungene Testmail frei.
+      paused: auth.requestsFull() && auth.countRequests() < auth.REQUEST_CAP }
   };
 }
 
 app.get('/api/requests', adminOnly, (req, res) => {
   // Aufgeraeumt wird auch beim Start und in auth.js beim Anlegen und
   // Bestaetigen einer Anfrage.
-  auth.cleanupRequests();
+  tidy(auth.cleanupRequests);
   res.json(requestCard(localeOf(req), isOwner(req)));
 });
 
@@ -1544,8 +1603,8 @@ app.get('/api/titles', (req, res) => res.json({
 }));
 
 app.put('/api/titles', adminOnly, (req, res) => {
-  const p = (req.body.publicTitle || '').trim();
-  const a = (req.body.appTitle || '').trim();
+  const p = bodyText(req.body.publicTitle);
+  const a = bodyText(req.body.appTitle);
   if (!p || !a) return res.status(400).json({ error: t(localeOf(req), 'server.titlesBoth')});
   putSetting.run('title_public', JSON.stringify(p));
   putSetting.run('title_app', JSON.stringify(a));
@@ -1818,11 +1877,15 @@ const views = (userId) => {
 // GET /api/settings liefert globale und persoenliche Einstellungen in einer
 // Antwort.
 const qUserCount = db.prepare("SELECT COUNT(*) AS n FROM users WHERE status != 'deleted'");
+const qOpenCount = db.prepare("SELECT COUNT(*) AS n FROM comments WHERE kind = 'task'");
 
 app.get('/api/settings', (req, res) => res.json({
   userCount: qUserCount.get().n,
+  openTasks: qOpenCount.get().n,
   // Auch in GET /api/account; beide lesen dieselbe Zeile.
   name: req.user.username,
+  // Der Browser erkennt Verweise auch unter dieser Adresse.
+  publicAddress: PUBLIC.address,
   isAdmin: isAdmin(req),
   isOwner: isOwner(req),
   filters: getUserSetting(req.user.id, 'filters', null),
@@ -2172,7 +2235,7 @@ app.get('/api/criteria', (req, res) => res.json(criteriaFor(localeOf(req))));
 
 // Kein Gewicht beim Anlegen: ein neues Kriterium startet mit 1,0 aus der DDL.
 app.post('/api/criteria', adminOnly, (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   /* `phase` ist freiwillig, Vorgabe 'after': die Karte der Kriterien schickt
    kein Feld mit. */
@@ -2223,7 +2286,7 @@ app.put('/api/criteria/:id', adminOnly, (req, res) => {
     return sendCleared(req, res, 'criterion_names', 'criterion_id', critRow, critLanguage,
       () => named([db.prepare('SELECT * FROM rating_criteria WHERE id = ?').get(critRow.id)],
         criterionNames(localeOf(req)))[0]);
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   /* Namenskonflikte gelten je Sprache. */
   const clash = critLanguage === critRow.language
@@ -2383,7 +2446,7 @@ app.get('/api/product-categories', (req, res) => res.json(named(db.prepare(`
   categoryNames(localeOf(req)))));
 
 app.post('/api/product-categories', (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   const found = db.prepare('SELECT * FROM product_categories WHERE name = ? COLLATE NOCASE').get(name);
   if (found) return res.json({ ...found, existed: true });
@@ -2414,7 +2477,7 @@ app.put('/api/product-categories/:id', adminOnly, (req, res) => {
     return sendCleared(req, res, 'category_names', 'category_id', catRow, catLanguage,
       () => named([db.prepare('SELECT * FROM product_categories WHERE id = ?').get(catRow.id)],
         categoryNames(localeOf(req)))[0]);
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   /* Gleiche Namen werden je Sprache geprueft, wie bei den Kriterien. */
   const clash = catLanguage === catRow.language
@@ -2445,7 +2508,7 @@ app.get('/api/tags', (req, res) => res.json(db.prepare(`
   FROM tags t ORDER BY t.name COLLATE NOCASE`).all()));
 
 app.post('/api/tags', (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   const found = findTag(name);
   if (found) return res.json({ ...found, existed: true });
@@ -2455,7 +2518,7 @@ app.post('/api/tags', (req, res) => {
 });
 
 app.put('/api/tags/:id', adminOnly, (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.nameMissing')});
   if (!db.prepare('SELECT 1 FROM tags WHERE id = ?').get(req.params.id))
     return res.status(404).json({ error: t(localeOf(req), 'server.tagGone')});
@@ -2482,7 +2545,7 @@ function createTag(name) {
 }
 
 app.post('/api/items/:id/tags', entryAuthorOnly, (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.tagMissing')});
   let date = findTag(name);
   if (!date) {
@@ -2856,6 +2919,8 @@ function detail(id, userId, locale) {
     p.channels = sound?.channels ?? null;
   }
   const officeOn = documentServerOn();
+  // Solange der Test der Hardware laeuft, steht jeder Proxy noch aus.
+  const proxyWork = proxyOn() && !DATABASE_INCOMPLETE && !(PROXY_HW && proxyBlocked());
   /* Ohne Inhalt. Die Art der Vorschau bestimmt der Server aus der Endung. */
   it.attachments = qAttachments().all(id).map(a2 => {
     // Wie mayEditFile(), ohne weitere Abfrage je Datei.
@@ -2880,6 +2945,7 @@ function detail(id, userId, locale) {
       duration: a2.duration, still: a2.still, folder: a2.folder,
       missing: a2.stored != null && DISK_MISSING.has(a2.stored),
       proxy: proxyReady ? { size: a2.proxy_size, width: a2.proxy_width, height: a2.proxy_height } : null,
+      ...(proxyWork && proxyComing(a2) ? { proxySoon: true } : {}),
       // Nur Dokumente: `thumb` ist die Laenge des Vorschaubilds wie `still`.
       ...(tileKind ? { thumb: a2.tile, thumbSoon: !a2.has_tile && (tileKind === 'text' || officeOn)
                                                   && !TILES_FAILED.has(a2.id) } : {}),
@@ -2974,9 +3040,9 @@ const MARKUP_ASCII_MARK = /[!-\/:-@\[-`{-~]/;
 const MARKUP_MARK = /[\p{P}\p{S}]/u;
 const MARKUP_SPACE = /[ \t\n\v\f\r]/;
 
-// Nur http(s) wird ein Link, wie in `buildCommentNodes` (public/app.js);
-// jedes andere Ziel bleibt Rohtext.
-const MARKUP_TARGET = /^https?:\/\//i;
+// Nur http(s) und die Kurzform eines Verweises werden ein Link, wie in
+// `buildCommentNodes` (public/app.js); jedes andere Ziel bleibt Rohtext.
+const MARKUP_TARGET = /^(?:https?:\/\/|#\/item\/\d+(?:$|\?|\/(?:photo|folder)\/\d+$|\/file\/\d+(?:\/edit)?$))/i;
 
 // Klammerebenen im Link-Ziel; CommonMark erlaubt eine Grenze ab drei.
 const MARKUP_NESTING = 32;
@@ -3389,6 +3455,28 @@ function markupPlain(raw) {
 }
 /* ---- Ende des mit public/app.js gleichen Teils ---- */
 
+/* ---- Verweise auf diese Instanz ---- */
+/* Ohne Schema: hinter einem Proxy kennt der Server es nicht. */
+const bareAddress = (a) => String(a || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+const ownAddresses = (req) => [...new Set([req.headers.host, PUBLIC.address].map(bareAddress).filter(Boolean))];
+
+/* In Backslash-Paaren und Code-Abschnitten steht kein Verweis. */
+const REF_SKIP = /\\[!-\/:-@\[-`{-~]|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/u.source;
+/* Dieselben Formen wie MARKUP_TARGET; Satzzeichen am Ende gehoeren zum Text. */
+const REF_HASH = /#\/item\/([1-9]\d*)(?:\/(photo|folder|file)\/(\d+)(\/edit)?)?(?![\w\/])/u.source +
+  /(\?(?:[^\s()]|\([^\s()]*\))*(?<![.,;:!?"'»«…]))?/u.source;
+/* Gruppen: 2 Adresse, 3 Eintrag, 4 Art, 5 ihre Nummer, 6 /edit, 7 Abfrage. `bare`: auch ohne Adresse.
+   Eine andere Adresse gilt am Stueck, auch mit `#/item/` darin. */
+function refPattern(addresses, bare) {
+  const hosts = addresses.map(a => a.replace(/[\\^$.*+?()[\]{}|\/]/g, '\\$&')).join('|');
+  const address = hosts ? String.raw`https?:\/\/(?:${hosts})\/` : '(?!)';
+  return new RegExp(String.raw`${REF_SKIP}|(?<![\p{L}\p{N}\/])(${address})${bare ? '?' : ''}${REF_HASH}|https?:\/\/[^\s<>()]+`, 'giu');
+}
+
+/* Ohne die eigene Adresse gilt ein Verweis unter jeder Adresse dieser Instanz. */
+const shortRefs = (req, text) => (typeof text !== 'string' || !text.includes('#/item/') ? text
+  : text.replace(refPattern(ownAddresses(req), false), (all, run, address) => (address ? all.slice(address.length) : all)));
+
 /* ================= Die Volltextsuche ================= */
 /* Die Reihenfolge bestimmt, welche Quelle als Fundstelle gezeigt wird. */
 const FULLTEXT_SOURCES = [
@@ -3423,13 +3511,14 @@ const FULLTEXT_SOURCES = [
     value: 'CASE WHEN instr(kkl(i.title), :q) > 0 THEN i.title END' }
 ];
 
-/* Eine OR-Kette, weil SQLite sie beim ersten Treffer abbricht. */
+/* Eine OR-Kette, weil SQLite sie beim ersten Treffer abbricht. `ids`: JSON-Feld der Eintraege, sonst alle. */
 const qFulltext = lateStatement(`
   SELECT i.id,
          ${FULLTEXT_SOURCES.map(q => `${q.value} AS f_${q.key}`).join(',\n         ')}
     FROM items i
     LEFT JOIN product_categories c ON c.id = i.product_category_id
-   WHERE ${FULLTEXT_SOURCES.map(q => `(${q.value}) IS NOT NULL`).join('\n      OR ')}`);
+   WHERE (:ids IS NULL OR i.id IN (SELECT value FROM json_each(:ids)))
+     AND (${FULLTEXT_SOURCES.map(q => `(${q.value}) IS NOT NULL`).join('\n      OR ')})`);
 
 /* Nur diese beiden der acht Quellen tragen Auszeichnung. */
 const MARKUP_SOURCES = new Set(['description', 'comment']);
@@ -3466,22 +3555,52 @@ function snippet(text, term, fallback) {
   return (from > 0 ? '…' : '') + row.slice(from, to) + (to < row.length ? '…' : '');
 }
 
-/* Derselbe searchFold() wie fuer den Text (SQL-Funktion kkl in db.js). */
-const fulltextTerm = (raw) => (typeof raw === 'string' ? searchFold(raw.trim()) : '');
+/* Mit searchWords() in public/app.js aendern. Ein einzelnes Zeichen bleibt am Nachbarwort: das „v“
+   aus „18 v“ steht fast in jedem Text. */
+const SEARCH_WORDS_MAX = 10;
+const SEARCH_PART = /["„“”«»]([^"„“”«»]*)(?:["„“”«»](?!\S)|$)|\S+/gu;
+function searchWords(raw) {
+  const words = [];
+  let joins = false, single = false;
+  for (const [part, exact] of String(raw ?? '').trim().matchAll(SEARCH_PART)) {
+    if (exact !== undefined) {
+      if (exact.trim()) words.push(exact.trim());
+      joins = false;
+      continue;
+    }
+    const short = [...part].length === 1;
+    if (joins && (short || single)) words.push(`${words.pop()} ${part}`);
+    else words.push(part);
+    single = short && (!joins || single);
+    joins = true;
+  }
+  return [...new Set(words.map(searchFold))].slice(0, SEARCH_WORDS_MAX);
+}
 
-const fulltextHits = (term) => new Map(qFulltext().all({ q: term }).map(r => {
-  const hit = FULLTEXT_SOURCES.filter(q => r['f_' + q.key] != null);
-  const first = hit[0];
-  return [r.id, first ? {
-    source: first.key,
-    /* Auszeichnung vor dem Schneiden entfernen, sonst stuende ein halbes `**`
-       im Ausschnitt. */
-    text: MARKUP_SOURCES.has(first.key)
-      ? snippet(markupPlain(r['f_' + first.key]), term, r['f_' + first.key])
-      : snippet(r['f_' + first.key], term),
-    others: hit.length - 1
-  } : null];
-}));
+/* Jedes Wort muss vorkommen, auch in verschiedenen Quellen. Gezeigt wird die Quelle des ersten
+   Wortes, das nicht im Titel steht. */
+function fulltextHits(words) {
+  let found = null;
+  for (const word of words) {
+    const ids = found && JSON.stringify([...found.keys()]);
+    found = new Map(qFulltext().all({ q: word, ids }).map(r => [r.id, [...(found?.get(r.id) || []), r]]));
+    if (!found.size) break;
+  }
+  const sourcesOf = (r) => FULLTEXT_SOURCES.filter(q => r['f_' + q.key] != null).map(q => q.key);
+  return new Map([...found].map(([id, list]) => {
+    const at = Math.max(0, list.findIndex(r => r.f_title == null));
+    const [source] = sourcesOf(list[at]);
+    const text = list[at]['f_' + source];
+    return [id, {
+      source,
+      /* Auszeichnung vor dem Schneiden entfernen, sonst stuende ein halbes `**`
+         im Ausschnitt. */
+      text: MARKUP_SOURCES.has(source)
+        ? snippet(markupPlain(text), words[at], text) : snippet(text, words[at]),
+      others: new Set(list.flatMap(sourcesOf)).size - 1
+    }];
+  }));
+}
 
 /* ---- Offene Aufgaben und Neues seit dem letzten Besuch ---- */
 const qOpenPerEntry = db.prepare(
@@ -3531,9 +3650,9 @@ function ownShares(userId) {
 
 app.get('/api/items', (req, res) => {
   let rows = qAllItems.all();
-  const term = fulltextTerm(req.query.q);
-  const hits = term ? fulltextHits(term) : new Map();
-  if (term) rows = rows.filter(r => hits.has(r.id));
+  const words = typeof req.query.q === 'string' ? searchWords(req.query.q) : [];
+  const hits = words.length ? fulltextHits(words) : null;
+  if (hits) rows = rows.filter(r => hits.has(r.id));
   const timeline = timelineOn(req.user.id);
   const myPins = new Set(qMyPins.all(req.user.id).map(p => p.item_id));
   const card = authorCard();
@@ -3605,7 +3724,7 @@ app.get('/api/items', (req, res) => {
     delete it.description;
     delete it.rejected_at; delete it.rejected_reason; delete it.rejected_by;
     it.openTasks = openPer.get(it.id) || 0;
-    if (term) it.foundAt = hits.get(it.id);
+    if (hits) it.foundAt = hits.get(it.id);
     /* Die vier Angaben zu Neuem stehen oder fehlen gemeinsam. */
     if (reference) it.newComments = newCommentsPer.get(it.id) || 0;
     if (reference) it.newRatings = newRatingsPer.get(it.id) || 0;
@@ -3688,10 +3807,10 @@ app.get('/api/comment-refs', (req, res) => {
 });
 
 app.post('/api/items', (req, res) => {
-  const title = (req.body.title || '').trim();
+  const title = bodyText(req.body.title);
   if (!title) return res.status(400).json({ error: t(localeOf(req), 'server.titleMissing')});
   const i = db.prepare('INSERT INTO items (title, description, user_id) VALUES (?, ?, ?)')
-    .run(title, req.body.description || '', req.user.id);
+    .run(title, shortRefs(req, req.body.description || ''), req.user.id);
   res.status(201).json(detail(i.lastInsertRowid, req.user.id, localeOf(req)));
 });
 
@@ -3722,6 +3841,15 @@ app.put('/api/items/:id', (req, res) => {
   if (b.title !== undefined && !(typeof b.title === 'string' && b.title.trim()))
     return res.status(400).json({ error: t(localeOf(req), 'server.titleMissing')});
 
+  if (b.productCategoryId != null &&
+      !db.prepare('SELECT 1 FROM product_categories WHERE id = ?').get(b.productCategoryId))
+    return res.status(404).json({ error: t(localeOf(req), 'server.categoryGone')});
+
+  // `descriptionBefore`: der Text, auf dem der Browser begonnen hat; ohne das Feld gilt der letzte Stand.
+  if (b.description !== undefined && typeof b.descriptionBefore === 'string' &&
+      it.description !== b.descriptionBefore && it.description !== shortRefs(req, b.description))
+    return res.status(409).json({ error: t(localeOf(req), 'server.descriptionChanged'), description: it.description });
+
   // "Getestet" laesst sich nicht zuruecknehmen, solange Testtage eingetragen sind; auch nicht mit 0 oder null.
   if (b.tested !== undefined && !b.tested) {
     const n = db.prepare('SELECT COUNT(*) n FROM test_days WHERE item_id = ?').get(req.params.id).n;
@@ -3742,7 +3870,7 @@ app.put('/api/items/:id', (req, res) => {
   const sets = [], vals = [];
   const put = (col, v) => { sets.push(`${col} = ?`); vals.push(v); };
   if (b.title !== undefined) put('title', String(b.title).trim());
-  if (b.description !== undefined) put('description', b.description);
+  if (b.description !== undefined) put('description', shortRefs(req, b.description));
   if (b.rejected !== undefined) put('rejected', b.rejected ? 1 : 0);
   if (turnsOn) {
     // Die Zeit kommt wie bei created_at und updated_at aus der Datenbank, nicht
@@ -3806,12 +3934,10 @@ app.post('/api/items/:id/photos', entryAuthorOnly,
   try {
     if (!db.prepare('SELECT 1 FROM items WHERE id = ?').get(req.params.id))
       return res.status(404).json({ error: t(localeOf(req), 'server.entryUnknown')});
-    /* Erst alle Dateien pruefen und ableiten, dann schreiben: scheitert die
-       fuenfte von zehn, steht keine der vier davor in der Datenbank. */
-    const ready = [];
+    /* Erst alle Dateien ableiten, dann schreiben; was kein lesbares Bild ist, nennt die Antwort in `unreadable`. */
+    const ready = [], unreadable = req.unreadable || [];
     for (const f of req.files || []) {
-      if (!await gridImage(f.buffer))
-        return res.status(400).json({ error: t(localeOf(req), 'server.imagesOnly')});
+      if (!await gridImage(f.buffer)) { unreadable.push(f.originalname); continue; }
       /* Die Ableitungen entstehen aus dem Original, nicht aus der gespeicherten
          Fassung. */
       const v = await makeVariants(f.buffer, DEFAULT_CROP);
@@ -3820,6 +3946,8 @@ app.post('/api/items/:id/photos', entryAuthorOnly,
       const start = await storeImage(f.buffer, f.mimetype, imageStore());
       ready.push({ mime: start.mime, data: start.data, thumb: v.thumb, medium: v.medium, name: uploadName(f.originalname) });
     }
+    if (unreadable.length && !ready.length)
+      return res.status(400).json({ error: t(localeOf(req), 'server.imagesOnly'), unreadable });
     const into = db.prepare('INSERT INTO photos (item_id, mime_type, data, thumb, medium, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
     const added = db.transaction(() => {
       let pos = db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM photos WHERE item_id = ?')
@@ -3832,7 +3960,7 @@ app.post('/api/items/:id/photos', entryAuthorOnly,
     })();
     touch.run(req.params.id);
     photoMediaSoon(added);
-    res.status(201).json(detail(req.params.id, req.user.id, localeOf(req)));
+    res.status(201).json({ ...detail(req.params.id, req.user.id, localeOf(req)), ...(unreadable.length ? { unreadable } : {}) });
   } catch (e) { next(e); }
 });
 
@@ -3939,9 +4067,9 @@ function uploadName(raw) {
   const stem = nameStem(name).trim();
   return !stem || PLACEHOLDER_STEM.test(stem) ? null : name;
 }
-// Zeichen, die ein Dateisystem ablehnt, fallen weg; hoechstens 40 Zeichen.
-const titleForName = (title) => String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ')
-  .replace(/\s+/g, ' ').trim().slice(0, 40).replace(/[ .]+$/, '');
+// Zeichen, die ein Dateisystem ablehnt, fallen weg; hoechstens 40 Zeichen, nicht UTF-16-Einheiten.
+const titleForName = (title) => [...String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ')
+  .replace(/\s+/g, ' ').trim()].slice(0, 40).join('').replace(/[ .]+$/, '');
 const withTitle = (title, rest) => (titleForName(title) ? `${titleForName(title)}_${rest}` : rest);
 /* Ohne Endung; sie folgt beim Ausliefern dem Inhalt (setImageHeader). */
 function photoStem(p, title, locale) {
@@ -4201,6 +4329,12 @@ const docTileKind = (filename) => {
   return kind === 'pdf' || docserver.officeType(filename) ? 'office' : null;
 };
 const textTile = (bytes) => fileTile(Buffer.from(attachments.textTileSvg(bytes)));
+// Eine Seite hochkant ab ihrem Kopf, eine Folie ganz.
+const PAGE_CROP = { ...DEFAULT_CROP, fy: 0 };
+async function pageTile(bytes) {
+  const page = await sharp(bytes, { failOn: 'none' }).metadata().catch(() => null);
+  return (await makeVariants(bytes, page && page.height > page.width ? PAGE_CROP : null, ['thumb'])).thumb;
+}
 // Groesser wird die erste Seite bei 512 x 724 Pixeln nicht.
 const PAGE_BYTES = 20 * MB;
 const qTileSource = lateStatement(`SELECT a.id, a.filename, a.size, a.created_at,
@@ -4230,20 +4364,37 @@ async function docTileOf(a, kind) {
   if (!documentServerOn()) return undefined;
   const page = await docserver.firstPage(a, a.saves, PAGE_BYTES);
   if (page.refused) return null;
-  return page.data ? fileTile(page.data) : undefined;
+  return page.data ? pageTile(page.data) : undefined;
 }
+
+/* Vorschaubilder aus der Zeit vor pageTile() und vor decodeText() entstehen einmal neu. Ihre Nummern
+   stehen in `settings`, bis ihr Bild ersetzt ist; ohne den Eintrag gilt der ganze Bestand als alt. */
+const qTilesMade = db.prepare('SELECT a.id, a.filename FROM attachments a JOIN attachment_thumbs t ON t.attachment_id = a.id ORDER BY a.id DESC');
+let tilesOld = null;
+function oldTiles() {
+  if (tilesOld) return tilesOld;
+  const stored = getSetting('documentTilesOld', null);
+  tilesOld = new Set(stored || qTilesMade.all().filter(r => docTileKind(r.filename)).map(r => r.id));
+  if (!stored) saveOldTiles();
+  return tilesOld;
+}
+const saveOldTiles = () => putSetting.run('documentTilesOld', JSON.stringify([...tilesOld]));
+const tileRenewed = (id) => { if (oldTiles().delete(id)) saveOldTiles(); };
 
 async function makeDocTile(id) {
   const a = qTileSource().get(id);
-  const kind = a && !a.has_tile ? docTileKind(a.filename) : null;
-  if (!kind) return;
+  const old = oldTiles().has(id);
+  const kind = a && (!a.has_tile || old) ? docTileKind(a.filename) : null;
+  if (!kind) return tileRenewed(id);
   const tile = await docTileOf(a, kind);
   if (tile === undefined) { TILES_FAILED.add(id); return; }
   // Waehrend des Umwandelns kann die Datei geloescht oder neu gespeichert worden sein.
   const now = qTileSource().get(id);
-  if (!now || now.has_tile || now.saves !== a.saves || now.size !== a.size || now.filename !== a.filename) return;
-  putFileTile.run(id, tile);
+  if (!now || (now.has_tile && !old) || now.saves !== a.saves || now.size !== a.size || now.filename !== a.filename) return;
+  // Ohne neues Bild bleibt das alte.
+  if (tile || !now.has_tile) putFileTile.run(id, tile);
   TILES_FAILED.delete(id);
+  tileRenewed(id);
 }
 
 function startTiles() {
@@ -4258,7 +4409,7 @@ function startTiles() {
     .finally(() => { tilesRunning = null; startTiles(); });
 }
 
-// Mit `ids` vorn in die Reihe; ohne alle Dokumente ohne Zeile in attachment_thumbs.
+// Mit `ids` vorn in die Reihe; ohne alle Dokumente ohne Zeile in attachment_thumbs, danach die mit altem Bild.
 function docTilesSoon(ids) {
   if (DATABASE_INCOMPLETE) return;
   if (ids) {
@@ -4268,6 +4419,10 @@ function docTilesSoon(ids) {
   } else {
     for (const r of qTilesMissing.all())
       if (tileExpected(r.id, docTileKind(r.filename))) TILES_WAITING.add(r.id);
+    for (const id of oldTiles()) {
+      const a = qTileSource().get(id);
+      if (!a || tileExpected(id, docTileKind(a.filename))) TILES_WAITING.add(id);
+    }
   }
   startTiles();
 }
@@ -4521,6 +4676,13 @@ function fileSlots(itemId) {
     + qUploadCount.get(itemId).n;
 }
 
+// Hoechstens FILE_NAME_MAX Zeichen, gekuerzt vor der Endung und nie mitten in einem Zeichen.
+function cutFileName(name) {
+  if (name.length <= FILE_NAME_MAX) return name;
+  const ext = path.extname(name).length <= 20 ? path.extname(name) : '';
+  return name.slice(0, FILE_NAME_MAX - ext.length).replace(/[\ud800-\udbff]$/, '') + ext;
+}
+
 const freshUploadFile = (name) => fs.writeFileSync(diskPath(name, true), '', { flag: 'wx', mode: 0o600 });
 
 /* Beginnt oder setzt fort. Ohne Ordner darf jeder hochladen wie bei Links, in einen Ordner
@@ -4531,7 +4693,7 @@ app.post('/api/items/:id/uploads', (req, res) => {
   const locale = localeOf(req);
   if (!db.prepare('SELECT 1 FROM items WHERE id = ?').get(itemId))
     return res.status(404).json({ error: t(locale, 'server.entryUnknown')});
-  const filename = path.basename(String(b.filename || 'datei')).slice(0, 200) || 'datei';
+  const filename = cutFileName(path.basename(String(b.filename || 'datei'))) || 'datei';
   const size = Number(b.size), modified = Number(b.modified);
   if (!Number.isSafeInteger(size) || size < 0 || !Number.isSafeInteger(modified))
     return res.status(400).json({ error: t(locale, 'server.uploadInvalid')});
@@ -4617,9 +4779,14 @@ function uploadTurn(req, res, next) {
   next();
 }
 
+/* Ohne Datenfluss: eine tote Verbindung ohne FIN sperrte den Upload sonst bis requestTimeout. Kuerzer als
+   die Summe von UPLOAD_RETRIES in public/app.js, sonst sind dort die Versuche vorher aufgebraucht. */
+const UPLOAD_IDLE_MS = 15000;
 const rawPiece = express.raw({ type: 'application/octet-stream', limit: '8mb', inflate: false });
 function uploadBody(req, res, next) {
+  req.setTimeout(UPLOAD_IDLE_MS, () => req.destroy());
   rawPiece(req, res, (err) => {
+    req.setTimeout(0);
     if (err) UPLOADS_RUNNING.delete(req.upload.id);
     next(err);
   });
@@ -4782,6 +4949,9 @@ async function sendDiskFile(req, res, f, out = {}) {
 const qStill = db.prepare('SELECT still FROM attachment_stills WHERE attachment_id = ?');
 const qStillSize = db.prepare('SELECT length(still) AS n FROM attachment_stills WHERE attachment_id = ?');
 
+// Auf voller Platte geht die Antwort ohne die Ablage hinaus.
+const keepCopy = (store) => { try { store(); } catch (e) { if (!noSpace(e)) throw e; } };
+
 /* Bestand und Import haben keine Kachel; sie entsteht beim ersten Abruf, bei
    Video und Audio aus dem Standbild. Eine Woche im Cache: die Adresse eines Videos
    traegt `v=`, eine Bilddatei aendert sich nicht. */
@@ -4804,7 +4974,7 @@ async function sendFileTile(id, res) {
     // Waehrend des Rechnens kann die Datei geloescht oder das Standbild ersetzt worden sein.
     const current = fromStill ? qStillSize.get(id)?.n === bytes.length
       : !!db.prepare('SELECT 1 FROM attachments WHERE id = ?').get(id);
-    if (current) putFileTile.run(id, row.thumb);
+    if (current) keepCopy(() => putFileTile.run(id, row.thumb));
   }
   if (!row?.thumb) return res.status(404).end();
   attachments.setImageHeader(res, row.thumb, { name: `file-${Number(id)}`, maxAge: 604800 });
@@ -4837,7 +5007,7 @@ async function sendFileMedium(id, res) {
     if (!bytes) return false;
     row = { medium: await fileMedium(bytes) };
     // Waehrend des Rechnens kann die Datei geloescht worden sein.
-    if (db.prepare('SELECT 1 FROM attachments WHERE id = ?').get(id)) putFileMedium.run(id, row.medium);
+    if (db.prepare('SELECT 1 FROM attachments WHERE id = ?').get(id)) keepCopy(() => putFileMedium.run(id, row.medium));
   }
   if (!row.medium) return false;
   attachments.setImageHeader(res, row.medium, { name: `medium-${Number(id)}`, maxAge: 604800 });
@@ -4986,7 +5156,7 @@ app.get('/api/attachments/:id/office', async (req, res, next) => {
       }
     }
     res.json({
-      script: docserver.apiScript(), host: new URL(docserver.scriptOrigin()).host, editFailed,
+      script: docserver.apiScript(), host: docserver.scriptHost(), editFailed,
       config: config || docserver.viewerConfig(a, { lang, mobile, user, saves: state.saves, theme })
     });
   } catch (e) { next(e); }
@@ -5053,7 +5223,8 @@ app.get('/api/document-server', adminOnly, (req, res) => {
 });
 
 app.post('/api/document-server/check', adminOnly, async (req, res, next) => {
-  try { res.json(await docserver.check()); } catch (e) { next(e); }
+  // Die Adresse fuer den Browser; seinen Weg prueft die Karte.
+  try { res.json({ ...await docserver.check(), script: docserver.apiScript(), host: docserver.scriptHost() }); } catch (e) { next(e); }
 });
 
 app.delete('/api/attachments/:id', (req, res) => {
@@ -5176,7 +5347,7 @@ const renamePrevious = db.prepare('UPDATE attachment_previous SET filename = ? W
 // Die Endung bleibt: sie bestimmt Typ, Auslieferung und den Document Server. Eine eingetippte Endung faellt weg.
 function fileStem(raw, ext) {
   if (typeof raw !== 'string') return null;
-  let stem = path.basename(raw).trim();
+  let stem = raw.replace(/\//g, '-').trim();
   if (ext && stem.toLowerCase().endsWith(ext.toLowerCase())) stem = stem.slice(0, -ext.length).trimEnd();
   return /^[.\s]*$/.test(stem) || /[\x00-\x1f\x7f]/.test(stem) ? null : stem;
 }
@@ -5408,7 +5579,8 @@ app.delete('/api/links/:id', (req, res) => {
 app.post('/api/items/:id/test-days', (req, res) => {
   const day = String(req.body.day || '').trim();
   const rating = Number(req.body.rating);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return res.status(400).json({ error: t(localeOf(req), 'server.dateInvalid')});
+  if (dayTooEarly(day)) return res.status(400).json({ error: t(localeOf(req), 'server.dateTooEarly')});
+  if (!dueValue(day).value) return res.status(400).json({ error: t(localeOf(req), 'server.dateInvalid')});
   if (!(rating >= 1 && rating <= 5)) return res.status(400).json({ error: t(localeOf(req), 'server.gradeRange')});
   /* Das Datum kommt aus der Uhr des Browsers; UTC+14 ist die frueheste Zeitzone. */
   const latest = new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10);
@@ -5453,7 +5625,7 @@ app.delete('/api/test-days/:id', (req, res) => {
 // Derselbe Vorrat an Tags wie am Eintrag; ein neuer Name legt den Tag auch
 // fuer die Eintraege an.
 app.post('/api/test-days/:id/tags', (req, res) => {
-  const name = (req.body.name || '').trim();
+  const name = bodyText(req.body.name);
   if (!name) return res.status(400).json({ error: t(localeOf(req), 'server.tagMissing')});
   const testDay = db.prepare('SELECT * FROM test_days WHERE id = ?').get(req.params.id);
   if (!testDay) return res.status(404).json({ error: t(localeOf(req), 'server.dayUnknown')});
@@ -5487,14 +5659,13 @@ const qItemTested = db.prepare('SELECT tested FROM items WHERE id = ?');
 
 app.put('/api/items/:id/ratings', (req, res) => {
   const v = Math.max(0, Math.min(5, Number(req.body.value) || 0));
+  const entry = qItemTested.get(req.params.id);
+  if (!entry) return res.status(404).json({ error: t(localeOf(req), 'server.entryUnknown')});
+  const crit = qCritPhase().get(req.body.criterionId);
+  if (!crit) return res.status(404).json({ error: t(localeOf(req), 'server.criterionGone')});
   /* 0 nimmt die Bewertung zurueck und ist immer erlaubt. */
-  if (v > 0) {
-    const crit = qCritPhase().get(req.body.criterionId);
-    const entry = qItemTested.get(req.params.id);
-    if (crit && crit.phase === 'after' && entry && !entry.tested)
-      return res.status(400).json({
-        error: t(localeOf(req), 'server.ratingBeforeTest')});
-  }
+  if (v > 0 && crit.phase === 'after' && !entry.tested)
+    return res.status(400).json({ error: t(localeOf(req), 'server.ratingBeforeTest')});
   // Muss dem UNIQUE von ratings in db.js entsprechen. set_at gilt beim Anlegen
   // und beim Ueberschreiben.
   db.prepare(`INSERT INTO ratings (item_id, criterion_id, value, user_id, set_at)
@@ -5618,6 +5789,10 @@ function dueValue(raw) {
     return { error: 'server.dueInvalid' };
   return { value: text };
 }
+/* Nur fuer Eingaben: Import und Papierkorb nehmen auch aeltere Daten. */
+const FIRST_DAY = '1970-01-01';
+const dayTooEarly = (day) => DUE_FORM.test(day) && day < FIRST_DAY;
+const dueInput = (raw) => (dayTooEarly(String(raw ?? '').trim()) ? { error: 'server.dateTooEarly' } : dueValue(raw));
 
 // Bilder kommen zusammen mit dem Text, nicht danach: sonst entstuende bei
 // einem Abbruch ein Kommentar ohne seine Bilder.
@@ -5626,7 +5801,7 @@ app.post('/api/items/:id/comments',
                     () => commentCaps(IMAGE_COUNT, 'server.uploadCap')),
          async (req, res, next) => {
   try {
-    const text = (req.body.text || '').trim();
+    const text = shortRefs(req, (req.body.text || '').trim());
     if (!text) return res.status(400).json({ error: t(localeOf(req), 'server.textMissing')});
     if (!db.prepare('SELECT 1 FROM items WHERE id = ?').get(req.params.id))
       return res.status(404).json({ error: t(localeOf(req), 'server.entryUnknown')});
@@ -5643,7 +5818,7 @@ app.post('/api/items/:id/comments',
     if (k.error) return res.status(400).json({ error: t(localeOf(req), k.error, k.values) });
 
     const pinned = req.body.pinned === '1' || req.body.pinned === true;
-    const due = dueValue(req.body.dueDate === undefined ? null : req.body.dueDate);
+    const due = dueInput(req.body.dueDate === undefined ? null : req.body.dueDate);
     if (due.error) return res.status(400).json({ error: t(localeOf(req), due.error) });
     const fresh = db.prepare('INSERT INTO comments (item_id, text, kind, pinned, user_id, due_date) VALUES (?, ?, ?, ?, ?, ?)')
       .run(req.params.id, text, kindValue(req.body.kind), pinned ? 1 : 0, req.user.id, due.value);
@@ -5673,12 +5848,12 @@ app.put('/api/comments/:id', (req, res) => {
   // waere schlimmer als keine.
   let due = null;
   if (req.body.dueDate !== undefined) {
-    due = dueValue(req.body.dueDate);
+    due = dueInput(req.body.dueDate);
     if (due.error) return res.status(400).json({ error: t(localeOf(req), due.error) });
   }
 
   if (req.body.text !== undefined) {
-    const text = String(req.body.text).trim();
+    const text = shortRefs(req, String(req.body.text).trim());
     if (!text) return res.status(400).json({ error: t(localeOf(req), 'server.textMissing')});
     db.prepare(`UPDATE comments SET text = ?, updated_at = datetime('now') WHERE id = ?`).run(text, c.id);
     setMentions(c.id, text);
@@ -5900,7 +6075,8 @@ app.get('/api/stats', adminOnly, (req, res) => {
       ...exchangeParts({ withFiles: true }),
       photos: Math.round(exportPhotoBytes * 4 / 3),
       videos: Math.round(exportVideoBytes * 4 / 3),
-      warnFrom: EXCHANGE_WARN
+      warnFrom: EXCHANGE_WARN,
+      oldest: EXCHANGE_FORMAT_MIN
     },
     itemCount: db.prepare('SELECT COUNT(*) n FROM items').get().n,
     commentCount: db.prepare('SELECT COUNT(*) n FROM comments').get().n,
@@ -6212,6 +6388,13 @@ function proxyBacklog() {
   return out;
 }
 
+// `a` aus qAttachments. Vor der Analyse steht nur bei mkv, avi, wmv und flv fest, dass ein Proxy folgt.
+function proxyComing(a) {
+  if (a.stored == null || DISK_MISSING.has(a.stored) || a.proxy_state || attachments.mediaKind(a.filename) !== 'video') return false;
+  return a.has_media ? videoproxy.needsProxy(JSON.parse(qMedia.get(a.id).info), a.filename)
+    : attachments.proxyOnly(a.filename) && !MEDIA_FAILED.has(a.id);
+}
+
 /* `front`: frisch analysierte und gerade abgespielte Videos vor dem Bestand. Ohne `ids` der Bestand,
    die veralteten zuletzt; die fehlgeschlagenen nur mit `start`, also einmal je Start. */
 function proxySoon(ids, { front = false, start = false } = {}) {
@@ -6468,9 +6651,12 @@ app.post('/api/images/convert', ownerOnly, secondConfirmNeeded('images'), (req, 
 /* ---- Austauschformat ---- */
 
 // Der Import prueft nur EXCHANGE_FORMAT_MIN; eine hoehere Nummer als die eigene nimmt er an.
-const EXCHANGE_FORMAT = 23;
+const EXCHANGE_FORMAT = 24;
 
 const EXCHANGE_FORMAT_MIN = 14;
+
+/* Kennung dieser Instanz in ihren Exportdateien, angelegt in db.js. */
+const EXCHANGE_SOURCE = getSetting('exchangeSource', '');
 
 /* { sprache: { grundname: name } } */
 function exchangeNames(sql) {
@@ -6562,7 +6748,7 @@ const qBundleCommentImages = db.prepare(
 const qBundleCommentVideos = db.prepare(
   'SELECT id, filename, duration, thumb, data FROM comment_videos WHERE comment_id = ? ORDER BY sort_order, id');
 const qBundlePhotos = lateStatement(
-  `SELECT mime_type, data, thumb, medium, focus_x, focus_y, zoom, kind, duration,
+  `SELECT id, mime_type, data, thumb, medium, focus_x, focus_y, zoom, kind, duration,
      (SELECT filename FROM photo_names n WHERE n.photo_id = photos.id) AS filename,
      (SELECT peaks FROM photo_waveforms w WHERE w.photo_id = photos.id) AS peaks
      FROM photos WHERE item_id = ? ORDER BY sort_order, id`);
@@ -6595,11 +6781,14 @@ const qRefPhotos = lateStatement(
      FROM photos WHERE item_id = ? ORDER BY sort_order, id`);
 const qRefAttachments = lateStatement(
   `SELECT attachments.id, filename, mime_type, user_id, ${EDIT_ALL_OF}, s.duration,
-          (s.attachment_id IS NOT NULL) AS still, f.folder_id AS folder, d.name AS stored, d.large, w.peaks
+          (s.attachment_id IS NOT NULL) AS still, f.folder_id AS folder, d.name AS stored, d.large, w.peaks,
+          attachments.created_at, e.revision, e.saves, c.file_modified, c.saved_at, c.saved_by, cu.username AS saved_by_name
      FROM attachments LEFT JOIN attachment_stills s ON s.attachment_id = attachments.id
      LEFT JOIN attachment_waveforms w ON w.attachment_id = attachments.id
      LEFT JOIN attachment_folders f ON f.attachment_id = attachments.id
      LEFT JOIN disk_files d ON d.attachment_id = attachments.id
+     LEFT JOIN attachment_editing e ON e.attachment_id = attachments.id
+     LEFT JOIN attachment_changes c ON c.attachment_id = attachments.id LEFT JOIN users cu ON cu.id = c.saved_by
     WHERE item_id = ? ORDER BY sort_order, attachments.id`);
 
 /* Inhalt einer Datei im Export: von der Platte ganz entschluesselt, ein grosses Video
@@ -6623,6 +6812,8 @@ function entryAsBundle(it, situation) {
   /* Nummern nur im Papierkorb: dort ordnet das Wiederherstellen ueber sie zu, nicht ueber den Namen. */
   const ids = (key, value) => (withIds ? { [key]: value } : {});
   const o = {
+    // Die Nummern hier und in den Listen darunter: Verweise in den Texten nennen sie.
+    id: it.id,
     title: it.title, description: it.description,
     rejected: !!it.rejected, tested: !!it.tested, favorite: pins.has(it.id),
     ...(everyPin ? { favorites: qPinNames.all(it.id).map(u => u.username) } : {}),
@@ -6647,7 +6838,7 @@ function entryAsBundle(it, situation) {
     ratings: qBundleRatings.all(it.id)
       .map(r => ({ name: r.name, value: r.value, author: authorName(r.user_id), ...ids('criterion_id', r.id) })),
     comments: qBundleComments().all(it.id).map(c => ({
-        text: c.text, kind: c.kind, pinned: !!c.pinned, author: authorName(c.user_id),
+        id: c.id, text: c.text, kind: c.kind, pinned: !!c.pinned, author: authorName(c.user_id),
         created_at: c.created_at, updated_at: c.updated_at,
         ...(c.due_date ? { dueDate: c.due_date } : {}),
         // Kommentarbilder und -videos haengen an withFiles; einen eigenen Schalter gibt es nicht.
@@ -6668,7 +6859,7 @@ function entryAsBundle(it, situation) {
   };
   if (withPhotos) {
     o.photos = (funnel.blobs ? qBundlePhotos() : qRefPhotos()).all(it.id).map(p => {
-        const z = { mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,
+        const z = { id: p.id, mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,
                     zoom: p.zoom, kind: p.kind };
         if (p.filename) z.filename = p.filename;
         if (p.kind !== 'video' && p.kind !== 'audio') {
@@ -6691,14 +6882,16 @@ function entryAsBundle(it, situation) {
     const place = new Map(folders.map((f, i) => [f.id, i]));
     // Der Testtag als Stelle im Feld testDays: dort stehen Testtage ohne Nummer.
     const dayAt = new Map(days.map((x, i) => [x.id, i]));
-    o.folders = folders.map(f => ({ name: f.name, author: authorName(f.user_id), created_at: f.created_at,
+    o.folders = folders.map(f => ({ id: f.id, name: f.name, author: authorName(f.user_id), created_at: f.created_at,
                                      ...(dayAt.has(f.test_day_id) ? { testDay: dayAt.get(f.test_day_id) } : {}) }));
     // Ohne author gehoerten eingespielte Dateien niemandem.
     o.attachments = (funnel.blobs ? qBundleAttachments() : qRefAttachments()).all(it.id)
-      .map(a2 => ({ filename: a2.filename, mime_type: a2.mime_type,
+      .map(a2 => ({ id: a2.id, filename: a2.filename, mime_type: a2.mime_type,
                     author: authorName(a2.user_id),
                     // Die vorige Fassung reist nicht mit, nur der Haken.
                     ...(a2.edit_all === 1 ? { edit_all: true } : {}),
+                    ...(withIds ? { created_at: a2.created_at, revision: a2.revision || 0, saves: a2.saves || 0,
+                                    changes: changesOf(a2) } : {}),
                     ...(place.has(a2.folder) ? { folder: place.get(a2.folder) } : {}),
                     ...bundleContent(a2, funnel),
                     // `still` ist im Export das Bild, im Papierkorb nur ein Merker.
@@ -6710,7 +6903,8 @@ function entryAsBundle(it, situation) {
   return o;
 }
 
-function exportEnvelope(items) {
+/* `addresses` nur im Export: so erkennt der Import Verweise mit voller Adresse. */
+function exportEnvelope(items, addresses = null) {
   const title = getSetting('title_app', 'Kriterion');
   // criteria haelt die Reihenfolge der Kriterien fest.
   const critRows = db.prepare('SELECT name, weight, phase FROM rating_criteria ORDER BY sort_order, id').all();
@@ -6723,6 +6917,7 @@ function exportEnvelope(items) {
   return { exported_at: new Date().toISOString(), title, version: EXCHANGE_FORMAT,
            /* `version` nennt die Felder, `appVersion` das Programm, das die Datei schrieb. */
            appVersion: VERSION,
+           ...(addresses ? { source: EXCHANGE_SOURCE, addresses } : {}),
            criteria: critRows.map(c => c.name), criteriaWeights, criteriaPhase,
            criteriaNames: exchangeCriterionNames(),
            criteriaLanguages: exchangeCriterionLanguages(),
@@ -6732,8 +6927,8 @@ function exportEnvelope(items) {
 
 /* ---- Export stueckweise schreiben ---- */
 /* Kopf aus exportEnvelope(), damit Kopf und Umschlag nicht auseinanderlaufen. */
-function exportHead() {
-  const head = JSON.stringify(exportEnvelope([]));
+function exportHead(addresses) {
+  const head = JSON.stringify(exportEnvelope([], addresses));
   return head.slice(0, -']}'.length);
 }
 
@@ -6766,9 +6961,13 @@ function exportBytes([kind, id]) {
 const EXPORT_PIECE = 3 * 1024 * 1024;
 
 /* Die HTTP-Header muessen vor dem Aufruf gesetzt sein. */
-async function writeExport(res, rows, situation) {
-  const push = async (text) => { if (!res.write(text)) await untilDrained(res); };
-  await push(exportHead());
+async function writeExport(res, rows, situation, addresses) {
+  // setImmediate: liest die Gegenstelle so schnell, wie der Server schreibt, laeuft sonst keine andere Anfrage.
+  const push = async (text) => {
+    if (!res.write(text)) await untilDrained(res);
+    await new Promise(setImmediate);
+  };
+  await push(exportHead(addresses));
   let first = true;
   for (const it of rows) {
     const funnel = funnelStream();
@@ -6787,11 +6986,13 @@ async function writeExport(res, rows, situation) {
   res.end(']}');
 }
 
-// Titel im Namen, damit Exporte zweier Instanzen verschieden heissen.
+// Titel im Namen, damit Exporte zweier Instanzen verschieden heissen; Umlaute umgeschrieben, andere Buchstaben ohne Akzent.
+const LATIN = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', ı: 'i' };
 function exportName(suffix) {
-  const title = getSetting('title_app', 'Kriterion');
-  const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'kriterion';
-  return `${slug}-export${suffix}-${new Date().toISOString().slice(0, 10)}.json`;
+  const title = getSetting('title_app', 'Kriterion').normalize('NFC').toLowerCase();
+  const slug = title.replace(/[äöüßı]/g, c => LATIN[c]).normalize('NFD').replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'kriterion';
+  return `${slug}-export${suffix}-${backup.localDay(nowMs())}.json`;
 }
 
 /* Blobbytes je Art in der Exportdatei, vorab berechnet. */
@@ -6824,7 +7025,7 @@ function exchangeParts(switches) {
 }
 
 /* Geschaetzte JSON-Bytes je Zeile, ohne Text und Blobs. */
-const ENVELOPE_PER = { entry: 320, comment: 150, rating: 70, testDay: 90, photo: 110, file: 130 };
+const ENVELOPE_PER = { entry: 330, comment: 160, rating: 70, testDay: 90, photo: 120, file: 140 };
 function exchangeEnvelopeBytes() {
   const one = (sql) => db.prepare(sql).get().n || 0;
   /* Tags ueber item_tags statt tags: die Datei nennt den Namen an jedem Eintrag. */
@@ -6896,11 +7097,11 @@ function partBytes(z, switches) {
 
 /* Ein Eintrag ueber der Teilgroesse steht allein in einem Teil. */
 const EXCHANGE_PART_MIN = 1024 * 1024;
-function exchangePlan(switches, targetWanted) {
+function exchangePlan(switches, targetWanted, addresses) {
   const targetSize = Math.min(EXCHANGE_WARN,
     Math.max(EXCHANGE_PART_MIN, Number(targetWanted) > 0 ? Number(targetWanted) : EXCHANGE_WARN));
   const rows = qPartSizes().all();
-  const reason = exchangeEnvelopeFrame();
+  const reason = exchangeEnvelopeFrame(addresses);
   const parts = [];
   let open = null;
   for (const z of rows) {
@@ -6919,11 +7120,11 @@ function exchangePlan(switches, targetWanted) {
 }
 
 /* Laenge von exportEnvelope([]); neue Felder dort auch hier eintragen. */
-function exchangeEnvelopeFrame() {
+function exchangeEnvelopeFrame(addresses) {
   const title = getSetting('title_app', 'Kriterion');
   const critRows = db.prepare('SELECT name, weight, phase FROM rating_criteria ORDER BY sort_order, id').all();
   return JSON.stringify({ exported_at: new Date().toISOString(), title, version: EXCHANGE_FORMAT,
-                          appVersion: VERSION,
+                          appVersion: VERSION, source: EXCHANGE_SOURCE, addresses,
                           criteria: critRows.map(c => c.name),
                           criteriaWeights: Object.fromEntries(
                             critRows.filter(c => c.weight !== 1).map(c => [c.name, c.weight])),
@@ -6942,7 +7143,7 @@ app.get('/api/export/plan', ownerOnly, (req, res) => {
     withPhotos: req.query.photos !== '0',
     withFiles: req.query.files === '1',
     withVideos: req.query.videos === '1'
-  }, req.query.target), large: largeVideos() });
+  }, req.query.target, ownAddresses(req)), large: largeVideos() });
 });
 
 // Kein Export traegt sie; der Dialog nennt sie vorher.
@@ -6980,7 +7181,7 @@ app.get('/api/export', ownerOnly, secondConfirmNeeded('export'), async (req, res
   res.set('Content-Type', 'application/json');
   res.set('Content-Disposition',
     `attachment; filename="${exportName(asPart ? `-part-${part}-of-${parts}` : '')}"`);
-  try { await writeExport(res, rows, situation); }
+  try { await writeExport(res, rows, situation, ownAddresses(req)); }
   catch (e) {
     /* Status 200 ist gesendet; die Datei endet ohne `]}`, der Import weist sie ab. */
     logFail(`Export broke off after the response had started: ${e.message}`);
@@ -7270,6 +7471,8 @@ function exchangeFromFile(file) {
 const iDropItems = db.prepare('DELETE FROM items');
 const iDropCategories = db.prepare('DELETE FROM product_categories');
 const iDropTags = db.prepare('DELETE FROM tags');
+const iCritAll = db.prepare('SELECT id FROM rating_criteria');
+const iDropCrit = db.prepare('DELETE FROM rating_criteria WHERE id = ?');
 const iCatFind = db.prepare('SELECT id FROM product_categories WHERE name = ? COLLATE NOCASE');
 const iCatAdd = lateStatement('INSERT INTO product_categories (name, language) VALUES (?, ?)');
 const iTagFind = db.prepare('SELECT id FROM tags WHERE name = ? COLLATE NOCASE');
@@ -7282,33 +7485,109 @@ const iCritLast = db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM rat
 const iCritAdd = lateStatement(
   'INSERT INTO rating_criteria (name, sort_order, weight, phase, language) VALUES (?, ?, ?, ?, ?)');
 const iItemAdd = lateStatement(`INSERT INTO items
-        (title, description, rejected, rejected_at, rejected_reason, rejected_by,
+        (id, title, description, rejected, rejected_at, rejected_reason, rejected_by,
          tested, product_category_id, created_at, updated_at, user_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')), ?)`);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')), ?)`);
 const iPinAdd = db.prepare('INSERT OR IGNORE INTO item_pins (user_id, item_id) VALUES (?, ?)');
 const iPinOwner = db.prepare("SELECT id FROM users WHERE username = ? AND status != 'deleted'");
 const iItemTagAdd = db.prepare('INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?, ?)');
 const iLinkAdd = lateStatement('INSERT INTO links (item_id, url, sort_order, user_id) VALUES (?, ?, ?, ?)');
-// OR REPLACE: bei gleicher Zeile gewinnt der spaetere Wert aus der Datei.
+// OR REPLACE: steht dieselbe Person doppelt in der Datei, gewinnt ihr spaeterer Wert.
 const iTestDayAdd = db.prepare(
   'INSERT OR REPLACE INTO test_days (item_id, day, rating, user_id) VALUES (?, ?, ?, ?)');
 const iTestDayTagAdd = db.prepare(
   'INSERT OR IGNORE INTO test_day_tags (test_day_id, tag_id) VALUES (?, ?)');
 const iRatingAdd = db.prepare(
   'INSERT OR REPLACE INTO ratings (item_id, criterion_id, value, user_id) VALUES (?, ?, ?, ?)');
-const iCommentAdd = lateStatement(`INSERT INTO comments (item_id, text, kind, pinned, created_at, updated_at, user_id, due_date)
-                      VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?)`);
+const iCommentAdd = lateStatement(`INSERT INTO comments (id, item_id, text, kind, pinned, created_at, updated_at, user_id, due_date)
+                      VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?, ?, ?)`);
 const iCommentImageAdd = db.prepare(`INSERT INTO comment_images (comment_id, filename, data, thumb, sort_order)
                       VALUES (?, ?, ?, ?, ?)`);
 const iCommentVideoAdd = db.prepare(`INSERT INTO comment_videos (comment_id, filename, duration, thumb, sort_order, data)
                       VALUES (?, ?, ?, ?, ?, ?)`);
-const iPhotoAdd = lateStatement(`INSERT INTO photos (item_id, mime_type, data, thumb, medium, focus_x, focus_y, zoom, sort_order, kind, duration)
-                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-const iAttachmentAdd = lateStatement(`INSERT INTO attachments (item_id, filename, mime_type, size, data, sort_order, user_id)
-                      VALUES (?, ?, ?, ?, ?, ?, ?)`);
-const iFolderAdd = db.prepare(`INSERT INTO folders (item_id, name, user_id, created_at, test_day_id)
-                      VALUES (?, ?, ?, COALESCE(?, datetime('now')), ?)`);
+const iPhotoAdd = lateStatement(`INSERT INTO photos (id, item_id, mime_type, data, thumb, medium, focus_x, focus_y, zoom, sort_order, kind, duration)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const iAttachmentAdd = lateStatement(`INSERT INTO attachments (id, item_id, filename, mime_type, size, data, sort_order, user_id,
+                      created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`);
+const iFolderAdd = db.prepare(`INSERT INTO folders (id, item_id, name, user_id, created_at, test_day_id)
+                      VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')), ?)`);
+/* Buchstaben wie in markupRefOf() in public/app.js. */
+const REF_HOME = Object.fromEntries(Object.entries({ i: 'items', c: 'comments', p: 'photos', f: 'attachments', o: 'folders' })
+  .map(([sign, table]) => [sign, db.prepare(sign === 'i' ? 'SELECT id AS home, created_at AS born FROM items WHERE id = ?'
+    // Fotos und Dateien bekommen beim Zurueckholen eine neue Zeit, ihr Eintrag behaelt seine.
+    : `SELECT z.item_id AS home, ${'pf'.includes(sign) ? 'i' : 'z'}.created_at AS born
+         FROM ${table} z JOIN items i ON i.id = z.item_id WHERE z.id = ?`)]));
+/* Aus dem Papierkorb die alte Nummer, solange sie frei ist; mit null vergibt SQLite eine neue. */
+const numberBack = (sign, id) => (Number.isSafeInteger(id) && id > 0 && !REF_HOME[sign].get(id) ? id : null);
 const NO_BYTES = Buffer.alloc(0);
+
+/* ---- Verweise beim Import ---- */
+const REF_SIGNS = { photo: 'p', file: 'f', folder: 'o' };
+const iNumberAdd = db.prepare('INSERT OR REPLACE INTO import_numbers (source, sign, old, fresh) VALUES (?, ?, ?, ?)');
+const iNumberFind = db.prepare('SELECT fresh FROM import_numbers WHERE source = ? AND sign = ? AND old = ?');
+const iNumberFresh = db.prepare('SELECT 1 FROM import_numbers WHERE sign = ? AND fresh = ? AND imported_at >= ?');
+const iDropNumbers = db.prepare('DELETE FROM import_numbers');
+const REF_TEXTS = [['items', 'description'], ['comments', 'text'], ['links', 'url']].map(([table, column]) => ({
+  table, put: db.prepare(`UPDATE ${table} SET ${column} = ? WHERE id = ?`),
+  find: db.prepare(`SELECT id, ${column} AS text FROM ${table} WHERE instr(${column}, ?) > 0`) }));
+
+/* Schreibt Verweise auf die Instanz der Datei auf die Nummern hier um. Ohne Ziel wird daraus Eintrag 0, den es nie
+   gibt; `was` nennt die alte Nummer, falls ein weiterer Teil sie bringt. null: die Datei traegt keine Nummern. */
+function importRefs(payload, own) {
+  const source = String(payload.source || '');
+  if (!/^[0-9a-f]{12}$/.test(source)) return null;
+  const addresses = (Array.isArray(payload.addresses) ? payload.addresses : []).map(bareAddress).filter(Boolean).slice(0, 9);
+  const inTexts = refPattern(addresses, true);
+  // Im Block „Links“ mit voller Adresse, und nur, wenn sie danach zu dieser Instanz fuehrt.
+  const inLinks = refPattern(addresses.filter(a => own.includes(a)), false);
+  const waiting = `#/item/0?was=${source}.`;
+  /* Nach dem Zurueckspielen eines aelteren Backups werden Nummern neu vergeben, die eine eigene Datei noch
+     fuer andere Eintraege nennt. Die alte gilt nur am selben Eintrag, und nur, wenn sie seit der Datei
+     weder ein Import vergeben hat noch etwas Juengeres traegt. */
+  const written = String(payload.exported_at || '').slice(0, 19).replace('T', ' ');
+  const same = (sign, old, item) => {
+    const here = source === EXCHANGE_SOURCE ? REF_HOME[sign].get(old) : null;
+    return here?.home === item && here.born <= written && !iNumberFresh.get(sign, old, written);
+  };
+  // Ohne `item`: ein wartender Verweis nennt seinen Eintrag nicht, er gilt erst mit dem Teil, der ihn bringt.
+  const aim = (sign, old, item = 0) => {
+    const fresh = iNumberFind.get(source, sign, old)?.fresh ?? (same(sign, old, item) ? old : null);
+    const home = fresh === null ? null : REF_HOME[sign].get(fresh)?.home;
+    if (home == null) return null;
+    const kind = Object.keys(REF_SIGNS).find(k => REF_SIGNS[k] === sign);
+    return { fresh, hash: `#/item/${home}${kind ? `/${kind}/${fresh}` : ''}` };
+  };
+  const moved = (all, run, address, item, kind, nr, edit = '', query = '') => {
+    if (!item) return all;
+    const front = String(address || '');
+    const said = kind ? null : /[?&]c=(\d+)/.exec(query);
+    const sign = kind ? REF_SIGNS[kind] : said ? 'c' : 'i';
+    const old = Number(kind ? nr : said ? said[1] : item);
+    const to = aim(sign, old, Number(item));
+    if (!to) return `${front}${waiting}${sign}${old}`;
+    return front + to.hash + edit + (said ? query.replace(said[0], `${said[0][0]}c=${to.fresh}`) : query);
+  };
+  const texts = [];
+  return {
+    number(sign, old, fresh) { if (Number.isSafeInteger(old) && old > 0) iNumberAdd.run(source, sign, old, fresh); },
+    text(table, id, text) { if (String(text).includes('#/item/')) texts.push({ table, id, text: String(text) }); },
+    write() {
+      const put = Object.fromEntries(REF_TEXTS.map(r => [r.table, r.put]));
+      for (const { table, id, text } of texts) {
+        const fresh = table === 'links' ? text.replace(inLinks, moved)
+          : text.replace(inTexts, (all, run, address, ...rest) => moved(all, run, '', ...rest));
+        if (fresh !== text) put[table].run(fresh, id);
+      }
+      for (const { put: write, find } of REF_TEXTS) for (const { id, text } of find.all(waiting)) {
+        const fresh = text.replace(new RegExp(`#/item/0\\?was=${source}\\.([icpfo])(\\d+)`, 'g'), (all, sign, old) => {
+          const to = aim(sign, Number(old));
+          return to ? to.hash + (sign === 'c' ? `?c=${to.fresh}` : '') : all;
+        });
+        if (fresh !== text) write.run(fresh, id);
+      }
+    }
+  };
+}
 const iUserByName = db.prepare('SELECT id FROM users WHERE username = ?');
 const iCritNameAdd = db.prepare(
   'INSERT OR REPLACE INTO criterion_names (criterion_id, language, name) VALUES (?, ?, ?)');
@@ -7383,7 +7662,7 @@ async function importPrepare(payload, bytesSource, userId, written) {
       const v = template ? await makeVariants(template, crop) : { thumb: null, medium: null };
       // Wie beim Hochladen: ohne beide Varianten keine Videozeile.
       if (isVideo && (!v.thumb || !v.medium)) { videosUnreadable++; continue; }
-      photos.push({ mime: sound || p.mime_type || (isVideo ? 'video/mp4' : 'image/jpeg'),
+      photos.push({ old: p.id, mime: sound || p.mime_type || (isVideo ? 'video/mp4' : 'image/jpeg'),
                     // Ein Cover braucht beide Varianten, sonst zeigt die Kachel die Wellenform.
                     ...(isAudio && !(v.thumb && v.medium) ? { thumb: null, medium: null } : { thumb: v.thumb, medium: v.medium }),
                     buf: laterOf(p, 'data', spilled) || buf,
@@ -7412,11 +7691,12 @@ async function importPrepare(payload, bytesSource, userId, written) {
       let still = isVideoFile(name) || isAudioFile(name) ? bytesOf(a2, 'still', bytesSource, spilled) : null;
       if (still && !await gridImage(still)) still = null;
       attachments.push({
-        name, mime: String(a2.mime_type || '').slice(0, 120), buf: disk ? null : buf, disk, stored,
+        old: a2.id, name, mime: String(a2.mime_type || '').slice(0, 120), buf: disk ? null : buf, disk, stored,
         // Erst in der Transaktion aufgeloest: authorId() zaehlt dort mit.
         hasAuthor: 'author' in a2, author: a2.author, editAll: a2.edit_all === true,
         still, duration: durationValue(a2.duration), folder,
-        peaks: isAudioFile(name) ? waveformBytes(a2.peaks) : null
+        peaks: isAudioFile(name) ? waveformBytes(a2.peaks) : null,
+        ...(bytesSource ? { createdAt: a2.created_at, revision: a2.revision, saves: a2.saves, changes: a2.changes } : {})
       });
     }
     for (const c of it.comments || []) {
@@ -7499,9 +7779,9 @@ function importTables(payload) {
 
 /* `trashId`: nur beim Wiederherstellen; dann faellt die Zeile in trash in derselben
    Transaktion, und Dateien auf der Platte bekommen ihren Besitzer zurueck. */
-async function importInto(payload, userId, mode2, bytesSource = null, trashId = null) {
+async function importInto(payload, userId, mode2, { bytesSource = null, trashId = null, own = [] } = {}) {
   const written = [];
-  try { return await importEntries(payload, userId, mode2, bytesSource, trashId, written); }
+  try { return await importEntries(payload, userId, mode2, bytesSource, trashId, own, written); }
   finally {
     for (const name of written) DISK_WRITING.delete(name);
     sweepSoon(true);
@@ -7518,7 +7798,7 @@ const qTrashThere = db.prepare('SELECT 1 FROM trash WHERE id = ?');
 const qTrashDisk = db.prepare('SELECT size FROM disk_files WHERE name = ? AND trash_id = ?');
 const diskFromTrash = db.prepare('UPDATE disk_files SET attachment_id = ? WHERE name = ? AND trash_id = ?');
 
-async function importEntries(payload, userId, mode2, bytesSource, trashId, written) {
+async function importEntries(payload, userId, mode2, bytesSource, trashId, own, written) {
   /* Vor importPrepare(), damit eine zu alte Datei keine Bildvarianten kostet. */
   const fileFormat = Number(payload && payload.version);
   if (!Number.isFinite(fileFormat) || fileFormat < EXCHANGE_FORMAT_MIN) {
@@ -7536,31 +7816,44 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
   /* `names`: eingespielte Namen je Sprache. */
   const stats = { items: 0, photos: 0, videos: 0, audios: 0, comments: 0, links: 0, testDays: 0,
                   attachments: 0, names: 0, commentVideos: 0 };
+  const authorSkipped = { ratings: 0, testDays: 0 };
   const newIds = [];
 
   /* Gegenrichtung zu authorNames(); unbekannte Namen fallen auf userId zurueck. */
   const nameStore = new Map();
   const unknownNames = new Set();
   let assigned = 0;
+  const knownId = (name) => {
+    const clean = String(name == null ? '' : name).trim();
+    if (!clean) return null;
+    if (!nameStore.has(clean)) nameStore.set(clean, iUserByName.get(clean)?.id ?? null);
+    return nameStore.get(clean);
+  };
   const authorId = (name) => {
     const clean = String(name == null ? '' : name).trim();
     if (!clean) return userId;
-    let id = nameStore.get(clean);
-    if (id === undefined) {
-      const u = iUserByName.get(clean);
-      id = u ? u.id : null;
-      nameStore.set(clean, id);
-    }
+    const id = knownId(clean);
     if (id == null) { unknownNames.add(clean); return userId; }
     // Der eigene Name zaehlt nicht, sonst meldete jede eigene Datei eine Zuordnung.
     if (id !== userId) assigned++;
     return id;
+  };
+  /* Je Eintrag und Platz (Kriterium oder Tag) hat ein Account einen Beitrag. Einer von einem unbekannten Verfasser faellt
+     an den Einspielenden und kommt nur auf einen Platz, den dieser in der Datei nicht selbst belegt. */
+  const placeCheck = (rows, placeOf) => {
+    const taken = new Set(rows.filter(r => knownId(r.author) === userId).map(placeOf));
+    return (r) => {
+      if (knownId(r.author) != null) return true;
+      const place = placeOf(r);
+      return !taken.has(place) && !!taken.add(place);
+    };
   };
 
   const { fileWeights, weightsDropped, phaseFrom, lower } = importTables(payload);
   // Ohne Nummern (aeltere Zeilen im Papierkorb) gilt der Name; Geloeschtes faellt weg.
   const byIds = trashId != null && prepared.length > 0 && prepared.every(p => Array.isArray(p.it.tag_ids));
   const gone = { categories: new Set(), tags: new Set(), criteria: new Set() };
+  const back = (sign, id) => (trashId == null ? null : numberBack(sign, id));
   const kept = (there, id, name, list) => {
     if (Number.isInteger(id) && there.get(id)) return id;
     list.add(String(name || '').trim());
@@ -7575,7 +7868,9 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
       iDropItems.run();
       iDropCategories.run();
       iDropTags.run();
+      iDropNumbers.run();
     }
+    const refs = trashId == null ? importRefs(payload, own) : null;
     /* Fehlt das Feld in der Datei, bleibt `language` leer, und die Karte fragt einmal nach. */
     const fileLanguage = (raw) => {
       const out = new Map();
@@ -7601,10 +7896,11 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
     });
 
     // Kriterien vorab in der Reihenfolge der Datei anlegen.
-    for (const name of byIds ? [] : Array.isArray(payload.criteria) ? payload.criteria : []) {
-      const clean = String(name || '').trim();
-      if (clean) critByName(clean);
-    }
+    const fileCriteria = new Set((byIds ? [] : Array.isArray(payload.criteria) ? payload.criteria : [])
+      .map(name => String(name || '').trim()).filter(Boolean).map(name => Number(critByName(name))));
+    // Ohne Kriterien in der Datei bleiben die vorhandenen: eine leere Tabelle fuellte der Start mit den mitgelieferten.
+    if (mode2 === 'replace' && fileCriteria.size)
+      for (const { id } of iCritAll.all()) if (!fileCriteria.has(id)) iDropCrit.run(id);
 
     for (const { it, photos, attachments, folderDays } of prepared) {
       const itemAuthor = authorId(it.author);
@@ -7612,7 +7908,7 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
       const rejectedBy = String(it.rejected_author == null ? '' : it.rejected_author).trim()
         ? authorId(it.rejected_author) : null;
       const id = iItemAdd()
-        .run(it.title || 'Ohne Titel', it.description || '',
+        .run(back('i', it.id), it.title || 'Ohne Titel', it.description || '',
              it.rejected ? 1 : 0,
              it.rejected_at == null ? null : String(it.rejected_at),
              it.rejected_reason == null ? null : reasonText(String(it.rejected_reason)),
@@ -7623,6 +7919,8 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
              it.created_at || null, it.updated_at || null,
              itemAuthor).lastInsertRowid;
       newIds.push(id);
+      refs?.number('i', it.id, id);
+      refs?.text('items', id, it.description || '');
       /* Aus dem Papierkorb bekommt jeder bestehende Account seinen Favoriten zurueck; sonst gilt der
          Favorit fuer den Einspielenden, auch wenn der Eintrag einem anderen gehoert. */
       if (trashId != null && Array.isArray(it.favorites)) {
@@ -7645,17 +7943,21 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
         if (!clean) return;
         const toWhom = (entry && typeof entry === 'object' && 'author' in entry)
           ? authorId(entry.author) : itemAuthor;
-        iLinkAdd().run(id, clean, lpos++, toWhom);
+        const linkId = iLinkAdd().run(id, clean, lpos++, toWhom).lastInsertRowid;
+        refs?.text('links', linkId, clean);
         stats.links++;
       });
 
       // Nummer je Stelle im Feld testDays; ein Ordner nennt seinen Testtag ueber die Stelle.
       const dayIds = [];
+      const dayFits = placeCheck(it.testDays || [], date => date.day);
       for (const date of it.testDays || []) {
         dayIds.push(null);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date.day || '')) continue;
+        const whose = authorId(date.author);
+        if (!dayFits(date)) { authorSkipped.testDays++; continue; }
         const simple = iTestDayAdd
-          .run(id, date.day, Math.max(1, Math.min(5, Number(date.rating) || 1)), authorId(date.author));
+          .run(id, date.day, Math.max(1, Math.min(5, Number(date.rating) || 1)), whose);
         dayIds[dayIds.length - 1] = simple.lastInsertRowid;
         (Array.isArray(date.tags) ? date.tags : []).forEach((name, i) => {
           const clean = String(name || '').trim();
@@ -7666,21 +7968,28 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
         stats.testDays++;
       }
 
-      for (const r of it.ratings || []) {
-        const value = Math.max(0, Math.min(5, Number(r.value) || 0));
-        const criterion = byIds ? kept(iCritThere, r.criterion_id, r.name, gone.criteria) : critByName(r.name);
-        if (criterion != null) iRatingAdd.run(id, criterion, value, authorId(r.author));
+      // Eine zurueckgenommene Bewertung steht mit 0 in der Datei; sie zaehlt nirgends und belegt keinen Platz.
+      const ratings = (it.ratings || []).filter(r => Number(r.value) > 0).map(r => ({ author: r.author, value: Math.min(5, Number(r.value)),
+        criterion: byIds ? kept(iCritThere, r.criterion_id, r.name, gone.criteria) : critByName(r.name) }));
+      const ratingFits = placeCheck(ratings, r => Number(r.criterion));
+      for (const r of ratings) {
+        if (r.criterion == null) continue;
+        const whose = authorId(r.author);
+        if (ratingFits(r)) iRatingAdd.run(id, r.criterion, r.value, whose);
+        else authorSkipped.ratings++;
       }
 
       for (const c of it.comments || []) {
         const cDue = c.dueDate === undefined ? { value: null } : dueValue(c.dueDate);
         const simple = iCommentAdd()
-            .run(id, c.text || '', kindValue(c.kind), c.pinned ? 1 : 0,
+            .run(back('c', c.id), id, c.text || '', kindValue(c.kind), c.pinned ? 1 : 0,
                  c.created_at || null, c.updated_at || null, authorId(c.author),
                  cDue.error ? null : cDue.value);
         /* Erwaehnungen neu aus dem Text; die Datei traegt keine Account-Ids, sie waeren
            in einer anderen Instanz andere. */
         setMentions(simple.lastInsertRowid, c.text || '');
+        refs?.number('c', c.id, simple.lastInsertRowid);
+        refs?.text('comments', simple.lastInsertRowid, c.text || '');
         stats.comments++;
         (commentImages.get(c) || []).forEach((b2, i) =>
           iCommentImageAdd.run(simple.lastInsertRowid, b2.name, b2.big, b2.small, i));
@@ -7692,7 +8001,8 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
 
       // sort_order neu gezaehlt: uebergangene Videos hinterlassen keine Luecke.
       photos.forEach((p, i) => {
-        const photoId = iPhotoAdd().run(id, p.mime, bytesNow(p.buf), p.thumb, p.medium, p.fx, p.fy, p.zoom, i, p.kind, p.duration).lastInsertRowid;
+        const photoId = iPhotoAdd().run(back('p', p.old), id, p.mime, bytesNow(p.buf), p.thumb, p.medium, p.fx, p.fy, p.zoom, i, p.kind, p.duration).lastInsertRowid;
+        refs?.number('p', p.old, photoId);
         if (p.name) putPhotoName.run(photoId, p.name);
         if (p.peaks) putPhotoWaveform.run(photoId, p.peaks);
         stats[p.kind === 'video' ? 'videos' : p.kind === 'audio' ? 'audios' : 'photos']++;
@@ -7707,9 +8017,10 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
         const day = folderDays.has(fi) ? qDayRow.get(dayIds[folderDays.get(fi)]) : null;
         if (folderDays.has(fi) && (!day || day.user_id !== whose || qDayTaken.get(day.id))) foldersWithoutDay++;
         const testDay = day && day.user_id === whose && !qDayTaken.get(day.id) ? day.id : null;
-        return iFolderAdd.run(id, name, whose,
-                              typeof f.created_at === 'string' && f.created_at ? f.created_at : null, testDay)
-          .lastInsertRowid;
+        const folderId = iFolderAdd.run(back('o', f.id), id, name, whose,
+          typeof f.created_at === 'string' && f.created_at ? f.created_at : null, testDay).lastInsertRowid;
+        refs?.number('o', f.id, folderId);
+        return folderId;
       });
 
       attachments.forEach((a2, i) => {
@@ -7717,10 +8028,12 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
         const fromTrash = a2.stored ? qTrashDisk.get(a2.stored, trashId) : null;
         if (a2.stored && !fromTrash) throw trashGone();
         const size = a2.disk ? a2.disk.size : fromTrash ? fromTrash.size : a2.buf.length;
-        const added = iAttachmentAdd().run(id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose);
+        const added = iAttachmentAdd().run(back('f', a2.old), id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose,
+          a2.createdAt ?? null);
+        refs?.number('f', a2.old, added.lastInsertRowid);
         if (a2.disk) addDiskFile.run(a2.disk.name, a2.disk.size, CHUNK, a2.disk.key, added.lastInsertRowid, null);
         if (a2.stored && diskFromTrash.run(added.lastInsertRowid, a2.stored, trashId).changes !== 1) throw trashGone();
-        if (a2.editAll) putEditAll.run(added.lastInsertRowid, 1);
+        fileFactsBack(added.lastInsertRowid, a2);
         if (a2.still) putStill.run(added.lastInsertRowid, a2.duration, a2.still);
         if (a2.peaks) putWaveform.run(added.lastInsertRowid, a2.peaks);
         if (a2.folder !== null && folderIds[a2.folder] != null)
@@ -7728,6 +8041,7 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
         stats.attachments++;
       });
     }
+    refs?.write();
     // Namen je Sprache gehoeren zum Bestand, nicht zum Eintrag; der Papierkorb setzt sie nicht.
     for (const [add, byName, raw] of byIds ? [] : [
       [iCritNameAdd, critByName, payload.criteriaNames],
@@ -7779,14 +8093,19 @@ async function importEntries(payload, userId, mode2, bytesSource, trashId, writt
   const sorted = (set) => [...set].filter(Boolean).sort((a, b) => a.localeCompare(b, compareLocale()));
   return { ok: true, mode: mode2, ...stats,
            dropped: { categories: sorted(gone.categories), tags: sorted(gone.tags), criteria: sorted(gone.criteria) },
-           authorAssigned: assigned, authorUnknown: unknown,
+           authorAssigned: assigned, authorUnknown: unknown, authorSkipped,
            weightsDropped: dropped, videosWithoutFile, videosUnreadable, audiosMissing, newIds,
            filesWithoutContent, foldersWithoutDay };
 }
 
-/* secondConfirmNeeded und importSpace vor multer: sonst wird eine Datei von mehreren GB
+/* Ein Import laeuft weiter, wenn der Browser keine Antwort mehr bekommt; ein zweiter legte sonst alles doppelt an. */
+let IMPORTING = false;
+const importBusy = (req, res) => res.status(409).json({ error: t(localeOf(req), 'server.importRunning') });
+const importFree = (req, res, next) => (IMPORTING ? importBusy(req, res) : next());
+
+/* importFree, secondConfirmNeeded und importSpace vor multer: sonst wird eine Datei von mehreren GB
    erst geschrieben und dann abgewiesen. */
-app.post('/api/import', ownerOnly, secondConfirmNeeded('import'), importSpace,
+app.post('/api/import', ownerOnly, importFree, secondConfirmNeeded('import'), importSpace,
          capped(importUpload.single('file'),
                 { count: 1, bytes: IMPORT_MAX, key: 'server.importOne' }),
          async (req, res, next) => {
@@ -7794,11 +8113,15 @@ app.post('/api/import', ownerOnly, secondConfirmNeeded('import'), importSpace,
   /* `finally` schliesst und loescht die Datei auf jedem Weg, auch beim Abbruch des Browsers;
      geantwortet wird erst danach, sonst sieht der Aufrufer die Datei noch offen. */
   let file = null, reply = null;
+  // Noch einmal: waehrend des Hochladens kann ein anderer begonnen haben.
+  const mine = !IMPORTING;
+  IMPORTING = true;
   try {
     // Base64: entpackt hoechstens drei Viertel der Datei, erst unter import/, dann in files/ und der Datenbank.
     const unpacked = Math.ceil(req.file.size * 3 / 4);
     const short = spaceShort(encLen(unpacked) + unpacked);
-    if (short) reply = () => refuseSpace(req, res, short);
+    if (!mine) reply = () => importBusy(req, res);
+    else if (short) reply = () => refuseSpace(req, res, short);
     else {
       const mode = req.body.mode === 'replace' ? 'replace' : 'merge';
       file = exchangeFromFile(req.file.path);
@@ -7808,7 +8131,7 @@ app.post('/api/import', ownerOnly, secondConfirmNeeded('import'), importSpace,
         /* Felder hinter items traegt head nach, sobald items gelesen ist. */
         file.head.items = file.items;
         file.head[SPILLED] = file.spilled;
-        const { newIds, ...response } = await importInto(file.head, req.user.id, mode);
+        const { newIds, ...response } = await importInto(file.head, req.user.id, mode, { own: ownAddresses(req) });
         auth.log('import', { actor: req.user.id, detail: mode });
         reply = () => res.json(response);
       }
@@ -7817,6 +8140,7 @@ app.post('/api/import', ownerOnly, secondConfirmNeeded('import'), importSpace,
     /* denial: 400 mit Meldung zur Datei statt 500 ueber den Fehler-Handler. */
     reply = e && e.denial ? () => res.status(400).json({ error: errorText(req, e) }) : () => next(e);
   } finally {
+    if (mine) IMPORTING = false;
     file?.close();
     try { fs.rmSync(req.file.path, { force: true }); }
     catch (e) { logWarn(`Import: ${req.file.path} stayed behind -- ${e.message}`); }
@@ -7874,15 +8198,15 @@ function cleanupTrash() {
 }
 const qTrashOld = db.prepare("SELECT id FROM trash WHERE deleted_at < datetime('now', ?)");
 const delTrashRow = db.prepare('DELETE FROM trash WHERE id = ?');
-cleanupTrash();
+tidy(cleanupTrash);
 // Auch in GET /api/users.
-if (!DATABASE_INCOMPLETE) auth.cleanupTokens();
+if (!DATABASE_INCOMPLETE) tidy(auth.cleanupTokens);
 // Auch in GET /api/security-log.
-auth.cleanupLog();
-auth.cleanupRequests();
+tidy(auth.cleanupLog);
+tidy(auth.cleanupRequests);
 /* Fuer Anmeldeversuche gibt es keine Route mit zweitem Aufruf, deshalb stuendlich. */
-auth.cleanupAttempts();
-setInterval(auth.cleanupAttempts, 60 * 60 * 1000).unref();
+tidy(auth.cleanupAttempts);
+setInterval(tidy, 60 * 60 * 1000, auth.cleanupAttempts).unref();
 
 function intoTrash(itemId, actor) {
   const it = db.prepare('SELECT * FROM items WHERE id = ?').get(itemId);
@@ -7913,7 +8237,7 @@ const qFileForTrash = lateStatement(`SELECT a.id, a.item_id, a.filename, a.mime_
     a.user_id, u.username AS user_name, length(a.data) AS inline, i.created_at AS item_created, i.title AS item_title,
     f.id AS folder_id, f.name AS folder_name, f.created_at AS folder_created, f.test_day_id AS folder_day,
     f.user_id AS folder_user, fu.username AS folder_user_name,
-    e.edit_all, e.saves, s.duration, (s.attachment_id IS NOT NULL) AS has_still, w.peaks,
+    e.edit_all, e.revision, e.saves, s.duration, (s.attachment_id IS NOT NULL) AS has_still, w.peaks,
     c.file_modified, c.saved_at, c.saved_by, cu.username AS saved_by_name
   FROM attachments a JOIN items i ON i.id = a.item_id LEFT JOIN users u ON u.id = a.user_id
   LEFT JOIN attachment_folders af ON af.attachment_id = a.id LEFT JOIN folders f ON f.id = af.folder_id
@@ -7925,19 +8249,20 @@ const diskFileFromTrash = db.prepare('UPDATE disk_files SET attachment_id = ?, t
 // Teile in trash_bytes: das Standbild und der Inhalt einer Datei, die noch in der Datenbank liegt.
 const TRASH_STILL = 0, TRASH_DATA = 1;
 const person = (id, name) => (id == null ? null : { id, name: name ?? null });
+const changesOf = (a) => (a.file_modified == null && a.saved_at == null ? null
+  : { fileModified: a.file_modified, savedAt: a.saved_at, savedBy: person(a.saved_by, a.saved_by_name) });
 
 // In der Transaktion des Loeschens, vor dem DELETE: sonst verloere die Datei ihren letzten Besitzer.
 function fileIntoTrash(id, actor) {
   const a = qFileForTrash().get(id);
   if (!a) return null;
   const file = { id: a.id, filename: a.filename, mime_type: a.mime_type, size: a.size, created_at: a.created_at,
-    author: person(a.user_id, a.user_name), editAll: a.edit_all === 1, saves: a.saves || 0,
+    author: person(a.user_id, a.user_name), editAll: a.edit_all === 1, revision: a.revision || 0, saves: a.saves || 0,
     duration: a.duration ?? null, still: a.has_still ? TRASH_STILL : null, data: a.inline ? TRASH_DATA : null,
     peaks: wavePeaksOut(a.peaks),
     folder: a.folder_id == null ? null : { id: a.folder_id, name: a.folder_name, created_at: a.folder_created,
       testDay: a.folder_day, author: person(a.folder_user, a.folder_user_name) },
-    changes: a.file_modified == null && a.saved_at == null ? null : { fileModified: a.file_modified,
-      savedAt: a.saved_at, savedBy: person(a.saved_by, a.saved_by_name) } };
+    changes: changesOf(a) };
   const row = insertTrash.run(a.filename, JSON.stringify({ kind: 'file',
     item: { id: a.item_id, created_at: a.item_created, title: a.item_title }, file }), actor).lastInsertRowid;
   if (a.has_still) insertTrashBytes.fileStill.run(row, TRASH_STILL, id);
@@ -7946,8 +8271,8 @@ function fileIntoTrash(id, actor) {
   return row;
 }
 
-/* Nach dem Papierkorb oder dem Zurueckspielen eines Backups traegt ein Eintrag eine neue Nummer;
-   created_at und Titel bleiben. Dieselbe Regel wie compare() in backuptool.js. */
+/* War die Nummer belegt oder stammt die Zeile aus einem Bestand mit anderen Nummern, finden
+   created_at und Titel den Eintrag. Dieselbe Regel wie compare() in backuptool.js. */
 const qEntrySame = db.prepare('SELECT id FROM items WHERE id = ? AND created_at = ?');
 const qEntryLike = db.prepare('SELECT id FROM items WHERE created_at = ? AND title = ? ORDER BY id LIMIT 1');
 const entryOf = (e) => (e ? (qEntrySame.get(e.id, e.created_at) || qEntryLike.get(e.created_at, e.title))?.id ?? null
@@ -7970,17 +8295,26 @@ function folderBack(itemId, old, made) {
   if (made.has(old.id)) return made.get(old.id);
   const day = old.testDay != null ? qDayRow.get(old.testDay) : null;
   const free = day && day.item_id === itemId && !qDayTaken.get(day.id) ? day.id : null;
-  const id = Number(iFolderAdd.run(itemId, old.name, keptAuthor(old.author), old.created_at || null, free)
+  const id = Number(iFolderAdd.run(numberBack('o', old.id), itemId, old.name, keptAuthor(old.author), old.created_at || null, free)
     .lastInsertRowid);
   made.set(old.id, id);
   return id;
 }
 
-const addFileBack = lateStatement(`INSERT INTO attachments (item_id, filename, mime_type, size, data, sort_order,
-  user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
+const addFileBack = lateStatement(`INSERT INTO attachments (id, item_id, filename, mime_type, size, data, sort_order,
+  user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const putEditing = db.prepare(
+  'INSERT INTO attachment_editing (attachment_id, edit_all, revision, saves) VALUES (?, ?, ?, ?)');
 const qNextSort = db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM attachments WHERE item_id = ?');
 const putChanges = db.prepare(`INSERT INTO attachment_changes (attachment_id, file_modified, saved_at, saved_by)
   VALUES (?, ?, ?, ?)`);
+// Nummer und Datum bleiben: ohne hoehere `revision` kaeme ein alter Schluessel wieder. Frueher stand nur `saves` da.
+function fileFactsBack(id, f) {
+  const revision = f.saves == null ? 0 : (f.revision ?? f.saves) + 1;
+  if (f.editAll || revision) putEditing.run(id, f.editAll ? 1 : 0, revision, f.saves || 0);
+  if (f.changes) putChanges.run(id, f.changes.fileModified ?? null, f.changes.savedAt ?? null,
+    keptAuthor(f.changes.savedBy));
+}
 const refusal = (status, key, values = {}) => Object.assign(new Message(key, values, status), { denial: true });
 
 /* In einer Transaktion des Aufrufers. Liefert die neue Nummer; `inline`: der Inhalt liegt
@@ -7993,7 +8327,7 @@ function fileFromTrash(z, made = new Map()) {
   const f = c.file;
   const bytes = (part) => (part == null ? null : qTrashBytes.get(z.id, part)?.data ?? null);
   const inline = bytes(f.data);
-  const id = Number(addFileBack().run(itemId, f.filename, f.mime_type || '', f.size, inline || NO_BYTES,
+  const id = Number(addFileBack().run(numberBack('f', f.id), itemId, f.filename, f.mime_type || '', f.size, inline || NO_BYTES,
     qNextSort.get(itemId).n, keptAuthor(f.author), f.created_at).lastInsertRowid);
   diskFileFromTrash.run(id, z.id);
   const folder = folderBack(itemId, f.folder, made);
@@ -8002,9 +8336,7 @@ function fileFromTrash(z, made = new Map()) {
   if (still) putStill.run(id, f.duration ?? null, still);
   const peaks = waveformBytes(f.peaks);
   if (peaks) putWaveform.run(id, peaks);
-  if (f.editAll) putEditAll.run(id, 1);
-  if (f.changes) putChanges.run(id, f.changes.fileModified ?? null, f.changes.savedAt ?? null,
-    keptAuthor(f.changes.savedBy));
+  fileFactsBack(id, f);
   delTrashRow.run(z.id);
   touch.run(itemId);
   return { id, itemId, inline: !!inline, filename: f.filename };
@@ -8050,7 +8382,7 @@ function trashRowKind(z, card) {
 
 app.get('/api/trash', adminOnly, (req, res) => {
   // Eine GET-Anfrage stoesst die Loeschliste sonst nicht an.
-  if (cleanupTrash()) sweepSoon();
+  if (tidy(cleanupTrash)) sweepSoon();
   const card = authorCard();
   res.json({
     // Die Karte nennt die Frist, bevor sie die Liste zeichnet.
@@ -8065,7 +8397,6 @@ app.get('/api/trash', adminOnly, (req, res) => {
   });
 });
 
-/* Legt einen neuen Eintrag an; die alte Id kommt nicht zurueck. */
 app.post('/api/trash/:id/restore', ownerOnly, async (req, res, next) => {
   let claimed = null;
   try {
@@ -8090,7 +8421,7 @@ app.post('/api/trash/:id/restore', ownerOnly, async (req, res, next) => {
       return b ? b.data : null;
     };
     // Die Zeile in trash faellt in der Transaktion des Einspielens.
-    const result = await importInto(envelope, req.user.id, 'merge', source, z.id);
+    const result = await importInto(envelope, req.user.id, 'merge', { bytesSource: source, trashId: z.id });
     reclaim();
     res.json({ ...result, itemId: result.newIds[0] ?? null, title: z.title });
   } catch (e) {
@@ -8131,14 +8462,27 @@ const UPLOAD_STALE_MS = 24 * HOUR_MS;
 const UPLOAD_UNSTARTED_MS = 15 * 60000;
 const SWEEP_LOGGED = new Set();
 
+/* Ohne Platz fuer die Datenbankdatei scheitert der Checkpoint; dann genuegt die WAL auf der Platte,
+   sonst gaebe das Loeschen einer Datei dort nie Platz frei. */
+function commitsOnDisk() {
+  try {
+    const [mark] = db.pragma('wal_checkpoint(PASSIVE)');
+    return Boolean(mark) && mark.checkpointed === mark.log;
+  } catch (e) {
+    if (!noSpace(e)) throw e;
+    const fd = fs.openSync(`${DB_FILE}-wal`, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    return true;
+  }
+}
+
 function sweepDisk() {
   if (SWEEP_HELD || DATABASE_INCOMPLETE) return;
   const names = qGone.all().map(z => z.name);
   if (!names.length) return;
   /* Erst danach der Checkpoint: usertool.js kann aus einem eigenen Prozess committen.
      Nur bei checkpointed = log stehen die Commits dieser Namen sicher auf der Platte. */
-  const [mark] = db.pragma('wal_checkpoint(PASSIVE)');
-  if (!mark || mark.checkpointed !== mark.log) return;
+  if (!commitsOnDisk()) return;
   for (const name of names) {
     // Ein Proxy steht als `proxy/<Name>` in der Liste (Trigger proxy_files_gone in db.js).
     const file = DISK_NAME.test(name) ? diskPath(name)
@@ -8176,8 +8520,11 @@ function sweepSoon(uploadsToo = false) {
   SWEEP_SOON = true;
   setImmediate(() => {
     SWEEP_SOON = false;
-    if (SWEEP_UPLOADS_SOON) { SWEEP_UPLOADS_SOON = false; sweepUploadDir(); }
-    if (qGoneAny.get()) sweepDisk();
+    // Eine Ausnahme beendete hier den Server; die Loeschliste arbeitet der stuendliche Lauf ab.
+    try {
+      if (SWEEP_UPLOADS_SOON) { SWEEP_UPLOADS_SOON = false; sweepUploadDir(); }
+      if (qGoneAny.get()) sweepDisk();
+    } catch (e) { logFail(`Disk files: ${e.message}`); }
   });
 }
 
@@ -8230,10 +8577,10 @@ const APP_DIR = (() => {
 // Nur der Pruefstand setzt `mountinfo`: dann gilt die Datei neben DATA_DIR.
 const MOUNTS_FILE = BENCH.mountinfo ? path.join(path.dirname(DATA_DIR), 'mountinfo') : '/proc/self/mountinfo';
 /* Bei jeder Anfrage gelesen: ein spaeter eingehaengtes Verzeichnis gilt ohne Neustart. */
-function backupState() {
+function backupState(seen) {
   let mounts = null;
   try { mounts = fs.readFileSync(MOUNTS_FILE, 'utf8'); } catch { /* ohne Datei gilt der Pfad */ }
-  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR, mounts);
+  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR, mounts, seen);
 }
 // Backups liegen direkt im eingehaengten Ordner.
 function backupTarget() {
@@ -8249,12 +8596,13 @@ function changeMark() {
   return Number.isFinite(ms) ? { at: raw, ms } : null;
 }
 
-function lastBackup(filePath) {
+// `folder`: der gelesene Ordner aus backup.readFolder(), null ohne Zugriff.
+function lastBackup(folder) {
   const mark = changeMark();
   const changedAt = mark ? mark.at : null;
-  const files = backupList(filePath);
-  if (files === null)
+  if (!folder)
     return { reachable: false, last: null, number: 0, changedAt, outdated: 0 };
+  const { files } = folder;
   // Ohne Wechsel ist kein Backup veraltet.
   const outdated = mark ? files.filter(d => d.time < mark.ms).length : 0;
   if (!files.length)
@@ -8293,9 +8641,9 @@ const cleanupRow = (d, now) => ({
 });
 
 /* Auch bei ausgeschaltetem Aufraeumen: die Vorschau zeigt, was die Regel bewirken wuerde. */
-function cleanupPreview(filePath, keep, days, locale) {
-  const files = backupList(filePath);
-  if (files === null) return { reachable: false, files: [], matched: [], bytes: 0, reason: '' };
+function cleanupPreview(folder, keep, days, locale) {
+  if (!folder) return { reachable: false, files: [], matched: [], bytes: 0, reason: '' };
+  const { files, copies } = folder;
   const mark = changeMark();
   const now = Date.now();
   const old = mark ? files.filter(d => d.time < mark.ms) : [];
@@ -8315,12 +8663,11 @@ function cleanupPreview(filePath, keep, days, locale) {
       reason = from2 === 0 ? t(locale, 'server.cleanupOldestToday') : t(locale, 'server.cleanupOldestAge', { n: from2 });
     }
   }
-  /* `nr` ist der Index, den POST /api/backup/check in backupList() nachschlaegt. */
   const hitNames = new Set(matched.map(d => d.name));
   const oldMs = mark ? mark.ms : null;
   // Gesperrt nach dem gespeicherten Wert, wie POST /api/backup/cleanup mit `selected`.
   const locked = backup.lockedNames(files, cleanupStatus().keep, oldMs);
-  const lists = backup.listSummary(filePath, files);
+  const lists = backup.listSummary(folder);
   return {
     reachable: true,
     files: files.map((d, i) => {
@@ -8336,10 +8683,10 @@ function cleanupPreview(filePath, keep, days, locale) {
                     : null
       };
     }),
-    store: backup.storeSize(filePath),
+    store: { count: copies.size, bytes: [...copies.values()].reduce((n, size) => n + size, 0) },
     matched: matched.map(d => cleanupRow(d, now)),
     bytes: matched.reduce((n, d) => n + d.bytes, 0),
-    copyBytes: copiesFreed(filePath, matched.map(d => d.name)),
+    copyBytes: copiesFreed(folder, matched.map(d => d.name)),
     reason,
     oldCount: old.length,
     oldBytes: old.reduce((n, d) => n + d.bytes, 0),
@@ -8352,8 +8699,8 @@ const logRemoved = (actor, number) => {
 };
 
 // ownerOnly: die Antwort nennt einen Pfad auf dem Host.
-app.get('/api/backup', ownerOnly, (req, res) => {
-  const situation = backupState();
+app.get('/api/backup', ownerOnly, async (req, res) => {
+  const situation = backupState(await backup.lookLater(BACKUP_DIR));
   let dbBytes = 0;
   // Ohne wal_checkpoint steht Neues noch in der WAL, und die Dauer waere zu niedrig geschaetzt.
   try { db.pragma('wal_checkpoint(PASSIVE)'); dbBytes = fs.statSync(DB_FILE).size; } catch {}
@@ -8380,11 +8727,12 @@ app.get('/api/backup', ownerOnly, (req, res) => {
   if (!situation.input) return res.json({ ...off, configured: false,
     reason: t(localeOf(req), situation.reason, situation.values) });
   const { root, inWorkDir, sameDisk } = situation;
+  const folder = await backup.readFolder(root);
   // `freed`: die Kopien, die nur die genannten Backups nennen; fuer die Rueckfrage der Auswahl.
   const freed = typeof req.query.freed === 'string'
-    ? { freed: copiesFreed(root, req.query.freed.split('|').slice(0, 1000)) } : {};
-  res.json({ ...base, configured: true, root, inWorkDir, sameDisk, filePath: root, ...lastBackup(root), ...freed,
-             cleanup: { ...rule, ...cleanupPreview(root, keep, days, localeOf(req)) } });
+    ? { freed: folder ? copiesFreed(folder, req.query.freed.split('|').slice(0, 1000)) : 0 } : {};
+  res.json({ ...base, configured: true, root, inWorkDir, sameDisk, filePath: root, ...lastBackup(folder), ...freed,
+             cleanup: { ...rule, ...cleanupPreview(folder, keep, days, localeOf(req)) } });
 });
 
 /* Ein Backup ist die Datenbank und jede Datei auf der Platte, die sie nennt. Ist
@@ -8418,7 +8766,7 @@ app.post('/api/backup', ownerOnly, async (req, res, next) => {
     try { cleanBackupFiles(target.filePath); } catch (e) { logFail('Clearing up after the backup failed:', e.message); }
     BACKUP_COPY = { ...BACKUP_COPY, running: false, file: written.name };
     if (!answered) answer(200, { ok: true, file: written.name, filePath: target.filePath, bytes: written.bytes,
-                                 ms: written.ms, ...lastBackup(target.filePath), copy: BACKUP_COPY });
+                                 ms: written.ms, ...lastBackup(await backup.readFolder(target.filePath)), copy: BACKUP_COPY });
   } catch (e) {
     logFail('Backup failed:', e.message);
     BACKUP_COPY = { ...(BACKUP_COPY || {}), running: false, error: 'server.backupFailed' };
@@ -8446,10 +8794,17 @@ function dailyCleanup() {
   if (!cleanupStatus().an || getSetting('backupCleanupAt', null)?.day === day) return next;
   const target = backupTarget();
   if (target.error || backupList(target.filePath) === null) return next;
-  const lock = takeBackupLock(target.filePath);
+  const later = BENCH.midnight || CLEANUP_RETRY_MS;
+  const again = `the cleanup tries again in ${CLEANUP_RETRY_MS / 60000} min.`;
+  let lock;
+  try { lock = takeBackupLock(target.filePath); }
+  catch (e) {
+    logFail(`Old backups: no lock in ${target.filePath} (${e.message}), ${again}`);
+    return later;
+  }
   if (!lock) {
-    logLine(`Old backups: a backup is running, the cleanup tries again in ${CLEANUP_RETRY_MS / 60000} min.`);
-    return BENCH.midnight || CLEANUP_RETRY_MS;
+    logLine(`Old backups: a backup is running, ${again}`);
+    return later;
   }
   let removed = 0, failed = false;
   try {
@@ -8467,7 +8822,11 @@ function dailyCleanup() {
     failed = true;
     logFail('Old backups: the cleanup at midnight failed:', e.message);
   } finally { dropBackupLock(lock); }
-  putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed }));
+  try { putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed })); }
+  catch (e) {
+    logFail(`Old backups: the cleanup of ${day} is not recorded (${e.message}), ${again}`);
+    return later;
+  }
   return next;
 }
 
@@ -8493,7 +8852,7 @@ function dropBackupLock(lock) {
 }
 
 app.post('/api/backup/cleanup', ownerOnly,
-         secondConfirmNeeded('backup'), (req, res) => {
+         secondConfirmNeeded('backup'), async (req, res, next) => {
   const target = backupTarget();
   if (target.error) return res.status(400).json({ error: t(localeOf(req), target.error, target.values) });
   const kind = String(req.body?.kind || '');
@@ -8511,8 +8870,13 @@ app.post('/api/backup/cleanup', ownerOnly,
   // Sperre frei vor der Antwort, wie beim Backup.
   let out;
   try { out = cleanupUnderLock(req, target, files, kind, names); }
+  catch (e) { return next(e); }
   finally { dropBackupLock(lock); }
-  res.status(out[0]).json(out[1]);
+  if (out[0] !== 200) return res.status(out[0]).json(out[1]);
+  /* Mit frischer Vorschau, aus der sich die Karte neu zeichnet. */
+  const folder = await backup.readFolder(target.filePath), after = cleanupStatus();
+  res.json({ ...out[1], ...lastBackup(folder), cleanup: { ...after, limits: { keep: CLEANUP_KEEP, days: CLEANUP_DAYS },
+                          ...cleanupPreview(folder, after.keep, after.days, localeOf(req)) } });
 });
 
 function cleanupUnderLock(req, target, files, kind, names) {
@@ -8547,13 +8911,8 @@ function cleanupUnderLock(req, target, files, kind, names) {
     /* Ins Sicherheitsprotokoll ohne Dateinamen. */
     logRemoved(req.user.id, out2.removed);
   }
-  /* Mit frischer Vorschau, aus der sich die Karte neu zeichnet. */
-  const after = cleanupStatus();
   return [200, { ok: true, kind, removed: out2.removed, notDeleted: out2.stayed.length, bytes: out2.bytes,
-                 copyBytes: copies.bytes, ...lastBackup(target.filePath),
-                 cleanup: { ...after,
-                               limits: { keep: CLEANUP_KEEP, days: CLEANUP_DAYS },
-                               ...cleanupPreview(target.filePath, after.keep, after.days, localeOf(req)) } }];
+                 copyBytes: copies.bytes }];
 }
 
 /* ---- Backup pruefen ---- */
@@ -8564,9 +8923,8 @@ app.post('/api/backup/check', ownerOnly, (req, res) => {
   const files = backupList(target.filePath);
   if (files === null)
     return res.status(400).json({ error: t(localeOf(req), 'server.backupDirUnreachable') });
-  /* `files[nr - 1]` griffe bei "0" oder "1e3" daneben. */
-  const nr = Number(req.body && req.body.nr);
-  const file = Number.isInteger(nr) && nr >= 1 && nr <= files.length ? files[nr - 1] : null;
+  // Nur ein Name aus der Liste; eine Nummer meinte nach einem neuen Backup ein anderes.
+  const file = files.find(d => d.name === req.body?.file);
   if (!file) return res.status(404).json({ error: t(localeOf(req), 'server.backupGone') });
 
   const full = path.join(target.filePath, file.name);
@@ -8579,13 +8937,13 @@ app.post('/api/backup/check', ownerOnly, (req, res) => {
     probe.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get();
   } catch {
     if (probe) { try { probe.close(); } catch {} }
-    return res.json({ ok: false, reason: 'key', at: file.time, bytes: file.bytes, nr });
+    return res.json({ ok: false, reason: 'key', at: file.time, bytes: file.bytes, file: file.name });
   }
   try {
     /* Feldnamen wie in /api/stats; Videos und Audio zaehlen nicht als Fotos. */
     const one = (sql) => probe.prepare(sql).get();
     const out = {
-      ok: true, nr, at: file.time, bytes: file.bytes,
+      ok: true, file: file.name, at: file.time, bytes: file.bytes,
       itemCount: one('SELECT COUNT(*) AS n FROM items').n,
       photoCount: one("SELECT COUNT(*) AS n FROM photos WHERE COALESCE(kind, 'image') NOT IN ('video', 'audio')").n,
       audioCount: one("SELECT COUNT(*) AS n FROM photos WHERE kind = 'audio'").n,
@@ -8601,7 +8959,7 @@ app.post('/api/backup/check', ownerOnly, (req, res) => {
   } catch {
     try { probe.close(); } catch {}
     // Laesst sich oeffnen und kennt `items` nicht: eine fremde SQLite-Datei.
-    return res.json({ ok: false, reason: 'foreign', at: file.time, bytes: file.bytes, nr });
+    return res.json({ ok: false, reason: 'foreign', at: file.time, bytes: file.bytes, file: file.name });
   }
 });
 
@@ -8725,7 +9083,7 @@ async function fileFromBackup(it, d, folder, probe, r, made) {
     const id = commitFull(() => {
       if (qDiskKnown.get(f.name) || !backupOffer(r, new Map(qLiveFiles.all(it.id)
         .map(x => [`${x.id}|${x.created_at}`, x.saves])), new Set())) return null;
-      const added = Number(addFileBack().run(it.id, filename, r.mime_type || '', r.size, NO_BYTES,
+      const added = Number(addFileBack().run(null, it.id, filename, r.mime_type || '', r.size, NO_BYTES,
         qNextSort.get(it.id).n, keptAuthor(person(r.user_id, r.user_name)), r.created_at).lastInsertRowid);
       addDiskBack.run(f.name, f.size, f.chunk, f.large, f.key, added);
       dropGone.run(f.name);
@@ -8858,6 +9216,13 @@ app.use((err, req, res, next) => {
     if (res.headersSent) return res.destroy();
     return res.status(err.status || 400).json({ error: t(locale, BODY_ERRORS[err.type]) });
   }
+  if (noSpace(err)) {
+    logFail(`No space left on the disk (${err.code}): ${req.method} ${req.path}`);
+    // Danach schreibt SQLite die WAL-Datei von vorn; der naechste Versuch braucht keinen neuen Platz.
+    try { db.pragma('wal_checkpoint(RESTART)'); } catch {}
+    if (res.headersSent) return res.destroy();
+    return res.status(507).json({ error: t(locale, 'server.diskFull') });
+  }
   console.error(err);
   /* `key` statt instanceof Message: mail.js baut dieselbe Form, ohne auth.js zu laden. */
   if (err && err.key)
@@ -8916,6 +9281,19 @@ function maintainStorage() {
     const free = db.pragma('freelist_count', { simple: true });
     const page = db.pragma('page_size', { simple: true });
     if (free * page > 32 * 1024 * 1024) { reclaim(); }
+  }
+  tidy(reserveWal);
+}
+
+/* Belegt die WAL-Datei mit 4 MB (journal_size_limit in db.js): darin gehen Anmelden und Loeschen auch auf
+   voller Platte. Der kleine Cache zwingt SQLite, die Zeile vor dem ROLLBACK auszulagern. */
+function reserveWal() {
+  const cache = db.pragma('cache_size', { simple: true });
+  db.pragma('cache_size = 10');
+  try { db.exec("BEGIN IMMEDIATE; INSERT INTO settings (key, value) VALUES ('reserve', zeroblob(4194304)); ROLLBACK"); }
+  finally {
+    if (db.inTransaction) db.exec('ROLLBACK');
+    db.pragma(`cache_size = ${cache}`);
   }
 }
 
@@ -8977,13 +9355,14 @@ setInterval(() => {
   proxySoon();
 }, BENCH.run || HOUR_MS).unref();
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   // Erst hier: der Document Server holt die Datei bei diesem Server ab.
   docTilesSoon();
   mediaSoon();
   // Der Test von Quick Sync laeuft einmal je Start; erst danach wandelt Kriterion um.
   videoproxy.probe(PROXY_BENCH).catch(e => ({ quickSync: false, reason: 'failed', detail: e.message }))
-    .then(r => { PROXY_HW = r; proxyFilesThere(); proxySoon(null, { start: true }); });
+    .then(r => { PROXY_HW = r; proxyFilesThere(); proxySoon(null, { start: true }); })
+    .catch(e => logFail(`Proxy: ${e.message}`));
   // auth.getUser() ohne Anfrage: beim Start gibt es keinen angemeldeten Account.
   const u = auth.getUser();
   logLine(`Running on port ${PORT} -- ` +
@@ -9033,3 +9412,6 @@ app.listen(PORT, () => {
   // Hat der Server die letzte Mitternacht verpasst, raeumt der Start auf.
   if (!DATABASE_INCOMPLETE) planCleanup(0);
 });
+/* Die Vorgabe von 5 Minuten bricht grosse Importe und Fotos ueber eine langsame Verbindung mit 408 ab.
+   headersTimeout bleibt bei 60 s. */
+server.requestTimeout = 2 * HOUR_MS;

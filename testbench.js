@@ -85,6 +85,16 @@ const MODULE = [
   'release_062',
   'release_0622',
   'release_0623',
+  'release_063a',
+  'release_063b',
+  'release_063c',
+  'release_063d',
+  'release_063e',
+  'release_063f',
+  'release_063g',
+  'release_063h',
+  'release_063i',
+  'release_063j',
   'selfcheck'
 ];
 

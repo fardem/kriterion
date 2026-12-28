@@ -11,7 +11,7 @@ async function run() {
 
 async function check0290() {
 
-  group('Der Fingerprint nennt die Datei — 0.29.0');
+  group('Der Fingerprint nennt die Datei');
   {
     const fpStats = (await call('GET', '/api/stats')).content;
     const fpFiles = fpStats?.fingerprintFiles || [];
@@ -28,7 +28,12 @@ async function check0290() {
     check('Und sie stehen sortiert, wie der Gesamtwert sie liest',
       equal(fpFiles.map(z => z.name), [...fpFiles.map(z => z.name)].sort()),
       fpFiles.map(z => z.name).join(' · '));
-    /* Muss zum Befehl mit sha256sum in der README passen. */
+    // Nur im Lauf zu einem Tag: bis dahin aendert ihn jede Zeile Code.
+    if (process.env.GITHUB_REF_TYPE === 'tag') {
+      const named = (fs.readFileSync(path.join(__dirname, 'CHANGELOG.md'), 'utf8').match(/^Fingerprint `(\w+)`/m) || [])[1];
+      check('Beim Release nennt das CHANGELOG zuoberst den Fingerprint des Servers', named === fpStats?.fingerprint,
+        `CHANGELOG ${named}, Server ${fpStats?.fingerprint}`);
+    }
     const fpWrong = fpFiles.filter(z => {
       const expected = crypto.createHash('sha256')
         .update(fs.readFileSync(path.join(__dirname, z.name))).digest('hex').slice(0, 8);
@@ -56,7 +61,7 @@ async function check0290() {
       'der Verweis fehlt oder sagt nichts');
   }
 
-  group('Das Faelligkeitsdatum — 0.29.0');
+  group('Das Faelligkeitsdatum');
   {
     const dueItem = (await call('POST', '/api/items', { title: 'Faelligkeit' })).content;
     const today = (() => {
@@ -134,7 +139,7 @@ async function check0290() {
       'der Import schreibt roh in die Spalte');
   }
 
-  group('Die Adresse ist eindeutig — 0.29.0');
+  group('Die Adresse ist eindeutig');
   {
     const emServer = fs.readFileSync(path.join(__dirname, 'db.js'), 'utf8');
     check('Der Index steht als PARTIELLER Index in db.js',
@@ -196,7 +201,7 @@ async function check0290() {
     fs.rmSync(emOldDir, { recursive: true, force: true });
   }
 
-  group('Die Filterzeile und der Kategoriekasten — 0.29.0');
+  group('Die Filterzeile und der Kategoriekasten');
   {
     const csSource = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
     const csApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
@@ -250,7 +255,7 @@ async function check0290() {
       equal(csWords, ['Neue Kategorie', 'New category', 'Yeni kategori']), JSON.stringify(csWords));
   }
 
-  group('„Titel" kehrt um — 0.29.0');
+  group('„Titel" kehrt um');
   {
     const tiApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     check('„Titel" kennt beide Richtungen',

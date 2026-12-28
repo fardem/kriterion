@@ -431,7 +431,7 @@ async function sendImport(object, mode, withoutShare = false) {
   }
   check('Kein alter Name mehr in den ausgelieferten Dateien', finds.length === 0, finds.join(', '));
 
-  group('Die Threadzahl von sharp — 0.19.1');
+  group('Die Threadzahl von sharp');
 
   {
     const halfCores = Math.max(1, Math.floor(os.cpus().length / 2));
@@ -470,17 +470,12 @@ async function sendImport(object, mode, withoutShare = false) {
     Object.keys(packageJson.dependencies).filter(n => !(lockfile.packages || {})['node_modules/' + n]).join(', '));
 
   /* Was .dockerignore nennt, fehlt im Build-Kontext; ohne Lockfile bricht npm ci ab. */
-  const asPattern = (row) => new RegExp('^' + row.trim()
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*/g, '\u0000')
-    .replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*') + '$');
-  const exclusions = fs.readFileSync(path.join(__dirname, '.dockerignore'), 'utf8')
-    .split('\n').map(z => z.trim()).filter(z => z && !z.startsWith('#') && !z.startsWith('!'));
-  const hits = exclusions.filter(z => asPattern(z).test('package-lock.json'));
-  check('.dockerignore hält das Lockfile nicht zurück', hits.length === 0, hits.join(', '));
+  const ignoreText = fs.readFileSync(path.join(__dirname, '.dockerignore'), 'utf8');
+  check('.dockerignore hält das Lockfile nicht zurück', !H.dockerIgnored(ignoreText, 'package-lock.json'), ignoreText);
   check('Und das Muster greift nachweislich',
-    exclusions.some(z => asPattern(z).test('testbench.js')) &&
-    exclusions.some(z => asPattern(z).test('kriterion.log')),
-    exclusions.join(' · '));
+    H.dockerIgnored(ignoreText, 'testbench.js') && H.dockerIgnored(ignoreText, 'kriterion.log') &&
+    H.dockerIgnored('*\n!public\n**/.DS_Store', 'public/.DS_Store') && !H.dockerIgnored('*\n!public', 'public/app.js'),
+    ignoreText.replace(/\n/g, ' · '));
 
   const dockerText = fs.readFileSync(path.join(__dirname, 'Dockerfile'), 'utf8');
   check('Der Dockerfile kopiert das Lockfile in die Bauphase',
@@ -649,22 +644,17 @@ async function sendImport(object, mode, withoutShare = false) {
     imFingerprint.includes('images.js') && imFingerprint.includes('batchrun.js'),
     imFingerprint.join(' · '));
 
-  const readmeText = fs.readFileSync(path.join(__dirname, 'README-de.md'), 'utf8');
-  const handle = (readmeText.match(/for f in ([^;]*?); do/s) || [, ''])[1]
-    .replace(/\\\s*\n\s*/g, ' ').trim().split(/\s+/).filter(Boolean);
-  check('Der Handgriff im README steht ueberhaupt da',
-    handle.length > 5, handle.join(' ') || '(keine Zeile "for f in … ; do")');
-  const handleMissing = imFingerprint.filter(n => !handle.includes(n));
-  check('Und er nennt jedes Modul, ueber das der Fingerprint geht',
-    handleMissing.length === 0,
-    `fehlt: ${handleMissing.join(' ')} · genannt: ${handle.join(' ')}`);
-  const handleTooMany = handle.filter(n =>
-    n.endsWith('.js') && !imFingerprint.includes(n));
-  check('Und keine Datei, ueber die er nicht geht',
-    handleTooMany.length === 0, handleTooMany.join(' '));
+  // „Dateien zeigen“ in der Karte „Version und Verschlüsselung“ ist die einzige Liste.
+  const shown = ((await call('GET', '/api/stats')).content?.fingerprintFiles || []).map(z => z.name);
+  const shownMissing = imFingerprint.filter(n => !shown.includes(n));
+  check('Die Karte nennt jedes Modul, ueber das der Fingerprint geht',
+    shown.length > 5 && shownMissing.length === 0, `fehlt: ${shownMissing.join(' ')} · genannt: ${shown.join(' ')}`);
+  const shownTooMany = shown.filter(n => n.endsWith('.js') && !n.startsWith('public/') && !imFingerprint.includes(n));
+  check('Und keine Datei, ueber die er nicht geht', shownTooMany.length === 0, shownTooMany.join(' '));
   check('Und package.json samt public/ stehen daneben',
-    handle.includes('package.json') && handle.includes('public/*'),
-    handle.join(' '));
+    ['package.json', 'public/app.js', 'public/languages/de.json'].every(n => shown.includes(n)), shown.join(' '));
+  check('Die README fuehrt keine zweite Liste',
+    !['README.md', 'README-de.md', 'README-tr.md'].some(n => /sha256sum/.test(fs.readFileSync(path.join(__dirname, n), 'utf8'))), 'sha256sum');
 
   group('Der Gruppenfilter');
 
@@ -1035,7 +1025,7 @@ async function sendImport(object, mode, withoutShare = false) {
   let sxPaper = null;
   try { sxPaper = JSON.parse(sxText); } catch {}
   check('Und das Ganze ist gueltiges JSON mit beiden Eintraegen',
-    !!sxPaper && sxPaper.items?.length === 2 && sxPaper.version === 23,
+    !!sxPaper && sxPaper.items?.length === 2 && sxPaper.version === 24,
     sxPaper ? `${sxPaper.items?.length} Eintraege, Nummer ${sxPaper.version}` : 'nicht lesbar');
   check('Die Bytes der Fotos und Dateien gehen mit',
     !!sxPaper?.items?.[0]?.photos?.[0]?.data_base64 &&
@@ -1048,7 +1038,8 @@ async function sendImport(object, mode, withoutShare = false) {
     sxBack.status === 200 && sxBack.content?.items === 2,
     JSON.stringify(sxBack.content).slice(0, 200));
   const sxSecond = await (await sxExport()).text();
-  const sxWithoutTime = (w) => w.replace(/^\{"exported_at":"[^"]+"/, '{"exported_at":"—"');
+  // Zeitpunkt und Nummern sind nach dem Einspielen neu.
+  const sxWithoutTime = (w) => w.replace(/^\{"exported_at":"[^"]+"/, '{"exported_at":"—"').replace(/"id":\d+,/g, '');
   check('Der Bestand danach gleicht dem davor — Zeichen fuer Zeichen',
     sxWithoutTime(sxSecond) === sxWithoutTime(sxText),
     `${sxSecond.length} gegen ${sxText.length} Zeichen`);
@@ -1428,7 +1419,7 @@ async function sendImport(object, mode, withoutShare = false) {
   const cssWithoutProse = css.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ');
   const zoomRule = (cssWithoutProse.match(/[^{}]*\{ font-size: max\(16px, 1rem\); \}/g) || []).join(' ');
   check('Die Eingabefelder stehen ausnahmslos in der Zoomregel',
-    /\.input, \.input-sm, \.ta, \.title-in/.test(zoomRule)
+    /\.input, \.input-sm, \.ta,/.test(zoomRule) && !/\.title-in/.test(zoomRule)
     && /\.engine-slot \.input/.test(zoomRule)
     && /\.user-link-row \.input/.test(zoomRule)
     && /\.mrow input\.medit/.test(zoomRule)
@@ -1482,11 +1473,11 @@ async function sendImport(object, mode, withoutShare = false) {
   /* ---- Container Queries ---- */
   check('Die Karte des Systembereichs ist ein Behaelter',
     /\.sys-card \{ container-type: inline-size; \}/.test(cssEng));
-  check('Und das Stilblatt hat genau zwei Behaelterabfragen',
-    (cssEng.match(/@container /g) || []).length === 2,
+  check('Und das Stilblatt hat genau fuenf Behaelterabfragen',
+    (cssEng.match(/@container /g) || []).length === 5,
     String((cssEng.match(/@container /g) || []).length));
-  check('Und dreissig Fensterabfragen',
-    (cssEng.match(/@media /g) || []).length === 30,
+  check('Und einunddreissig Fensterabfragen',
+    (cssEng.match(/@media /g) || []).length === 31,
     String((cssEng.match(/@media /g) || []).length));
   const behaelter = (css.match(/@container \(max-width: 420px\) \{[\s\S]*?\n\}/) || [''])[0];
   check('Die Zeile des Protokolls fragt die Karte und nicht mehr das Fenster',
@@ -1524,7 +1515,7 @@ async function sendImport(object, mode, withoutShare = false) {
 
   /* Feste Kachelbreiten lassen rechts einen leeren Streifen; das Raster fuellt die Zeile. */
   const tileGrid = (cssEng.match(/\.thumbs \{ display: grid;[^}]*\}/) || [''])[0];
-  check('Der Bildstreifen steht auf allen Schirmen als Raster — 0.22.0',
+  check('Der Bildstreifen steht auf allen Schirmen als Raster',
     /grid-template-columns: repeat\(auto-fill, minmax\(var\(--tile-min\), 1fr\)\);/.test(tileGrid),
     tileGrid || '(keine Rasterregel)');
   /* auto-fit sieht mit vielen Kacheln gleich aus, klappt bei wenigen aber die
@@ -1535,7 +1526,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Und die Kachel gibt dafuer ihre festen Masse ab und bleibt quadratisch',
     /\.thumb \{ width: auto; height: auto; aspect-ratio: 1\/1;/.test(cssEng),
     (cssEng.match(/\.thumb \{ width: auto[^}]*\}/) || ['(keine Regel)'])[0]);
-  check('Am Schreibtisch gibt es keine festen 62 Pixel mehr — die Kante kommt aus --tile-min (0.22.0)',
+  check('Am Schreibtisch gibt es keine festen 62 Pixel mehr — die Kante kommt aus --tile-min',
     !/\.thumb \{ width: 62px/.test(cssEng) && /--tile-min: 80px;/.test(cssEng),
     (cssEng.match(/\.thumb \{ width: 62px[^;]*;[^;]*;/) || ['(keine feste Kante — richtig)'])[0]);
   check('Und der Telefonblock wiederholt das Raster nicht mehr',
@@ -1560,7 +1551,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Die Vergleichsleiste steht wirklich mittig',
     /margin: 0 auto/.test(bar) && !/transform: translateX/.test(bar), bar);
 
-  group('Die gemeinsame Kopfzeile und das Blaettern — 0.28.0');
+  group('Die gemeinsame Kopfzeile und das Blaettern');
 
   /* Ohne Kommentare: ein Kommentar ueber einer Zeile nennt oft genau das Wort,
      das die Pruefung nicht sehen will. */
@@ -1588,7 +1579,7 @@ async function sendImport(object, mode, withoutShare = false) {
       !/class="back"/.test(pieceText));
   }
   check('Auch der Fehlerweg des Eintrags traegt sie',
-    /viewFailed\(loadFailed\(e\), \{\}, \{ term \}\)/.test(appSource) &&
+    /viewFailed\(loadFailed\(e\), \{\}, \{ term \}, e\.status !== 404\)/.test(appSource) &&
     /function viewFailed\([^)]*\) \{\n  app\.innerHTML = `<div class="shell">\$\{subhead\(head\)\}[\s\S]{0,260}wireSubhead\(wire\);/.test(appSource));
   const appWithoutProse = appSource.replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('Und die Klasse `back` steht nirgends mehr im Aufbau',
@@ -1606,7 +1597,7 @@ async function sendImport(object, mode, withoutShare = false) {
     && /<h1>\$\{esc\(TITLE_APP\)\}<\/h1>/.test(headCode)
     && /class="search-box"/.test(headCode) && /id="sub-q"/.test(headCode)
     && /class="icon-btn mast-menu" id="menu"/.test(headCode));
-  check('Und KEINE Blaetterpfeile -- die stehen seit 0.28.1 am Fuss des Eintrags',
+  check('Und KEINE Blaetterpfeile -- die stehen am Fuss des Eintrags',
     !/ICON_STEP_BACK/.test(headCode) && !/ICON_STEP_FWD/.test(headCode)
     && !/class="icon-btn step"/.test(headCode));
   check('Sie traegt KEINEN Zaehler', !/class="count"/.test(headCode));
@@ -1689,7 +1680,7 @@ async function sendImport(object, mode, withoutShare = false) {
       `${langWords['list.prevInList']} / ${langWords['list.nextInList']}`);
   }
 
-  group('Das Startbildzeichen — 0.28.0');
+  group('Das Startbildzeichen');
 
   {
     const titlesBefore = (await call('GET', '/api/titles')).content;
@@ -1762,12 +1753,12 @@ async function sendImport(object, mode, withoutShare = false) {
     fallback.vocabulary.entryOne === 'Eintrag' && fallback.vocabulary.dayMany === 'Testtage',
     JSON.stringify(fallback.vocabulary));
   check('Vorgabe der Schriftgroesse ist 100', fallback.font === 100);
-  check('Das Vokabular hat fuenfzehn Woerter, nicht mehr — 0.32.0',
+  check('Das Vokabular hat fuenfzehn Woerter, nicht mehr',
     Object.keys(fallback.vocabulary).length === 15,
     `${Object.keys(fallback.vocabulary).length}: ${Object.keys(fallback.vocabulary).join(', ')}`);
   check('Und das zwoelfte ist das Wort fuer den Potenzialkasten',
     fallback.vocabulary.potential === 'Potenzial', JSON.stringify(fallback.vocabulary.potential));
-  check('Und das dreizehnte und vierzehnte sind das Paar fuer die Bewertung — 0.22.0',
+  check('Und das dreizehnte und vierzehnte sind das Paar fuer die Bewertung',
     fallback.vocabulary.ratingOne === 'Bewertung' && fallback.vocabulary.ratingMany === 'Bewertungen',
     JSON.stringify([fallback.vocabulary.ratingOne, fallback.vocabulary.ratingMany]));
 
@@ -1806,7 +1797,7 @@ async function sendImport(object, mode, withoutShare = false) {
     JSON.stringify((await call('GET', '/api/settings')).content.vocabulary.potential));
   const bwSet = await call('PUT', '/api/settings', { vocabulary: {
     ratingOne: ' Urteil ', ratingMany: 'Urteile' } });
-  check('Das Paar fuer die Bewertung laesst sich setzen — 0.22.0',
+  check('Das Paar fuer die Bewertung laesst sich setzen',
     bwSet.content.vocabulary.ratingOne === 'Urteil' &&
     bwSet.content.vocabulary.ratingMany === 'Urteile',
     JSON.stringify([bwSet.content.vocabulary.ratingOne, bwSet.content.vocabulary.ratingMany]));
@@ -1845,7 +1836,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Filterwahl bleibt daneben bestehen',
     (await call('PUT', '/api/settings', { filters: { sort: 'title_asc' } })).content.font === 120);
 
-  group('Die Einstellung streifen — 0.22.0');
+  group('Die Einstellung streifen');
   check('Die Vorgabe des Bildstreifens ist 80',
     (await call('GET', '/api/settings')).content.strip === 80,
     JSON.stringify((await call('GET', '/api/settings')).content.strip));
@@ -2414,7 +2405,7 @@ async function sendImport(object, mode, withoutShare = false) {
   fs.rmSync(mwDir, { recursive: true, force: true });
 
   /* parseCookies() liest alle Cookies des Hosts, auch fremde. */
-  group('Der kaputte Cookiewert — 0.14.0');
+  group('Der kaputte Cookiewert');
 
   const kkValue = '%';
   let kkBreaks = false;
@@ -2750,7 +2741,7 @@ async function sendImport(object, mode, withoutShare = false) {
   const dListSrv = listOut(srvSource, 'PERSONAL_KEYS');
   const dExpected = ['bellSeen', 'blocks', 'documentTheme', 'filesEditAll', 'filesGroup', 'filesSort', 'filesView',
                  'filters', 'font', 'language', 'linkRows', 'searchNames', 'strip', 'theme', 'timeline', 'timelineSpan', 'views'];
-  check('server.js kennt genau die siebzehn persoenlichen Schluessel — 0.24.3',
+  check('server.js kennt genau die siebzehn persoenlichen Schluessel',
     equal(dListSrv, dExpected), JSON.stringify(dListSrv));
   check('Und `zuletztGesehen` steht in keiner Zeile Code mehr',
     !/zuletztGesehen/.test(srvSource.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -2945,7 +2936,7 @@ async function sendImport(object, mode, withoutShare = false) {
   const dMissing = dExpected.filter(k => !personalDa(k, 1));
   check('Kein persoenlicher Schluessel landet in der globalen Tabelle',
     dWrongGlobal.length === 0, `global gefunden: ${JSON.stringify(dWrongGlobal)}`);
-  check('Alle siebzehn stehen beim Benutzer, der sie gesetzt hat — 0.24.3',
+  check('Alle siebzehn stehen beim Benutzer, der sie gesetzt hat',
     dMissing.length === 0, `fehlt bei Benutzer 1: ${JSON.stringify(dMissing)}`);
   check('Der Suchvorrat bleibt in der globalen Tabelle',
     globalDa('searchOn') && !personalDa('searchOn', 1),
@@ -3003,11 +2994,11 @@ async function sendImport(object, mode, withoutShare = false) {
 
   /* languageDefault: Vorgabe der Instanz; languageOn: die Sprachen, aus denen
      ein Benutzer waehlt. */
-  group('Der Vorrat der Sprachen — 0.24.3');
+  group('Der Vorrat der Sprachen');
 
   const pvBefore = (await call('GET', '/api/settings')).content;
   /* Feste Zahl: eine Sprachdatei, die dazukommt oder fehlt, faellt sonst nicht auf. */
-  check('Der Aufbau steht: es liegen drei Sprachdateien — 0.24.4',
+  check('Der Aufbau steht: es liegen drei Sprachdateien',
     Array.isArray(pvBefore.languages) && pvBefore.languages.length === 3 &&
     equal(pvBefore.languages.map(a => a.code).sort(), ['de', 'en', 'tr']),
     JSON.stringify(pvBefore.languages));
@@ -3090,7 +3081,7 @@ async function sendImport(object, mode, withoutShare = false) {
     JSON.stringify((await call('GET', '/api/settings')).content.languages));
 
   /* Namen je Sprache stehen in criterion_names und category_names. */
-  group('Der Rueckfall der Namen — 0.24.3');
+  group('Der Rueckfall der Namen');
 
   /* Ein Kriterium mit Sternen, englisch benannt; ohne Sterne sagte der Rueckfall
      nichts ueber sie. */
@@ -3152,10 +3143,10 @@ async function sendImport(object, mode, withoutShare = false) {
 
   /* ---- Sprachfassungen in der Exportdatei ---- */
   const rnFile = (await callF('GET', '/api/export?photos=0')).content;
-  check('Die Exportdatei traegt die Formatnummer 23',
-    rnFile?.version === 23, JSON.stringify(rnFile?.version));
+  check('Die Exportdatei traegt die Formatnummer 24',
+    rnFile?.version === 24, JSON.stringify(rnFile?.version));
   /* version nennt das Format der Felder, appVersion das Programm, das die Datei schrieb. */
-  check('Und die Programmfassung daneben — 0.33.0',
+  check('Und die Programmfassung daneben',
     rnFile?.appVersion === require('./package.json').version,
     JSON.stringify(rnFile?.appVersion));
   check('Und sie traegt beide Namenstafeln, je Sprache geordnet',
@@ -3165,7 +3156,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Und die Tafel steht unter dem Namen der Grundzeile, nicht unter einer Nummer',
     Object.keys(rnFile?.criteriaNames?.de || {}).every(k => Number.isNaN(Number(k))),
     JSON.stringify(Object.keys(rnFile?.criteriaNames?.de || {})));
-  check('Und sie nennt die Erstellungssprache jeder Zeile — 0.25.0',
+  check('Und sie nennt die Erstellungssprache jeder Zeile',
     rnFile?.criteriaLanguages?.['Rueckfallkriterium'] === 'en' &&
     rnFile?.categoryLanguages?.['Rueckfallkategorie'] === 'en',
     JSON.stringify([rnFile?.criteriaLanguages, rnFile?.categoryLanguages]));
@@ -3195,7 +3186,7 @@ async function sendImport(object, mode, withoutShare = false) {
       .get('Eingespieltes Kriterium');
     d.close(); return r || {};
   })();
-  check('Und der Import legt sie mit an — 0.25.0',
+  check('Und der Import legt sie mit an',
     rnNewImport.status === 200 && rnImported.language === 'tr',
     `Status ${rnNewImport.status}, Sprache ${JSON.stringify(rnImported.language)}`);
   /* Ohne Sprachvermerk fragt die Karte spaeter einmal nach der Sprache. */
@@ -3223,7 +3214,7 @@ async function sendImport(object, mode, withoutShare = false) {
       .get('Eingespielte Kategorie');
     d.close(); return r || {};
   })();
-  check('Und dasselbe an der Kategorie — 0.25.0',
+  check('Und dasselbe an der Kategorie',
     rnCatImport.status === 200 && rnCatRow.language === 'en',
     `Status ${rnCatImport.status}, Sprache ${JSON.stringify(rnCatRow.language)}`);
   /* Ueber die Route loeschen, nicht in der Datenbank: nur die Route nummeriert
@@ -3271,7 +3262,7 @@ async function sendImport(object, mode, withoutShare = false) {
     JSON.stringify(rnFind(await rnRead('de', '/api/criteria'), rnCriterion.id)));
   const rnTooOld = await sendImport({ exported_at: new Date().toISOString(), title: 'Dreizehn',
     version: 13, items: [{ title: 'Aus Format 13' }] }, 'merge');
-  check('Eine Datei aus Format 13 wird abgewiesen — 0.33.0',
+  check('Eine Datei aus Format 13 wird abgewiesen',
     rnTooOld.status === 400, `Status ${rnTooOld.status}: ${JSON.stringify(rnTooOld.content)}`);
   check('Und die Absage nennt beide Nummern',
     /13/.test(rnTooOld.content.error || '') && /14/.test(rnTooOld.content.error || ''),
@@ -3305,7 +3296,7 @@ async function sendImport(object, mode, withoutShare = false) {
       .get(rnCriterion.id).n;
     d.close(); return r;
   };
-  check('Eine Uebersetzung, die der Grundzeile gleicht, bleibt stehen — 0.25.0',
+  check('Eine Uebersetzung, die der Grundzeile gleicht, bleibt stehen',
     rnNamesRows() === 1, `${rnNamesRows()} Zeilen in criterion_names`);
   check('Und der deutsche Leser liest sie ohne Vermerk',
     rnFind(await rnRead('de', '/api/criteria'), rnCriterion.id)?.name === 'Umbenannt' &&
@@ -3313,7 +3304,7 @@ async function sendImport(object, mode, withoutShare = false) {
     JSON.stringify(rnFind(await rnRead('de', '/api/criteria'), rnCriterion.id)));
   const rnCleared = await call('PUT', `/api/criteria/${rnCriterion.id}`,
     { clearName: true, language: 'de' });
-  check('Das ✕ raeumt den Eintrag wirklich weg — 0.25.0 (F5)',
+  check('Das ✕ raeumt den Eintrag wirklich weg',
     rnCleared.status === 200 && rnNamesRows() === 0,
     `Status ${rnCleared.status}, ${rnNamesRows()} Zeilen in criterion_names`);
   check('Und der deutsche Leser faellt danach auf den Originaltext zurueck',
@@ -3341,7 +3332,7 @@ async function sendImport(object, mode, withoutShare = false) {
   await call('DELETE', `/api/items/${rnItem.id}`);
   await call('DELETE', `/api/product-categories/${rnCategory.id}`);
 
-  group('Die Namenstafeln je Sprache — 0.24.5');
+  group('Die Namenstafeln je Sprache');
 
   const NT_WORD = 'nadines-langes-wort';
   const ntDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-namen-'));
@@ -3530,7 +3521,7 @@ async function sendImport(object, mode, withoutShare = false) {
   NT.stop();
   fs.rmSync(ntDirectory, { recursive: true, force: true });
 
-  group('Die Kette am Server — 0.25.0');
+  group('Die Kette am Server');
 
   const KT_WORD = 'kettes-langes-wort';
   const ktDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-kette-'));
@@ -3712,7 +3703,7 @@ async function sendImport(object, mode, withoutShare = false) {
   KT.stop();
   fs.rmSync(ktDirectory, { recursive: true, force: true });
 
-  group('Die Datenbankstufen 0.25.0 und 0.27.0 — umgedreht');
+  group('Keine Datenbankstufen fuer Namen und Bildablage');
   {
     const stDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-stufe-'));
     const stFile = path.join(stDir, 'katalog.sqlite');
@@ -3766,7 +3757,7 @@ async function sendImport(object, mode, withoutShare = false) {
       `${stOwnerKeys.length}: ${stOwnerKeys.join(' · ')}`);
   }
 
-  group('Der Beipack — 0.25.0');
+  group('Der Beipack');
   {
     const bpPackage = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
     /* Fest eingetragen: aus der Lockfile gelesen, koennte die Pruefung nicht scheitern. */
@@ -3782,8 +3773,8 @@ async function sendImport(object, mode, withoutShare = false) {
     const bpLock = JSON.parse(fs.readFileSync(path.join(__dirname, 'package-lock.json'), 'utf8'));
     const bpAt = (name) => ((bpLock.packages || {})[`node_modules/${name}`] || {}).version;
     check('Und die Lockfile traegt die gehobenen Staende',
-      bpAt('multer') === '2.4.0' && bpAt('nodemailer') === '10.0.12' &&
-      bpAt('sharp') === '0.35.5' && bpAt('body-parser') === '1.20.8',
+      bpAt('multer') === '2.5.0' && bpAt('nodemailer') === '10.6.11' &&
+      bpAt('sharp') === '0.35.5' && bpAt('body-parser') === '1.20.9',
       JSON.stringify(['multer', 'nodemailer', 'sharp', 'body-parser'].map(n => `${n}=${bpAt(n)}`)));
     check('Und express bleibt bei 4 — der Sprung auf 5 ist eine eigene Runde',
       /^4\./.test(String(bpAt('express'))), `express=${bpAt('express')}`);
@@ -3799,16 +3790,16 @@ async function sendImport(object, mode, withoutShare = false) {
     const bpOn = ((bpFlow.split('\n').filter(z => !/^\s*#/.test(z)).join('\n'))
       .match(/^on:[ \t]*\n(?:[ \t]+\S.*\n|[ \t]*\n)*/m) || [''])[0];
     const bpEvents = [...bpOn.matchAll(/^ {2}(\w+):/mg)].map(t => t[1]);
-    check('Und der Lauf haengt an genau ZWEI Ereignissen, beide namentlich',
-      bpEvents.length === 2 && bpEvents.includes('push')
-        && bpEvents.includes('workflow_dispatch'),
+    check('Und der Lauf haengt an genau DREI Ereignissen, alle namentlich',
+      bpEvents.length === 3 && bpEvents.includes('push') && bpEvents.includes('workflow_dispatch')
+        && bpEvents.includes('workflow_call'),
       bpEvents.join(', ') || '(keins)');
     check('Und der Push traegt keinen Zweigfilter',
       !/^ {2}push:[ \t]*\n {4}branches:/m.test(bpOn),
       bpOn.replace(/\n/g, ' \\n ').trim());
   }
 
-  group('Die Befunde der Runde 0.24.4 — am laufenden Server');
+  group('Sprachen und Vokabular am laufenden Server');
 
   /* ---- Vokabular je Sprache ---- */
   await call('PUT', '/api/settings', { languageDefault: 'en', languageOn: ['de', 'en', 'tr'] });
@@ -3847,7 +3838,7 @@ async function sendImport(object, mode, withoutShare = false) {
     !('de' in (bfStored() || {})) && !('tr' in (bfStored() || {})),
     JSON.stringify(bfStored()));
   const bfTurkish = await bfRead('tr');
-  check('Und der Rueckfall aus 0.24.3 gilt weiter — auch fuer den tuerkischen Leser',
+  check('Und der Rueckfall gilt auch fuer den tuerkischen Leser',
     bfTurkish.vocabulary.entryOne === 'Widget' && bfTurkish.vocabulary.dayOne === 'Test günü',
     JSON.stringify([bfTurkish.vocabulary.entryOne, bfTurkish.vocabulary.dayOne]));
   check('Die Karte bekommt drei Tafeln: eingetragen, wirksam, Vorgabe',
@@ -3947,7 +3938,7 @@ async function sendImport(object, mode, withoutShare = false) {
       d.close();
     }
     const fromRead = await bfRead('de');
-    check('Ein Bestand aus 0.24.3 laeuft an — die fuenfzehn Woerter stehen danach da',
+    check('Ein alter Bestand laeuft an — die fuenfzehn Woerter stehen danach da',
       fromRead.vocabulary.entryOne === 'Maschine' && fromRead.vocabulary.entryMany === 'Maschinen' &&
       fromRead.vocabulary.dayOne === 'Testtag' && fromRead.vocabulary.ratingMany === 'Bewertungen' &&
       fromRead.vocabulary.grade === 'Note' &&
@@ -3968,7 +3959,7 @@ async function sendImport(object, mode, withoutShare = false) {
     await call('PUT', `/api/criteria/${exCrit.id}`, { name: 'Üç dilli', language: 'tr' });
     const exFile = (await callF('GET', '/api/export?photos=0')).content;
     check('Ein Export traegt alle drei Sprachfassungen',
-      exFile?.version === 23 &&
+      exFile?.version === 24 &&
       exFile?.criteriaNames?.de?.['Dreisprachig'] === 'Dreisprachig DE' &&
       exFile?.criteriaNames?.tr?.['Dreisprachig'] === 'Üç dilli',
       JSON.stringify([exFile?.version, exFile?.criteriaNames?.de?.['Dreisprachig'],
@@ -4028,7 +4019,7 @@ async function sendImport(object, mode, withoutShare = false) {
       ['reportOne', 'reportMany'], ['taskOne', 'taskMany'], ['ratingOne', 'ratingMany']];
     const dgSame = dgPairs.filter(([one, many]) =>
       dgTr['vocabulary.' + one] === dgTr['vocabulary.' + many]);
-    check('T2: die fuenf Vokabelpaare tragen auf Tuerkisch verschiedene Woerter — seit 0.31.4',
+    check('T2: die fuenf Vokabelpaare tragen auf Tuerkisch verschiedene Woerter',
       dgSame.length === 0,
       dgSame.map(([o]) => `${o}: ${dgTr['vocabulary.' + o]}`).join(' · ') || 'alle fuenf verschieden');
     const dgNotPlural = dgPairs.filter(([, many]) =>
@@ -4077,8 +4068,8 @@ async function sendImport(object, mode, withoutShare = false) {
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all().map(z => z.name).sort();
     tzDb.close();
-    check('Die Datenbank traegt genau fuenfzig Tabellen',
-      tzTables.length === 50 && tzTables.includes('comment_videos') && tzTables.includes('attachment_stills') &&
+    check('Die Datenbank traegt genau einundfuenfzig Tabellen',
+      tzTables.length === 51 && tzTables.includes('import_numbers') && tzTables.includes('comment_videos') && tzTables.includes('attachment_stills') &&
       tzTables.includes('attachment_waveforms') &&
       tzTables.includes('attachment_mediums') &&
       tzTables.includes('attachment_media') && tzTables.includes('photo_media') && tzTables.includes('photo_names') && tzTables.includes('photo_waveforms') &&
@@ -4089,11 +4080,11 @@ async function sendImport(object, mode, withoutShare = false) {
     /* login_attempts: in einer Map setzte jeder Neustart die Zaehler auf null. */
     check('Und die neue heisst login_attempts',
       tzTables.includes('login_attempts'), tzTables.join(' '));
-    check('Und die beiden neuen aus 0.24.3 stehen darunter',
+    check('Und die beiden Namenstabellen stehen darunter',
       tzTables.includes('criterion_names') && tzTables.includes('category_names'),
       tzTables.join(' '));
     /* CREATE TABLE IF NOT EXISTS legt eine fehlende Tabelle bei jedem Start an. */
-    check('Und die eine neue aus 0.32.0 auch — comment_mentions',
+    check('Und comment_mentions auch',
       tzTables.includes('comment_mentions'), tzTables.join(' '));
   }
 
@@ -4442,7 +4433,7 @@ async function sendImport(object, mode, withoutShare = false) {
   await gSet('Preis', 1); await gSet('Kundendienst', 1);
   const eOneF = includingShare((m, p, k) => eCall('cookie-e-eins', m, p, k), eWord);
   const gOut = (await eOneF('GET', '/api/export?photos=0')).content;
-  check('Die Formatnummer steht auf 23', gOut?.version === 23, JSON.stringify(gOut?.version));
+  check('Die Formatnummer steht auf 24', gOut?.version === 24, JSON.stringify(gOut?.version));
   check('criteria bleibt eine Liste von Namen',
     Array.isArray(gOut?.criteria) && gOut.criteria.every(n => typeof n === 'string'),
     JSON.stringify(gOut?.criteria));
@@ -4622,7 +4613,7 @@ async function sendImport(object, mode, withoutShare = false) {
     (await glEntry('cookie-e-eins', 1))?.newFrom?.[0]?.name === 'zwei',
     JSON.stringify((await glEntry('cookie-e-eins', 1))?.newFrom));
   await eCall('cookie-e-eins', 'POST', '/api/items/1/comments', { text: 'Von eins selbst' });
-  check('Der eigene zaehlt seit 0.17.2 wieder nicht mit',
+  check('Der eigene zaehlt nicht mit',
     (await glEntry('cookie-e-eins', 1))?.newComments === 1,
     JSON.stringify((await glEntry('cookie-e-eins', 1))?.newComments));
   check('Und der eigene Name steht nicht bei den Verfassern',
@@ -4701,7 +4692,7 @@ async function sendImport(object, mode, withoutShare = false) {
 
   /* An der laufenden Instanz: nur eine Antwort zeigt, ob der Server einen
      Namen in eine Nummer aufloest. */
-  group('Einen anderen markieren — 0.32.0');
+  group('Einen anderen markieren');
 
   /* Der Kommentar nennt nur `zwei`: `zwei` bekommt die Glocke, `drei` nicht. */
   await eCall('cookie-e-zwei', 'PUT', '/api/settings', { bellSeen: 1 });
@@ -4786,7 +4777,7 @@ async function sendImport(object, mode, withoutShare = false) {
   fs.rmSync(levelEDir, { recursive: true, force: true });
 
   /* Geprueft werden die Sprachdateien: jeder Text der Oberflaeche kommt aus ihnen. */
-  group('Endungen, Woerter und Zahlen — 0.32.1');
+  group('Endungen, Woerter und Zahlen');
   {
     const spFiles = {};
     for (const code of ['de', 'en', 'tr'])
@@ -4819,7 +4810,7 @@ async function sendImport(object, mode, withoutShare = false) {
     const trHits = spValues(spFiles.tr)
       .filter(([k]) => !TR_OBJECT_EXCEPT.includes(k.split('.').slice(0, 2).join('.')))
       .filter(([, v]) => trObject.test(v));
-    check('Zusage: kein tuerkischer Befehl steht unmittelbar hinter einem Platzhalter — 0.32.1',
+    check('Zusage: kein tuerkischer Befehl steht unmittelbar hinter einem Platzhalter',
       trHits.length === 0, trHits.map(([k, v]) => `${k}: ${v}`).join(' · ') || 'keiner');
     /* Ohne diese Gegenprobe bliebe die Pruefung darueber auch gruen, wenn das
        Muster nie traefe. */
@@ -4832,7 +4823,7 @@ async function sendImport(object, mode, withoutShare = false) {
     /* Partikel und Klitikon folgen dem letzten Vokal davor; hinter einem Platzhalter ist er unbekannt. */
     const trClitic = new RegExp(`\\{\\w+\\}[”"']?\\s+(?:m[ıiuü]|d[ae]|ki)(?=$|[\\s.,;:!?)])`, 'u');
     const trClitics = spValues(spFiles.tr).filter(([, v]) => trClitic.test(v));
-    check('Zusage: kein harmonierendes Anhaengsel steht hinter einem Platzhalter — 0.32.1',
+    check('Zusage: kein harmonierendes Anhaengsel steht hinter einem Platzhalter',
       trClitics.length === 0, trClitics.map(([k, v]) => `${k}: ${v}`).join(' · ') || 'keines');
     check('Und der Waechter wuerde „{potential} mı" finden',
       trClitic.test('{potential} mı') && trClitic.test('{word} de girebilirsin')
@@ -4880,7 +4871,7 @@ async function sendImport(object, mode, withoutShare = false) {
         if (m) vocLeaks.push(`${code}/${k}: „${m[1]}"`);
       }
     }
-    check('Zusage: kein Vokabelwort steht fest in einem Satz — 0.32.1',
+    check('Zusage: kein Vokabelwort steht fest in einem Satz',
       vocLeaks.length === 0, vocLeaks.slice(0, 8).join(' · ') || 'keines');
     const vocStale = Object.keys(VOC_EXCEPT)
       .map(k => k.includes('/') ? k.split('/')[1] : k)
@@ -5027,7 +5018,7 @@ async function sendImport(object, mode, withoutShare = false) {
     e2Entry?.comments?.find(c => c.text === 'Kommentar ohne Verfasser')?.author === null &&
     'author' in (e2Entry?.comments?.find(c => c.text === 'Kommentar ohne Verfasser') || {}),
     JSON.stringify(e2Entry?.comments?.find(c => c.text === 'Kommentar ohne Verfasser')));
-  check('Die Formatnummer der Datei steht auf 23', e2Out?.version === 23, JSON.stringify(e2Out?.version));
+  check('Die Formatnummer der Datei steht auf 24', e2Out?.version === 24, JSON.stringify(e2Out?.version));
 
   /* Anhaenge stehen nur in einem Export mit Dateien. */
   const e2IncludingFiles = (await e2AnnaF('GET', '/api/export?photos=0&files=1')).content;
@@ -5741,8 +5732,8 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Und ihre Bytes mit ihr',
     pkRows('SELECT id FROM trash_bytes').length === 0);
   const pkFreshId = pkBack.content?.itemId;
-  check('Die Antwort nennt die NEUE Nummer',
-    Number.isInteger(pkFreshId) && pkFreshId !== pkItemId, JSON.stringify(pkFreshId));
+  check('Die Antwort nennt die alte Nummer',
+    Number.isInteger(pkFreshId) && pkFreshId === pkItemId, JSON.stringify(pkFreshId));
 
   const pkAfter = (await pkCall('cookie-pk-carla', 'GET', `/api/items/${pkFreshId ?? -1}`)).content || {};
   check('Titel, Beschreibung und die beiden Merkmale stehen wieder da',
@@ -6503,7 +6494,7 @@ async function sendImport(object, mode, withoutShare = false) {
     check('Die Eigentuemerin kommt durch', go.status === 200, JSON.stringify(go.content));
   }
   /* An den Dateien, die diese Gruppe geschrieben hat, gegen den Bestand derselben Instanz. */
-  group('Die Sicherungsprobe — 0.29.0');
+  group('Die Sicherungsprobe');
   {
     const siPlace = (await siCall('cookie-si-anna', 'GET', '/api/backup')).content;
     const siList = siPlace?.cleanup?.files || [];
@@ -6524,7 +6515,7 @@ async function sendImport(object, mode, withoutShare = false) {
       return out;
     })();
 
-    const siProbe = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { nr: 1 });
+    const siProbe = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { file: siList[0]?.file });
     check('Die Probe oeffnet die juengste Sicherung und zaehlt',
       siProbe.status === 200 && siProbe.content?.ok === true,
       JSON.stringify(siProbe.content));
@@ -6535,9 +6526,9 @@ async function sendImport(object, mode, withoutShare = false) {
       `Probe ${JSON.stringify([siProbe.content?.itemCount, siProbe.content?.photoCount,
         siProbe.content?.userCount])} gegen Bestand ${JSON.stringify(
         [siWant.items, siWant.photos, siWant.users])}`);
-    check('Sie nennt Datum und Groesse der Datei, die sie wirklich geoeffnet hat',
+    check('Sie nennt Name, Datum und Groesse der Datei, die sie wirklich geoeffnet hat',
       Number.isFinite(siProbe.content?.at) && Number.isFinite(siProbe.content?.bytes) &&
-      siProbe.content?.nr === 1, JSON.stringify(siProbe.content));
+      siProbe.content?.file === siList[0]?.file, JSON.stringify(siProbe.content));
 
     const siCount = () => {
       const d = open(path.join(siDir, 'katalog.sqlite'));
@@ -6548,7 +6539,7 @@ async function sendImport(object, mode, withoutShare = false) {
       return [n, m];
     };
     const siBefore = siCount();
-    await siCall('cookie-si-anna', 'POST', '/api/backup/check', { nr: 1 });
+    await siCall('cookie-si-anna', 'POST', '/api/backup/check', { file: siList[0]?.file });
     const siAfter = siCount();
     check('Und sie fasst die laufende Datenbank nicht an',
       equal(siBefore, siAfter), `${JSON.stringify(siBefore)} gegen ${JSON.stringify(siAfter)}`);
@@ -6566,29 +6557,28 @@ async function sendImport(object, mode, withoutShare = false) {
 
       const siNow = (await siCall('cookie-si-anna', 'GET', '/api/backup')).content;
       const siLast = (siNow?.cleanup?.files || []).slice(-1)[0];
-      const siStrange = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { nr: siLast?.nr });
+      const siStrange = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { file: siLast?.file });
       check('Eine Sicherung mit fremdem Schluessel wird als solche gemeldet',
         siStrange.status === 200 && siStrange.content?.ok === false &&
         siStrange.content?.reason === 'key', JSON.stringify(siStrange.content));
       fs.unlinkSync(siStrangeFile);
     }
 
-    const siGone = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { nr: 9999 });
-    const siZero = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { nr: 0 });
+    const siGone = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { file: 'kriterion-2020-01-01-000000.sqlite' });
+    const siPath = await siCall('cookie-si-anna', 'POST', '/api/backup/check', { file: `./${siList[0]?.file}` });
     const siNone = await siCall('cookie-si-anna', 'POST', '/api/backup/check', {});
-    check('Eine Nummer, die es nicht gibt, wird abgewiesen',
-      siGone.status === 404 && siZero.status === 404 && siNone.status === 404,
-      `${siGone.status} / ${siZero.status} / ${siNone.status}`);
+    check('Ein Name, der nicht in der Liste steht, und ein Pfad werden abgewiesen',
+      siGone.status === 404 && siPath.status === 404 && siNone.status === 404,
+      `${siGone.status} / ${siPath.status} / ${siNone.status}`);
 
-    const siAdmin = await siCall('cookie-si-bert', 'POST', '/api/backup/check', { nr: 1 });
+    const siAdmin = await siCall('cookie-si-bert', 'POST', '/api/backup/check', { file: siList[0]?.file });
     check('Ein Admin kommt an die Probe nicht heran',
       siAdmin.status === 403, `${siAdmin.status} ${JSON.stringify(siAdmin.content)}`);
 
     const siSource = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
-    check('Der Weg heisst POST /api/backup/check und nimmt eine NUMMER',
+    check('Der Weg heisst POST /api/backup/check und schlaegt den Namen in der Liste nach',
       /app\.post\('\/api\/backup\/check', ownerOnly,/.test(siSource) &&
-      /const nr = Number\(req\.body && req\.body\.nr\);/.test(siSource) &&
-      !/backup\/check[^\n]*req\.body\.(file|name|datei)/.test(siSource),
+      /const file = files\.find\(d => d\.name === req\.body\?\.file\);/.test(siSource),
       'die Route sieht anders aus als zugesagt');
     check('Und sie oeffnet die Kopie nur lesend',
       /new Database\(full, \{ readonly: true \}\)/.test(siSource),
@@ -6641,7 +6631,7 @@ async function sendImport(object, mode, withoutShare = false) {
     check('Der Start sagt es im Protokoll',
       /Backup location: off -- The backup folder must not be inside the data directory/
         .test(SD.log()), SD.log().slice(0, 500));
-    check('Und kein roher Schluessel steht mehr in seiner Ausgabe — 0.33.2',
+    check('Und kein roher Schluessel steht mehr in seiner Ausgabe',
       !/Backup location:[^\n]*server\.[a-zA-Z]/.test(SD.log()),
       SD.log().split('\n').filter(z => /Backup location/.test(z)).join(' | '));
     await SD.stop();
@@ -6652,10 +6642,10 @@ async function sendImport(object, mode, withoutShare = false) {
     await SF.ready;
     await logUntil(() => SF.log(), /Backup location: off -- The backup folder .*gibt-es-nicht.* does not exist/);
     const sfRow = SF.log().split('\n').filter(z => /Backup location/.test(z)).join(' | ');
-    check('Und ein fehlender Ordner steht mit seinem Namen im Protokoll — 0.33.2',
+    check('Und ein fehlender Ordner steht mit seinem Namen im Protokoll',
       /Backup location: off -- The backup folder .*gibt-es-nicht.* does not exist/.test(SF.log()),
       sfRow || '(keine Zeile)');
-    check('Und keine Platzhalterklammer bleibt darin stehen — 0.33.2',
+    check('Und keine Platzhalterklammer bleibt darin stehen',
       !/\{folder\}/.test(sfRow), sfRow);
     await SF.stop();
     fs.rmSync(dDir, { recursive: true, force: true });
@@ -7888,7 +7878,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Aber den Schluesselwert bekommt nur die Eigentuemerin',
     fStatsCarla.status === 200 && fStatsCarla.content?.keyHex === null,
     JSON.stringify([fStatsCarla.status, fStatsCarla.content?.keyHex]));
-  check('Die Kennzahlen selbst sieht seit 0.8.5 nur noch der Admin',
+  check('Die Kennzahlen selbst sieht nur der Admin',
     fStatsBert.status === 403, `Status ${fStatsBert.status}`);
   check('Die Absage nennt dabei den Admin',
     /Admin/.test(fStatsBert.content?.error || ''), fStatsBert.content?.error);
@@ -7999,7 +7989,7 @@ async function sendImport(object, mode, withoutShare = false) {
 
   const fVLook = (fVEntry?.ratings || []).find(r => r.criterion_id === fLookId);
   /* Die Eintragsantwort geht an jeden; die Stimmen stehen nur unter /votes. */
-  check('Der Eintrag selbst nennt seit 0.8.6 keine Stimmen mehr',
+  check('Der Eintrag selbst nennt keine Stimmen',
     (fVEntry?.ratings || []).length > 0 &&
     (fVEntry?.ratings || []).every(r => !('stimmen' in r)),
     JSON.stringify(fVEntry?.ratings));
@@ -8485,7 +8475,7 @@ async function sendImport(object, mode, withoutShare = false) {
   await F.stop();
   fs.rmSync(fDir, { recursive: true, force: true });
 
-  group('Die Entscheidung wird mitgeschrieben — 0.14.0');
+  group('Die Entscheidung wird mitgeschrieben');
 
   const agDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-ablehnung-'));
   shortRun(`require('./db'); console.log('da');`, agDir);
@@ -8675,7 +8665,7 @@ async function sendImport(object, mode, withoutShare = false) {
   const agCallF = includingShare((m, p, k) => agCall('cookie-ag-anna', m, p, k), AG_WORD);
   const agFile = (await agCallF('GET', '/api/export?fotos=0')).content;
   const agPackage = agFile?.items?.find(i => i.title === 'Berts Saege');
-  check('Die Formatnummer der Datei steht auf 23', agFile?.version === 23,
+  check('Die Formatnummer der Datei steht auf 24', agFile?.version === 24,
     JSON.stringify(agFile?.version));
   check('Die Datei traegt Datum, Grund und den NAMEN des Ablehnenden',
     agPackage?.rejected_at === agBefore.rejected_at &&
@@ -8773,7 +8763,7 @@ async function sendImport(object, mode, withoutShare = false) {
   fs.rmSync(agTargetDir, { recursive: true, force: true });
 
   /* ---------------------------------------------------------------- */
-  group('Entfernen darf auch der Admin — 0.15.0');
+  group('Entfernen darf auch der Admin');
 
   await agCall('cookie-ag-carla', 'PUT', '/api/items/1', { rejectedReason: 'Lieferzeit über 6 Monate' });
   check('Die Begruendung steht vor dem Entfernen wirklich da',
@@ -8886,7 +8876,7 @@ async function sendImport(object, mode, withoutShare = false) {
   await agCall('cookie-ag-carla', 'PUT', '/api/items/1', { rejectedReason: 'Lieferzeit über 6 Monate' });
 
   /* ---------------------------------------------------------------- */
-  group('Die Entscheidung wird mitgeschrieben — 0.14.0');
+  group('Die Entscheidung wird mitgeschrieben');
 
   {
     const d = open(path.join(agDir, 'katalog.sqlite'));
@@ -8950,7 +8940,7 @@ async function sendImport(object, mode, withoutShare = false) {
   /* Mit dem ersten Benutzer benannte bert hier mit annas Passwort annas Zugang um. */
   const sbForeign = await sbCall('cookie-sb-bert', 'PUT', '/api/account',
     { oldPassword: 'annas-langes-wort', username: 'uebernommen', newPassword: '' });
-  check('Ein Zweiter aendert mit fremdem Passwort nichts', sbForeign.status === 400,
+  check('Ein Zweiter aendert mit fremdem Passwort nichts', sbForeign.status === 403,
     `Status ${sbForeign.status}`);
   check('Und die Eigentuemerin heisst noch, wie sie hiess',
     equal(sbRows('SELECT username FROM users ORDER BY id').map(z => z.username), ['anna', 'bert']),
@@ -10988,7 +10978,7 @@ async function sendImport(object, mode, withoutShare = false) {
     // Der zweite Brief kommt weiter unten von der zweiten Tokenroute.
     const reportWord = letters[0] || { head: '', core: '', raw: '' };
     check('Der Empfaenger stimmt', /^To: bert@beispiel\.de$/m.test(reportWord.head), reportWord.head.slice(0, 200));
-    check('Der Absender stimmt', /^From: instanz@beispiel\.de$/m.test(reportWord.head), reportWord.head.slice(0, 200));
+    check('Der Absender stimmt', /^From: .+ <instanz@beispiel\.de>$/m.test(reportWord.head), reportWord.head.slice(0, 200));
     /* Im dekodierten Rumpf: quoted-printable bricht nach 76 Zeichen weich um. */
     check('Der Link steht vollstaendig im Rumpf',
       reportWord.core.includes(`https://kriterion.beispiel.de/#/invite/${fresh.content?.token}`),
@@ -11253,7 +11243,7 @@ async function sendImport(object, mode, withoutShare = false) {
       /Mail delivery: Own server via 127\.0\.0\.1:/.test(A2.log()) &&
       /instanz@beispiel\.de/.test(A2.log()),
       A2.log().split('\n').filter(z => /Mail delivery/.test(z)).join(' | ') || '(keine Zeile)');
-    check('Und „Eigener Server" steht nirgends in seiner Ausgabe — 0.33.1',
+    check('Und „Eigener Server" steht nirgends in seiner Ausgabe',
       !/Eigener Server/.test(A2.log()),
       A2.log().split('\n').filter(z => /Eigener/.test(z)).join(' | ') || '(kein Treffer)');
     check('Und das Passwort steht auch dort nicht',
@@ -11423,7 +11413,7 @@ async function sendImport(object, mode, withoutShare = false) {
     const providerOwn = (providerRows) => (providerRows || []).find(a => a.key === 'eigen')?.name;
     const anbEn = (await mailCard('en')).providerList || [];
     const anbTr = (await mailCard('tr')).providerList || [];
-    check('Der Anbietername ohne Marke kommt in der Sprache des Lesers — 0.32.0',
+    check('Der Anbietername ohne Marke kommt in der Sprache des Lesers',
       providerOwn(rAnbList) === 'Eigener Server' && providerOwn(anbEn) === 'Own server'
         && providerOwn(anbTr) === 'Kendi sunucu',
       JSON.stringify([providerOwn(rAnbList), providerOwn(anbEn), providerOwn(anbTr)]));
@@ -11456,7 +11446,7 @@ async function sendImport(object, mode, withoutShare = false) {
     const nOwnDe = (await mailCard('de')).providerName;
     const nOwnEn = (await mailCard('en')).providerName;
     const nOwnTr = (await mailCard('tr')).providerName;
-    check('Und der eingerichtete Anbieter heisst in der Karte ebenso — 0.32.0',
+    check('Und der eingerichtete Anbieter heisst in der Karte ebenso',
       rOwn.status === 200 && nOwnDe === 'Eigener Server' &&
       nOwnEn === 'Own server' && nOwnTr === 'Kendi sunucu',
       JSON.stringify([rOwn.status, nOwnDe, nOwnEn, nOwnTr]));
@@ -11620,6 +11610,9 @@ async function sendImport(object, mode, withoutShare = false) {
       JSON.stringify(regSql(gA.dir, 'SELECT username, email FROM requests')));
     await regRaw(gA.S, '/api/signup',
       { name: 'beides-neu', address: 'beides-neu@beispiel.de' });
+    /* regSql haelt diesen Prozess samt Mailserver an; ohne dessen Begruessung gaelte die Mail als
+       nicht verschickt, und die Zeile fiele. */
+    await new Promise(r => setTimeout(r, 600));
     check('Neuer Name UND neue Adresse gehen dagegen durch',
       regSql(gA.dir, "SELECT id FROM requests WHERE username = 'beides-neu'").length === 1,
       JSON.stringify(regSql(gA.dir, 'SELECT username FROM requests').map(z => z.username)));
@@ -11638,6 +11631,8 @@ async function sendImport(object, mode, withoutShare = false) {
       JSON.stringify(regSql(gA.dir, 'SELECT username FROM requests').map(z => z.username.length)));
     const gTight = await regRaw(gA.S, '/api/signup',
       { name: 'z'.repeat(64), address: 'knapp@beispiel.de' });
+    // Der Mailserver muss erst begruessen, wie oben.
+    await new Promise(r => setTimeout(r, 600));
     check('Ein Name von genau 64 Zeichen geht dagegen durch',
       gTight.status === 200 &&
       regSql(gA.dir, 'SELECT username FROM requests').some(z => z.username === 'z'.repeat(64)),
@@ -11729,7 +11724,7 @@ async function sendImport(object, mode, withoutShare = false) {
     check('Der Empfaenger ist die angefragte Adresse',
       /^To: clara@beispiel\.de$/m.test(hMail.head), hMail.head.split('\n').slice(0, 4).join(' | '));
     check('Der Absender ist der eingetragene',
-      /^From: instanz@beispiel\.de$/m.test(hMail.head), hMail.head.split('\n').slice(0, 4).join(' | '));
+      /^From: .+ <instanz@beispiel\.de>$/m.test(hMail.head), hMail.head.split('\n').slice(0, 4).join(' | '));
     check('Der Betreff nennt die Bestaetigung',
       /Best.tige deine Adresse/.test(Buffer.from(
         (hMail.head.match(/Subject: (.*)/) || ['', ''])[1], 'utf8').toString('utf8')) ||
@@ -11868,6 +11863,7 @@ async function sendImport(object, mode, withoutShare = false) {
       `${regSql(hA.dir, 'SELECT id FROM requests').length} Zeilen`);
     const hAfterSpace = await regRaw(hA.S, '/api/signup',
       { name: 'emil', address: 'emil@beispiel.de' });
+    await regWaitOnMail(hOk, 'emil@beispiel.de');
     check('Die Anfrage bekommt dieselbe Antwort wie immer',
       hAfterSpace.status === 200 && hAfterSpace.raw === REG_RESPONSE, hAfterSpace.raw.slice(0, 60));
     check('Und sie geht durch, weil die Anfrageroute selbst aufgeraeumt hat',
@@ -11906,6 +11902,7 @@ async function sendImport(object, mode, withoutShare = false) {
     shortRun(`const { db } = require('./db');` +
       `db.prepare("DELETE FROM requests WHERE username = 'voll0'").run(); console.log('weg');`, hA.dir);
     await regRaw(hA.S, '/api/signup', { name: 'zwanzigster', address: 'zwanzig@beispiel.de' });
+    await regWaitOnMail(hOk, 'zwanzig@beispiel.de');
     check('Unter dem Deckel geht die naechste wieder durch',
       regSql(hA.dir, "SELECT id FROM requests WHERE username = 'zwanzigster'").length === 1,
       'sie ist nicht entstanden');
@@ -12004,7 +12001,7 @@ async function sendImport(object, mode, withoutShare = false) {
       body: JSON.stringify({ token: fFree.content?.token })
     });
     const fCheckContent = await fCheck.json();
-    check('Der Token oeffnet den Passwortweg aus 0.8.80',
+    check('Der Token oeffnet den Passwortweg',
       fCheck.status === 200 && fCheckContent.username === 'frieda',
       JSON.stringify(fCheckContent));
     check('Und die Frist ab dem ersten Oeffnen gilt auch hier',
@@ -12440,9 +12437,9 @@ async function sendImport(object, mode, withoutShare = false) {
       zfRound.one.status === 200 && zfRound.one.content.twoFactor === true &&
       typeof zfRound.one.content.ticket === 'string' && !zfRound.one.content.ok,
       JSON.stringify(zfRound.one.content));
-    /* Die Frist wird an der Zahl geprueft: zwei Minuten Warten kostete jeden Lauf. */
-    check('Der Ausweis nennt seine Frist, und sie ist die der zweiten Bestaetigung',
-      zfRound.one.content.seconds === 120, String(zfRound.one.content.seconds));
+    /* Die Frist wird an der Zahl geprueft: Warten kostete jeden Lauf fuenf Minuten. */
+    check('Der Ausweis nennt seine Frist',
+      zfRound.one.content.seconds === 300, String(zfRound.one.content.seconds));
     check('Und Schritt 2 meldet an',
       zfRound.two.status === 200 && zfRound.two.content.ok === true,
       JSON.stringify(zfRound.two.content));
@@ -12744,7 +12741,7 @@ async function sendImport(object, mode, withoutShare = false) {
       JSON.stringify(zfList.content.users?.[0]));
 
     /* ---------------------------------------------------------------- */
-    group('Der zweite Faktor: der Tokenweg aus 0.8.80 fragt ebenfalls');
+    group('Der zweite Faktor: der Tokenweg fragt ebenfalls');
 
     /* Sonst kaeme ein Admin mit einem selbst erzeugten Ruecksetzlink ohne Code in
        einen fremden Zugang. */
@@ -13076,14 +13073,14 @@ async function sendImport(object, mode, withoutShare = false) {
       const tBlocks = [...new Set(
         (tSource.match(
           /MIGRATION [0-9.]+x?\s*—[^\n]*\n?\s*(?:\*|\/\/)?\s*ENTFAELLT MIT 1\.0/g) || []))];
-      check('Es steht keine markierte Migration mehr in db.js — 0.33.0',
+      check('Es steht keine markierte Migration mehr in db.js',
         tBlocks.length === 0, `${tBlocks.length}: ${tBlocks.join(' · ')}`);
       check('Und keine der achtzehn Funktionen',
         !/function migration\w+\s*\(/.test(tSource),
         (tSource.match(/function migration\w+/g) || []).join(' · ') || 'keine'); 
-      check('Und es gibt keinen Block fuer 0.10.0',
+      check('Und es gibt keinen Block fuer den zweiten Faktor',
         !/MIGRATION 0\.10/.test(tSource) && !/migration0100/.test(tSource));
-      check('Und keinen fuer 0.11.0',
+      check('Und keinen fuer die Ansichten',
         !/MIGRATION 0\.11/.test(tSource) && !/migration0110/.test(tSource));
       fs.rmSync(tDir, { recursive: true, force: true });
     }
@@ -13601,7 +13598,7 @@ async function sendImport(object, mode, withoutShare = false) {
       { headers: { 'x-forwarded-proto': 'https' } })).headers.get('strict-transport-security'));
 
   /* ---------------------------------------------------------------- */
-  group('Zwei Netze, ein Zugang — 0.13.0');
+  group('Zwei Netze, ein Zugang');
 
   /* Ohne X-Forwarded-Proto: der Heimnetzweg. */
   const pHome = await pLogin('anna', 'annas-langes-wort', '10.1.0.2');
@@ -13750,7 +13747,7 @@ async function sendImport(object, mode, withoutShare = false) {
   check('Der Eintrag der Instanz bleibt dabei unangetastet',
     zRows('SELECT COUNT(*) n FROM items')[0].n === 1);
 
-  const zEig = zCommand(['owner', 'anna']);
+  const zEig = zCommand(['owner', 'anna'], 'ja\n');
   check('usertool.js owner laeuft auch, wenn es schon stimmt',
     zEig.code === 0 && zRows('SELECT role FROM users WHERE username = ?', 'anna')[0]?.role === 'owner');
   const zNothing = zCommand(['password', 'gibtesnicht']);
@@ -13799,8 +13796,8 @@ async function sendImport(object, mode, withoutShare = false) {
     const zjPass = zjCommand(['password', 'bert'], 'berts-neues-wort\nberts-neues-wort\n');
     check('usertool.js setzt das Passwort weiterhin ohne jede Rueckfrage',
       zjPass.code === 0 && /gesetzt/.test(zjPass.stdout), zjPass.stdout.split('\n').filter(Boolean).pop());
-    const zjEig = zjCommand(['owner', 'carla']);
-    check('Und macht weiterhin ohne Rueckfrage zum Eigentuemer', zjEig.code === 0);
+    const zjEig = zjCommand(['owner', 'carla'], 'ja\n');
+    check('Und macht nach der Rueckfrage zum Eigentuemer', zjEig.code === 0);
     const zjPath = zjCommand(['remove', 'bert'], 'ja\n');
     check('Und entfernt weiterhin nach der einen Sicherheitsabfrage', zjPath.code === 0);
 
@@ -13822,7 +13819,7 @@ async function sendImport(object, mode, withoutShare = false) {
   }
 
   /* ---------------------------------------------------------------- */
-  group('Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0');
+  group('Der Hinweis auf einen unvollstaendigen Bestand');
 
   /* Tabelle, Spalte, frueherer Spaltenname oder null. Der Hinweis aus db.js
      nennt den frueheren Namen mit. */
@@ -14412,7 +14409,7 @@ async function sendImport(object, mode, withoutShare = false) {
         .run(jpegThumb, jpegMedium, oldRow.id);
       d2.close();
     }
-    check('Eine Zeile traegt jetzt JPEG-Ableitungen wie aus 0.26.0',
+    check('Eine Zeile traegt jetzt alte JPEG-Ableitungen',
       (await imageRaw(oldRow.id, '?size=thumb')).bytes.slice(0, 2).toString('hex') === 'ffd8' &&
       (await imageRaw(oldRow.id, '?size=medium')).bytes.slice(0, 2).toString('hex') === 'ffd8');
     check('Und ihr Original ist schon WebP -- die erste Haelfte hat nichts zu tun',
@@ -14427,7 +14424,7 @@ async function sendImport(object, mode, withoutShare = false) {
       return s2 && !s2.running;
     }, 20000, 'das Ende des Nachlaufs', 50).catch(() => {});
     check('Und er laeuft aus', s2 && s2.running === false, JSON.stringify(s2));
-    check('Der Stand nennt keine Ableitungen mehr — 0.33.0',
+    check('Der Stand nennt keine Ableitungen mehr',
       s2 && s2.derived === undefined, JSON.stringify(s2));
     check('Und die JPEG-Ableitungen liegen unveraendert da -- beide',
       (await imageRaw(oldRow.id, '?size=thumb')).bytes.equals(jpegThumb) &&
@@ -14577,7 +14574,7 @@ async function sendImport(object, mode, withoutShare = false) {
   if (baImpItem) await call('DELETE', `/api/items/${baImpItem.id}`);
 
   /* ---------------------------------------------------------------- */
-  group('Der Potenzialmodus am Server — 0.26.0');
+  group('Der Potenzialmodus am Server');
   {
     const pmCrit = await call('POST', '/api/criteria', { name: 'Aussicht', phase: 'before' });
     check('Ein Kriterium im Kasten „vorher" steht bereit',
@@ -14628,7 +14625,7 @@ async function sendImport(object, mode, withoutShare = false) {
   }
 
   /* ---------------------------------------------------------------- */
-  group('Die Ableitung folgt der Anzeige — 0.19.4');
+  group('Die Ableitung folgt der Anzeige');
 
   {
     const { makeVariants: mvGeo } = require('./images');
@@ -14725,7 +14722,7 @@ async function sendImport(object, mode, withoutShare = false) {
   }
 
   /* ---------------------------------------------------------------- */
-  group('Der Ausschnitt steckt in der Kachel — 0.19.5');
+  group('Der Ausschnitt steckt in der Kachel');
 
   {
     const zu = (await call('POST', '/api/items', { title: 'Zuschnitt' })).content;
@@ -14881,8 +14878,8 @@ async function sendImport(object, mode, withoutShare = false) {
     {
       const { hasNoCropSpec } = require('./images');
       const caseList = [
-        [{ width: 400, height: 225 }, true,  'der alte thumb aus 0.19.3'],
-        [{ width: 910, height: 512 }, true,  'die ungeschnittene Ableitung aus 0.19.4'],
+        [{ width: 400, height: 225 }, true,  'ein alter thumb'],
+        [{ width: 910, height: 512 }, true,  'die ungeschnittene Ableitung'],
         [{ width: 1280, height: 180 }, true, 'das Panorama am Deckel'],
         [{ width: 300, height: 200 }, true,  'ein kleines Bild, ungeschnitten'],
         [{ width: 512, height: 512 }, false, 'die zugeschnittene Kachel'],
@@ -14913,7 +14910,7 @@ async function sendImport(object, mode, withoutShare = false) {
         !/object-position/.test(appWithoutComment) && !/--zoom/.test(appWithoutComment) &&
         !/function ausschnitt\(/.test(appZ),
         (appWithoutComment.match(/[^\n]*(object-position|--zoom)[^\n]*/) || ['(keins)'])[0]);
-      check('Die zwei Prozent beim Überfahren bleiben — 0.22.0',
+      check('Die zwei Prozent beim Überfahren bleiben',
         /\.card:hover \.card-img img \{ transform: scale\(1\.02\); \}/.test(cssZ),
         (cssZ.match(/\.card:hover \.card-img img[^\n]*/) || ['(keine Regel)'])[0]);
     }
@@ -15414,7 +15411,7 @@ async function sendImport(object, mode, withoutShare = false) {
     ? 'image/webp' : 'image/png';
   check('Ein Rasterbild wird mit dem Typ seiner BYTES ausgeliefert',
     fPng.h['content-type'] === fContentType, `${fPng.h['content-type']} zu ${fContentType}`);
-  check('Und seit 0.19.0 liegt dort WebP, weil ein PNG umgewandelt wird',
+  check('Und dort liegt WebP, weil ein PNG umgewandelt wird',
     fContentType === 'image/webp', fPng.bytes.slice(0, 12).toString('hex'));
   check('Und darf eingebettet werden', /^inline;/.test(fPng.h['content-disposition'] || ''),
     fPng.h['content-disposition']);
@@ -15608,7 +15605,7 @@ async function sendImport(object, mode, withoutShare = false) {
     const core = (fSource.match(/app\.get\('\/api\/export'[\s\S]*?\n\}\);/) || [''])[0];
     check('Die Exportroute steht ueberhaupt da', core.length > 200, String(core.length));
     check('Sie schreibt stueckweise und baut keinen einzigen String',
-      /await writeExport\(res, rows, situation\)/.test(core) && !/res\.json\(/.test(core),
+      /await writeExport\(res, rows, situation, ownAddresses\(req\)\)/.test(core) && !/res\.json\(/.test(core),
       core.replace(/\s+/g, ' ').slice(-240));
     /* Nach dem ersten Schreiben geht kein Kopf mehr hinaus. */
     check('Und die beiden Koepfe stehen vor dem ersten Schreiben',
@@ -16425,7 +16422,7 @@ async function sendImport(object, mode, withoutShare = false) {
     (await call('GET', '/api/items')).content.every(i => Array.isArray(i.testDays)));
 
   /* ---------------------------------------------------------------- */
-  group('Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3');
+  group('Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe');
 
   const ueCategory = (await call('POST', '/api/product-categories', { name: 'Buendelprobe' })).content;
   const ueA = (await call('POST', '/api/items', { title: 'Buendel A' })).content;
@@ -16704,7 +16701,7 @@ async function sendImport(object, mode, withoutShare = false) {
       { views: [{ name: 'Zweite eigene', q: '', filters: {} }] })).status === 200);
 
   /* ---------------------------------------------------------------- */
-  group('Zwei Kaesten, zwei Durchschnitte — 0.21.0');
+  group('Zwei Kaesten, zwei Durchschnitte');
 
   /* Ausgeschrieben statt vom Server gelesen: eine gelesene Zahl belegte nichts. */
   const PHASES_EXPECTED = ['before', 'after'];
@@ -16946,7 +16943,7 @@ async function sendImport(object, mode, withoutShare = false) {
 
   /* ---- Das Austauschformat ---- */
   const phEx = await phExport(PH);
-  check('Die Formatnummer steht auf 23', phEx.version === 23, `${phEx.version}`);
+  check('Die Formatnummer steht auf 24', phEx.version === 24, `${phEx.version}`);
   /* Nur Abweichungen, wie bei den Gewichten: Nachher-Kriterien fehlen in
      criteriaPhase. */
   check('criteriaPhase nennt nur die Vorher-Kriterien',
@@ -17079,7 +17076,7 @@ async function sendImport(object, mode, withoutShare = false) {
   end.close();
 
   /* ---------------------------------------------------------------- */
-  group('Eine ungeeignete Datei laesst nichts zurueck — 0.35.0');
+  group('Eine ungeeignete Datei haelt die lesbaren nicht auf');
   {
     const uzItem = (await call('POST', '/api/items', { title: 'Halber Upload' })).content;
     const uzGood = Buffer.from(PNG_BASE64, 'base64');
@@ -17088,23 +17085,27 @@ async function sendImport(object, mode, withoutShare = false) {
       { name: 'eins.png', type: 'image/png', content: uzGood },
       { name: 'zwei.png', type: 'image/png', content: uzBad }
     ]);
-    check('Die Antwort sagt ab', uzAnswer.status === 400, `Status ${uzAnswer.status}`);
-    const uzAfter = (await call('GET', `/api/items/${uzItem.id}`)).content;
-    check('Und die gueltige Datei davor ist nicht angekommen',
-      (uzAfter.photos || []).length === 0, `${(uzAfter.photos || []).length} Fotos`);
+    check('Die Antwort nennt die ungeeignete Datei', uzAnswer.status === 201 && equal(uzAnswer.content.unreadable, ['zwei.png']),
+      `Status ${uzAnswer.status} ${JSON.stringify(uzAnswer.content.unreadable)}`);
+    check('Und die gueltige Datei davor ist angekommen',
+      (uzAnswer.content.photos || []).length === 1, `${(uzAnswer.content.photos || []).length} Fotos`);
+    const uzOnly = await sendMultipart(`/api/items/${uzItem.id}/photos`, 'photos', [
+      { name: 'zwei.png', type: 'image/png', content: uzBad }
+    ]);
+    check('Nur eine ungeeignete: die Antwort sagt ab', uzOnly.status === 400, `Status ${uzOnly.status}`);
     const uzBoth = await sendMultipart(`/api/items/${uzItem.id}/photos`, 'photos', [
       { name: 'eins.png', type: 'image/png', content: uzGood },
       { name: 'zwei.png', type: 'image/png', content: uzGood }
     ]);
     check('Zwei gueltige Dateien kommen beide an',
-      uzBoth.status === 201 && (uzBoth.content.photos || []).length === 2,
+      uzBoth.status === 201 && (uzBoth.content.photos || []).length === 3,
       `Status ${uzBoth.status}, ${(uzBoth.content.photos || []).length} Fotos`);
     await call('DELETE', `/api/items/${uzItem.id}`);
   }
 
   /* ---------------------------------------------------------------- */
   /* multer wirft beim 41. Bild eines Feldes LIMIT_UNEXPECTED_FILE. */
-  group('Mehr als 40 Fotos auf einmal — 0.35.2');
+  group('Mehr als 40 Fotos auf einmal');
   {
     const fzItem = (await call('POST', '/api/items', { title: 'Viele Fotos' })).content;
     const fzOne = () => ({ name: 'p.png', type: 'image/png',
@@ -17136,7 +17137,7 @@ async function sendImport(object, mode, withoutShare = false) {
   }
 
   /* ---------------------------------------------------------------- */
-  group('Die Auslieferung geht gezippt hinaus — 0.35.0');
+  group('Die Auslieferung geht gezippt hinaus');
   {
     /* fetch() entpackt gzip selbst; deshalb node:http, damit die Ersparnis
        sichtbar bleibt. */

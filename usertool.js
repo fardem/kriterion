@@ -2,11 +2,17 @@
 /* Zugangsverwaltung auf dem Wirt, ohne Anmeldung: der Zugriff auf den Wirt ist
  * die Berechtigung; `node usertool.js` ohne Befehl zeigt die Hilfe. */
 const readline = require('readline');
+const fs = require('fs');
+const path = require('path');
 const { db } = require('./db');
 const auth = require('./auth');
 
 const RED = (t) => `\x1b[31m${t}\x1b[0m`;
 const BOLD = (t) => `\x1b[1m${t}\x1b[0m`;
+
+const DE = JSON.parse(fs.readFileSync(path.join(__dirname, 'public', 'languages', 'de.json'), 'utf8'));
+// Eine Absage aus auth.js traegt einen Schluessel der Sprachdatei, jeder andere Fehler seinen Text.
+const reason = (e) => String(DE[e.key] || e.message).replace(/\{(\w+)\}/g, (all, name) => e.values?.[name] ?? all);
 
 function help() {
   console.log(`
@@ -31,7 +37,7 @@ ${BOLD('Kriterion — Zugangsverwaltung')}
 
   node usertool.js owner <name>
       Macht den Zugang zum Eigentuemer der Instanz. Der Notausgang, wenn sich
-      der bisherige nicht mehr anmeldet.
+      der bisherige nicht mehr anmeldet. Fragt vorher nach.
 
   node usertool.js twofactor <name>
       Schaltet den zweiten Faktor AUS. Der Notausgang, wenn das Telefon weg
@@ -51,7 +57,7 @@ let pool = null, queue = null, masked = false;
 function nextLine() {
   if (pool === null) {
     let all = '';
-    try { all = require('fs').readFileSync(0, 'utf8'); } catch { all = ''; }
+    try { all = fs.readFileSync(0, 'utf8'); } catch { all = ''; }
     pool = all.split('\n');
   }
   return pool.length ? pool.shift() : '';
@@ -123,7 +129,7 @@ async function commandPassword(name) {
   try {
     // FROM_HOST statt einer Nummer: niemand ist angemeldet, das Protokoll zeigt den Weg ueber den Wirt.
     await auth.setNewPassword(u.id, a, auth.FROM_HOST);
-  } catch (e) { console.error(RED(e.message)); process.exit(1); }
+  } catch (e) { console.error(RED(reason(e))); process.exit(1); }
   console.log(`Passwort für "${u.username}" gesetzt. Alle bisherigen Sitzungen dieses Zugangs sind beendet.`);
 }
 
@@ -147,12 +153,12 @@ async function commandRemove(name, options) {
       'Einträgen werden gelöscht.'));
   }
   console.log('  Der Name wird freigegeben und ist danach wieder vergebbar.');
-  const answer = (await ask('\nWirklich entfernen? [ja/nein] ')).trim().toLowerCase();
-  if (answer !== 'ja') { console.log('Abgebrochen, nichts geändert.'); return; }
+  const answer = (await ask('\nWirklich entfernen? [ja/nein] ')).trim();
+  if (!/^(ja|yes|evet)$/i.test(answer)) { console.log('Abgebrochen, nichts geändert.'); return; }
   let result;
   try {
     result = auth.removeUser(u.id, options, auth.FROM_HOST);
-  } catch (e) { console.error(RED(e.message)); process.exit(1); }
+  } catch (e) { console.error(RED(reason(e))); process.exit(1); }
   console.log(`"${result.name}" ist entfernt. Die Zeile bleibt als ${result.tombstone} stehen.`);
 }
 
@@ -168,19 +174,24 @@ async function commandTwoFactor(name) {
   console.log(`  Eingeschaltet seit: ${status.since}`);
   console.log(`  Wiederherstellungscodes: ${status.codesOpen} von ${status.codesTotal} noch offen`);
   console.log('  Danach genügt zum Anmelden wieder das Passwort allein.');
-  console.log('  Einschalten kann ihn nur der Betroffene selbst, in der Karte „Zugang“.');
-  const answer = (await ask('\nWirklich ausschalten? [ja/nein] ')).trim().toLowerCase();
-  if (answer !== 'ja') { console.log('Abgebrochen, nichts geändert.'); return; }
+  console.log('  Einschalten kann ihn nur der Betroffene selbst, in der Karte „Mein Account“.');
+  const answer = (await ask('\nWirklich ausschalten? [ja/nein] ')).trim();
+  if (!/^(ja|yes|evet)$/i.test(answer)) { console.log('Abgebrochen, nichts geändert.'); return; }
   auth.turnTwoFactorOff(u.id, auth.FROM_HOST);
   console.log(`Der zweite Faktor von "${u.username}" ist ausgeschaltet. ` +
     'Die Wiederherstellungscodes sind mit weggefallen.');
 }
 
-function commandOwner(name) {
+async function commandOwner(name) {
   const u = findUser(name);
+  console.log(`\n"${u.username}" (Nummer ${u.id}, ${ROLE_KEY[u.role] || u.role}) zum Eigentümer machen.`);
+  console.log('  Ein Eigentümer sieht den Schlüssel, exportiert alles und legt Backups an.');
+  console.log('  Bisherige Eigentümer behalten ihre Rolle.');
+  const answer = (await ask('\nWirklich zum Eigentümer machen? [ja/nein] ')).trim();
+  if (!/^(ja|yes|evet)$/i.test(answer)) { console.log('Abgebrochen, nichts geändert.'); return; }
   try {
     auth.setRole(u.id, 'owner', auth.FROM_HOST);
-  } catch (e) { console.error(RED(e.message)); process.exit(1); }
+  } catch (e) { console.error(RED(reason(e))); process.exit(1); }
   console.log(`"${u.username}" ist jetzt Eigentümer der Instanz. ` +
     `Aktive Eigentümer: ${auth.ownerCount()}.`);
 }
@@ -195,7 +206,7 @@ async function main() {
     case 'list': commandList(); break;
     case 'password': needsName(); await commandPassword(name); break;
     case 'remove': needsName(); await commandRemove(name, options); break;
-    case 'owner': needsName(); commandOwner(name); break;
+    case 'owner': needsName(); await commandOwner(name); break;
     case 'twofactor': needsName(); await commandTwoFactor(name); break;
     default:
       if (command) console.error(RED(`Unbekannter Befehl: ${command}`));
@@ -206,4 +217,4 @@ async function main() {
 
 main()
   .then(() => { closeQueue(); })
-  .catch((e) => { closeQueue(); console.error(RED(e.message)); process.exit(1); });
+  .catch((e) => { closeQueue(); console.error(RED(reason(e))); process.exit(1); });

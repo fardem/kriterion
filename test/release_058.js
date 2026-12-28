@@ -137,8 +137,8 @@ async function run() {
     const out = await fetch(`${B.base}/api/export?videos=1`, { headers: withCsrf(cookies.owner) });
     const bundle = JSON.parse(await out.text());
     const names = (bundle?.items?.find(i => i.title === 'Akku: Bohrer/Schrauber?')?.photos || []).map(p => p.filename ?? null);
-    check('Format 23; der gespeicherte Name steht an jedem Foto, ohne Namen fehlt das Feld',
-      bundle?.version === 23 && equal(names, ['Urlaub am Strand.png', null, 'Ölwechsel.JPG', 'clip.mp4', null]),
+    check('Format 24; der gespeicherte Name steht an jedem Foto, ohne Namen fehlt das Feld',
+      bundle?.version === 24 && equal(names, ['Urlaub am Strand.png', null, 'Ölwechsel.JPG', 'clip.mp4', null]),
       `${bundle?.version} ${JSON.stringify(names)}`);
     await as('owner', 'POST', '/api/confirm', { password: pw('owner'), purpose: 'import' });
     const item = { title: 'Eingespielt', photos: [
@@ -372,7 +372,7 @@ async function run() {
     await as('owner', 'POST', '/api/confirm', { password: pw('owner'), purpose: 'import' });
     const fd = new FormData();
     fd.append('mode', 'merge');
-    fd.append('file', new Blob([JSON.stringify({ version: 23, items: [{ title: 'Eingespielter Ton', photos: [rows[1],
+    fd.append('file', new Blob([JSON.stringify({ version: 24, items: [{ title: 'Eingespielter Ton', photos: [rows[1],
       { kind: 'audio', mime_type: 'audio/mpeg' }, { kind: 'audio', data_base64: Buffer.from('kein Ton').toString('base64') }] }] })],
       { type: 'application/json' }), 'export.json');
     const imported = await (await fetch(B.base + '/api/import', { method: 'POST', body: fd, headers: withCsrf(cookies.owner) })).json();
@@ -595,139 +595,6 @@ async function run() {
       /\.timeline-grade \{ position: absolute; left: -16px;/.test(css) && /padding: 14px 0 4px 16px;/.test(css) &&
       /\.timeline-axis \{ position: absolute; left: 16px; right: 0;/.test(css), 'Regel fehlt');
     w.close();
-  }
-
-  /* ---- Teil 4: Veroeffentlichen; das Werkzeug geht nicht mit hinaus ---- */
-  const tool = path.join(__dirname, 'tools', 'publish.js');
-  if (!fs.existsSync(tool)) return;
-  const P = require(tool);
-  group('Veroeffentlichen: dieselben Dateien und derselbe Fingerprint wie der Server');
-  {
-    const stats = (await H.call('GET', '/api/stats')).content;
-    const modules = (stats?.fingerprintFiles || []).map(z => z.name).filter(n => !n.startsWith('public/'));
-    check('tools/publish.js rechnet ueber die Module des Servers und kommt auf seinen Wert',
-      modules.length > 10 && equal(modules, [...P.FINGERPRINT_MODULE].sort()) && P.fingerprint().value === stats?.fingerprint &&
-      P.EXCLUDED.includes('tools/ux'), `${modules.join(' ')} · ${P.fingerprint().value}/${stats?.fingerprint}`);
-  }
-
-  group('Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen');
-  {
-    const { spawnSync } = require('child_process');
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-publish-test-'));
-    const src = path.join(base, 'src');
-    const sh = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
-    const commitAll = (cwd) => { sh(cwd, 'add', '-A'); sh(cwd, 'commit', '-qm', 'Stand'); };
-    const repo = (dir) => {
-      fs.mkdirSync(dir, { recursive: true });
-      sh(dir, 'init', '-q', '-b', 'main');
-      for (const [k, v] of [['user.email', 'pruefstand@beispiel.de'], ['user.name', 'Pruefstand'], ['commit.gpgsign', 'false'], ['tag.gpgsign', 'false']])
-        sh(dir, 'config', k, v);
-    };
-    repo(src);
-    for (const rel of [...P.FINGERPRINT_MODULE, 'public', 'tools/publish.js'])
-      fs.cpSync(path.join(__dirname, rel), path.join(src, rel), { recursive: true });
-    for (const rel of ['Doku/Leer.md', 'CLAUDE.md', 'tools/dictionary-doc.js', 'tools/ux/README.md']) {
-      fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
-      fs.writeFileSync(path.join(src, rel), 'bleibt hier\n');
-    }
-    fs.writeFileSync(path.join(src, '.gitignore'), 'node_modules/\n');
-    fs.mkdirSync(path.join(src, 'node_modules'));
-    const Q = require(path.join(src, 'tools', 'publish.js'));
-    const setTest = (code) => {
-      const pkg = JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8'));
-      fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ ...pkg, scripts: { test: `node -e "${code}"` } }, null, 2) + '\n');
-    };
-    // Gruen nur, wenn der Export server.js und node_modules hat und nichts aus EXCLUDED.
-    const exportGreen = "const f=require('fs');process.stdout.write('vorher\\n  1 von 1 Pruefungen bestanden\\n'+'Gruppe\\n'.repeat(20));" +
-      "process.exit(f.existsSync('server.js')&&f.existsSync('node_modules')&&" +
-      "!['Doku','CLAUDE.md','tools/ux','tools/publish.js'].some(n=>f.existsSync(n))?0:3)";
-    setTest(exportGreen);
-    const setVersion = (v) => {
-      const pkg = JSON.parse(fs.readFileSync(path.join(src, 'package.json'), 'utf8'));
-      fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ ...pkg, version: v }, null, 2) + '\n');
-    };
-    const changelog = (...entries) => fs.writeFileSync(path.join(src, 'CHANGELOG.md'), '# Changelog\n\n' +
-      entries.map(([v, fp, box]) => `## [${v}] - 2026-10-07\n\nFingerprint \`${fp}\`.\n\n${box ? `> ${box}\n\n` : ''}### Changed\n\n- ${v}\n`).join('\n'));
-    const run = (...args) => {
-      const r = spawnSync(process.execPath, [path.join(src, 'tools', 'publish.js'), ...args],
-        { cwd: src, encoding: 'utf8', env: { ...process.env, TMPDIR: base } });
-      return { status: r.status, text: (r.stdout || '') + (r.stderr || '') };
-    };
-    const rev = (ref) => sh(src, 'rev-parse', '--verify', '--quiet', ref).stdout.trim();
-
-    setVersion('0.58.0');
-    changelog(['0.58.0', Q.fingerprint().value, 'Erst sichern.']);
-    commitAll(src);
-    const noRemote = run('--trocken');
-    const remote = path.join(base, 'oeffentlich.git');
-    sh(base, 'init', '-q', '--bare', remote);
-    sh(src, 'remote', 'add', 'publish', remote);
-    const dry = run('--trocken');
-    const first = run();
-    const parentless = sh(src, 'log', '--format=%P', '-1', 'publish').stdout.trim();
-    const tagged = rev('0.58.0^{commit}') === rev('refs/heads/publish');
-    const files = sh(src, 'ls-tree', '-r', '--name-only', 'publish').stdout.split('\n');
-    const pushed = sh(src, 'push', '-q', 'publish', 'publish:main', '0.58.0').status;
-    check('Ohne Gegenstelle Abbruch; leer: npm test im Export gruen mit Summenzeile, ein Commit ohne Elternteil mit Tag 0.58.0, ohne Doku/, CLAUDE.md und tools/ux',
-      noRemote.status === 1 && /keine Gegenstelle "publish"/.test(noRemote.text) && dry.status === 0 && /Trockenlauf/.test(dry.text) &&
-      first.status === 0 && parentless === '' && tagged && pushed === 0 && files.includes('server.js') &&
-      !files.some(f => /^(Doku\/|CLAUDE\.md|tools\/ux\/|tools\/publish\.js)/.test(f)) &&
-      /npm test im Export \.\.\.\n {2}1 von 1 Pruefungen bestanden\n/.test(dry.text) && first.text.includes('git push publish publish:main 0.58.0') && rev('v0.58.0') === '',
-      `${noRemote.status} ${dry.status} ${first.status} [${parentless}] ${first.text.slice(-300)}`);
-    const same = run();
-    setVersion('0.58.1');
-    changelog(['0.58.1', 'deadbeef'], ['0.58.0', 'abcdef12']);
-    commitAll(src);
-    const wrongPrint = run();
-    setTest('process.exit(3)');
-    changelog(['0.58.1', Q.fingerprint().value], ['0.58.0', 'abcdef12']);
-    commitAll(src);
-    const beforeRed = rev('refs/heads/publish');
-    const red = run();
-    check('Ein roter npm test im Export bricht ab: kein Commit, kein Tag',
-      red.status === 1 && /npm test im Export ist rot \(Status 3\)/.test(red.text) &&
-      rev('refs/heads/publish') === beforeRed && rev('0.58.1') === '', `${red.status} ${red.text.trim().slice(-200)}`);
-    setTest(exportGreen);
-    changelog(['0.58.1', Q.fingerprint().value], ['0.58.0', 'abcdef12']);
-    commitAll(src);
-    const second = run();
-    const parent = sh(src, 'log', '--format=%P', '-1', 'publish').stdout.trim();
-    check('Gleiche Version und falscher Fingerprint brechen ab; der zweite Commit haengt an publish/main',
-      same.status === 1 && /nicht hoeher als 0\.58\.0/.test(same.text) && wrongPrint.status === 1 &&
-      /nennt den Fingerprint deadbeef/.test(wrongPrint.text) && second.status === 0 && parent === rev('refs/remotes/publish/main') && parent !== '',
-      `${same.text.trim().slice(0, 120)} · ${wrongPrint.text.trim().slice(0, 120)} · ${second.status} ${parent}`);
-    sh(src, 'branch', '-f', 'publish', 'main');
-    const astray = run('--trocken');
-    check('Ein lokaler Zweig publish, der von publish/main abweicht, bricht ab',
-      astray.status === 1 && /weicht von publish\/main/.test(astray.text), astray.text.trim().slice(0, 200));
-    // Die Notizen von 0.41.1 bis zum obersten Eintrag des echten CHANGELOG.
-    const old = path.join(base, 'alt');
-    repo(old);
-    fs.writeFileSync(path.join(old, 'package.json'), JSON.stringify({ version: '0.41.1' }) + '\n');
-    commitAll(old);
-    const remote2 = path.join(base, 'alt.git');
-    sh(base, 'init', '-q', '--bare', remote2);
-    sh(old, 'push', '-q', remote2, 'main');
-    sh(src, 'remote', 'set-url', 'publish', remote2);
-    const real = fs.readFileSync(path.join(__dirname, 'CHANGELOG.md'), 'utf8');
-    fs.writeFileSync(path.join(src, 'CHANGELOG.md'), real);
-    setVersion(/^## \[([^\]]+)\]/m.exec(real)[1]);
-    commitAll(src);
-    const notes = run('--notizen');
-    const file = (notes.text.match(/\S*kriterion-notizen-0\.41\.1-\S+\.md/) || [])[0];
-    const written = file && fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-    const before = written.slice(0, written.indexOf('## Changes'));
-    const sections = real.split(/^(?=## \[)/m).slice(1);
-    const upTo = sections.findIndex(x => x.startsWith('## [0.41.1]'));
-    const boxes = sections.slice(0, upTo).flatMap(x => x.split(/^### /m)[0].split('\n').filter(z => z.startsWith('> ')));
-    check('--notizen schreibt alle Kaesten seit 0.41.1 vorn, den Fingerprint von 0.41.1 und jede Version',
-      notes.status === 0 && boxes.length > 10 && boxes.every(b => before.includes(b)) && before.includes('Fingerprint of 0.41.1: `dcbfdfb6`') &&
-      written.indexOf('## Before you update') < written.indexOf('## Changes') && !written.includes('## [0.41.1]') &&
-      sections.slice(0, upTo).every(x => written.includes(x.split('\n')[0].replace(/^## /, '### '))),
-      `${notes.status} ${boxes.length} Kaesten · ${notes.text.trim().slice(0, 160)}`);
-    check('Das Werkzeug laesst keinen Index unter TMPDIR zurueck',
-      !fs.readdirSync(base).some(n => n.startsWith('kriterion-publish-')), fs.readdirSync(base).join(' '));
-    fs.rmSync(base, { recursive: true, force: true });
   }
 }
 

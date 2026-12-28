@@ -9,7 +9,7 @@ async function run() {
   } = H;
 
 async function checkBatchRun() {
-  group('Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3');
+  group('Der Bestandslauf faehrt in einem eigenen Thread');
 
   const BL = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-bestandslauf-'));
   const dir = path.join(BL, 'data');
@@ -365,7 +365,7 @@ async function checkBatchRun() {
         .test(blServer),
       (blServer.match(/w\.on\('error'[\s\S]{0,200}/) || ['(nicht gefunden)'])[0]);
     check('Der Thread wird je Lauf erzeugt und danach vergessen',
-      /w\.on\('exit', \(\) => \{ batchThreads\.delete\(w\);/.test(blServer) &&
+      /w\.on\('exit', \(\) => \{\s*batchThreads\.delete\(w\);/.test(blServer) &&
       /parentPort\.close\(\);/.test(blRun) && /db\.close\(\);/.test(blRun),
       (blServer.match(/w\.on\('exit'[^\n]*/) || ['(nicht gefunden)'])[0]);
     check('storeImage und makeVariants stehen genau einmal, in images.js',

@@ -221,7 +221,7 @@ async function run() {
   const restored = await as('owner', 'POST', `/api/trash/${trashId}/restore`);
   const again = await entry(restored.content?.itemId);
   check('Die Zuweisung uebersteht Export mit Format 22, Import und Papierkorb',
-    exported?.version === 23 && packed?.testDays?.[packedFolder?.testDay]?.day === '2026-09-01' &&
+    exported?.version === 24 && packed?.testDays?.[packedFolder?.testDay]?.day === '2026-09-01' &&
     moved.status === 200 && dayOfFolder(imported, 'Nordhang') === '2026-09-01' &&
     trashed.status === 204 && restored.status === 200 && dayOfFolder(again, 'Nordhang') === '2026-09-01',
     `${exported?.version} ${JSON.stringify(packedFolder)} ${moved.status} ${dayOfFolder(imported, 'Nordhang')} ` +

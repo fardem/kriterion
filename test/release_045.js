@@ -512,7 +512,7 @@ async function run() {
     const failWords = menuWords(w);
     menuItems(w)[0]?.click();
     check('Danach bietet das Menue „Erneut versuchen" und „Entfernen"; erneut geht dasselbe Stueck noch einmal hoch',
-      equal(failWords, [DE['entry.uploadRetry'], DE['entry.remove']]) && xhrs.length === 5 &&
+      equal(failWords, ['Erneut versuchen', DE['entry.remove']]) && xhrs.length === 5 &&
       xhrs[4]?.url === xhrs[2]?.url && begun.length === 4, failWords.join(' / '));
     xhrs[4]?.answer(201, m.example);
 

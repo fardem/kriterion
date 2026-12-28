@@ -1,26 +1,34 @@
 services:
   kriterion:
-    build: .
+    # To update, set the new version here and run: docker compose up -d
+    image: fardem/kriterion:0.63.0
     container_name: kriterion
     restart: unless-stopped
     env_file: .env
     ports:
-      # Links der Port am Server.
+      # Port on the server on the left.
       - "3100:3000"
     volumes:
       - ./data:/app/data
-      # Backup-Ordner. Besser ausserhalb des Projekts: ../kriterion-backup:/app/backup
+      # Backup folder. Better outside this folder: ../kriterion-backup:/app/backup
       - ./kriterion-backup:/app/backup
     environment:
       - PORT=3000
-      # Zeitzone des Protokolls und der Namen neuer Backups. Gespeicherte Zeiten bleiben UTC.
+      # Time zone of the log and of the names of new backups. Stored times stay UTC.
       - TZ=Europe/Berlin
-      # Ohne diese Zeile keine Karte "Backup". Pfad wie in der Einhaengung oben.
+      # Without this line no backup is possible; the "Backup" card says so. Same path as above.
       - BACKUP_DIR=/app/backup
-    # /tmp im RAM; dort entsteht ein Proxy vor dem Verschluesseln. Ohne tmpfs keine Proxys.
-    # 2g reichen bei 7,5 Mbit/s fuer rund 35 Minuten Video.
+    # /tmp in memory; a video proxy is made there before it is encrypted. Without it no proxies.
+    # 2g is enough for about 50 minutes of video at 5 Mbit/s, the default.
     tmpfs:
       - /tmp:size=2g
-    # Quick Sync fuer die Proxys (README, "Proxys fuer Videos"). Auskommentiert: die CPU wandelt um.
+    # Write access only to the two volumes and /tmp. The six capabilities let Kriterion
+    # start and stop ffmpeg as user 65534; without them there are no proxies.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    # Quick Sync for the proxies (README, "Proxies for videos"). Commented out: the CPU converts.
     # devices:
     #   - /dev/dri:/dev/dri

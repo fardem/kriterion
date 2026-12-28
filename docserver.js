@@ -50,6 +50,7 @@ const editFormat = (filename) => {
 };
 const needsConversion = (filename) => extension(filename) in CONVERT_FOR_EDIT;
 const scriptOrigin = () => ADDRESS.address ? new URL(ADDRESS.address).origin : '';
+const scriptHost = () => ADDRESS.address ? new URL(ADDRESS.address).host : '';
 const apiScript = () => `${ADDRESS.address}/web-apps/apps/api/documents/api.js`;
 
 /* ---- JWT ---- */
@@ -362,7 +363,7 @@ function logStart() {
 }
 
 module.exports = {
-  OFFICE_TYPES, officeType, editFormat, needsConversion, setupProblem, scriptOrigin,
+  OFFICE_TYPES, officeType, editFormat, needsConversion, setupProblem, scriptOrigin, scriptHost,
   apiScript, state, internalBase, fetchBase, signWith, verifyWith, checkFetch,
   recordTestFetch, documentKey, editorKey, viewerConfig, editorConfig, check, logStart,
   convertForEdit, firstPage, readCallback, editorKeyKnown, internalUrl, download, savedAs, LEEWAY_S

@@ -339,18 +339,42 @@ async function run() {
   const exportedFiles = file?.items?.find(i => i.title === 'Bearbeiten')?.attachments || [];
   const flag = Object.fromEntries(exportedFiles.map(a => [a.filename, a.edit_all]));
   check('Format 22: der Haken reist mit, nur wo er gesetzt ist',
-    file?.version === 23 && flag['tabelle.xlsx'] === true && flag['bericht.docx'] === undefined &&
+    file?.version === 24 && flag['tabelle.xlsx'] === true && flag['bericht.docx'] === undefined &&
     flag['doku.pdf'] === undefined, JSON.stringify({ v: file?.version, flag }));
   check('Die vorige Fassung reist nicht mit',
     exportedFiles.length === 4 && !JSON.stringify(exportedFiles.map(Object.keys)).includes('previous'),
     String(exportedFiles.length));
-  await owner.call('DELETE', `/api/items/${item}`);
-  const trashRow = (await owner.call('GET', '/api/trash')).content?.rows?.find(z => z.title === 'Bearbeiten');
-  const restored = await owner.call('POST', `/api/trash/${trashRow?.id}/restore`);
+  const editorKeys = async () => [(await office(uploader, id1)).content?.config?.document?.key,
+    (await office(owner, ids['tabelle.xlsx'])).content?.config?.document?.key];
+  const trashAndBack = async () => {
+    await owner.call('DELETE', `/api/items/${item}`);
+    const trashRow = (await owner.call('GET', '/api/trash')).content?.rows?.find(z => z.title === 'Bearbeiten');
+    return owner.call('POST', `/api/trash/${trashRow?.id}/restore`);
+  };
+  const keysBefore = await editorKeys();
+  const restored = await trashAndBack();
   const backRows = byName((await uploader.call('GET', `/api/items/${restored.content?.itemId}`)).content);
   check('Aus dem Papierkorb zurueck: der Haken bleibt, die vorige Fassung nicht',
     backRows['tabelle.xlsx']?.editAll === true && backRows['bericht.docx']?.editAll === false &&
     backRows['bericht.docx']?.restore === false, JSON.stringify(backRows['bericht.docx']));
+  const keysOnce = await editorKeys();
+  await trashAndBack();
+  const keysTwice = await editorKeys();
+  const allKeys = [...keysBefore, ...keysOnce, ...keysTwice];
+  check('Nach jedem Zurueckholen hat der Editor einen neuen Schluessel, auch bei einer nie bearbeiteten Datei',
+    allKeys.every(k => /^[0-9a-f]{40}$/.test(k || '')) && new Set(allKeys).size === 6, allKeys.map(k => String(k).slice(0, 6)).join(' '));
+  const lateSave = async (text, status) => {
+    const content = edited('spaet.docx', text);
+    const r = await callback(id1, { key: keysBefore[0], status, url: DS_BASE + '/cache/spaet.docx', filetype: 'docx' });
+    return r.json?.error === 0 && Buffer.compare(await uploader.raw(id1), content) === 0;
+  };
+  const lateSaved = await lateSave('Spaet gespeichert', 6);
+  const [keyLate] = await editorKeys();
+  const lateClosed = await lateSave('Spaet geschlossen', 2);
+  const [keyClosed] = await editorKeys();
+  check('Speichert ein vor dem Loeschen geoeffneter Editor, gilt der Inhalt und der Schluessel wechselt, einmal je Sitzung',
+    lateSaved && lateClosed && !allKeys.includes(keyLate) && keyClosed === keyLate,
+    `${lateSaved} ${lateClosed} ${String(keysTwice[0]).slice(0, 6)} ${String(keyLate).slice(0, 6)} ${String(keyClosed).slice(0, 6)}`);
 
   const schema = fs.readFileSync(path.join(__dirname, 'schema.js'), 'utf8');
   check('Zwei neue Tabellen, keine neue Spalte in attachments',

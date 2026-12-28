@@ -35,7 +35,7 @@ async function run() {
       const { db } = require(${req('db.js')});
       ${oldTables}
       db.exec('ALTER TABLE users ADD COLUMN notiz TEXT');
-      db.prepare("INSERT INTO users (username, password_hash, role, status) VALUES ('faruk', 'x', 'owner', 'active')").run();
+      db.prepare("INSERT INTO users (username, password_hash, role, status) VALUES ('berta', 'x', 'owner', 'active')").run();
       db.prepare("INSERT INTO users (username, password_hash, role, email, notiz) VALUES ('fabian', '', 'user', 'fabian@beispiel.de', 'bleibt')").run();
       db.prepare("INSERT INTO users (username, password_hash, role) VALUES ('weg', 'x', 'user')").run();
       db.prepare("DELETE FROM users WHERE username = 'weg'").run();
@@ -80,7 +80,7 @@ async function run() {
       JSON.stringify(after.out.indexes) === JSON.stringify(['idx_photos_item', 'idx_photos_kind', 'idx_photos_tile', 'idx_users_email']),
       JSON.stringify({ token: after.out.token, keptValue: after.out.keptValue, blob: after.out.blob, freshId: after.out.freshId, indexes: after.out.indexes }));
     check('Danach legt „Neuer Benutzer“ aktive Zugaenge an, ✓ gelingt; ein zweiter Start baut nichts mehr um',
-      JSON.stringify(after.out.users) === JSON.stringify(['faruk:active', 'fabian:active', 'neu:active', 'A-User:active']) &&
+      JSON.stringify(after.out.users) === JSON.stringify(['berta:active', 'fabian:active', 'neu:active', 'A-User:active']) &&
       after.out.approved === 'ok' && again.log.length === 0,
       `${JSON.stringify(after.out.users)} ${after.out.approved} · ${again.log.join(' | ')}`);
     fs.rmSync(dir, { recursive: true, force: true });

@@ -128,18 +128,22 @@ function mark(raw) {
 
 function buildTransport(z) {
   return nodemailer.createTransport({
-    host: z.server, port: z.port, secure: z.secure === true,
+    host: z.server, port: z.port, secure: z.secure === true, requireTLS: z.secure !== true,
     auth: { user: z.user, pass: z.password },
     connectionTimeout: CONNECT_MS, greetingTimeout: GREETING_MS, socketTimeout: SEND_MS,
     pool: false
   });
 }
 
-// Wirft nie: ein gescheiterter Versand darf den Tokenlink nicht verhindern.
-async function send(raw, to, subject, text) {
+// An diesen Fehlern scheitern Verbindung oder Anmeldung, also vor der Uebergabe der Mail.
+const NOT_HANDED_OVER = /EAUTH|ETLS|EDNS|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|EPROTO\b|ERR_(SSL|TLS)|CERT|UNABLE_TO|(CONNECT|GREETING)_TIMEOUT/;
+
+/* Wirft nie: ein gescheiterter Versand darf den Tokenlink nicht verhindern.
+   `unsent`: sicher keine Mail hinausgegangen. `code`: Antwort des Mailservers. */
+async function send(raw, to, subject, text, senderName) {
   const z = resolve(raw);
-  if (!configured(z)) return { ok: false, reasonKey: 'mail.noAccount', reason: '' };
-  if (!isAddress(to)) return { ok: false, reasonKey: 'mail.recipientInvalid', reason: '' };
+  if (!configured(z)) return { ok: false, unsent: true, reasonKey: 'mail.noAccount', reason: '' };
+  if (!isAddress(to)) return { ok: false, unsent: true, reasonKey: 'mail.recipientInvalid', reason: '' };
   let transport = null;
   try {
     transport = buildTransport(z);
@@ -152,13 +156,14 @@ async function send(raw, to, subject, text) {
     });
     try {
       await Promise.race([
-        transport.sendMail({ from: z.sender, to: to, subject: subject, text }),
+        transport.sendMail({ from: { name: senderName, address: z.sender }, to: to, subject: subject, text }),
         deadline
       ]);
     } finally { clearTimeout(clock); }
     return { ok: true, reasonKey: '', reason: '' };
   } catch (e) {
-    return { ok: false, ...shortReason(e) };
+    return { ok: false, unsent: NOT_HANDED_OVER.test(`${e.code} ${e.originalCode} ${e.timeoutType}`),
+             code: Number(e.responseCode) || 0, ...shortReason(e) };
   } finally {
     try { if (transport) transport.close(); } catch {}
   }
@@ -166,6 +171,7 @@ async function send(raw, to, subject, text) {
 
 /* Fehler von nodemailer, die einen Satz bekommen; gelesen werden Code, SMTP-Antwort und Text. */
 const MAIL_ERRORS = [
+  [/upgrading connection with STARTTLS|required STARTTLS/, 'mail.errNoTls'],
   [/ECONNREFUSED/, 'mail.errRefused'],
   [/ENOTFOUND|EAI_AGAIN|EDNS/, 'mail.errNotFound'],
   [/ETIMEDOUT|timed? ?out/i, 'mail.timeout'],

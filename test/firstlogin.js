@@ -61,7 +61,7 @@ async function checkFirstLogin() {
   group('Erstanmeldung: Zugang aendern');
   check('Der Name steht im Systembereich', (await B.call('GET', '/api/account')).content.username === 'chef');
   check('Falsches bisheriges Passwort wird abgewiesen',
-    (await B.call('PUT', '/api/account', { oldPassword: 'daneben', username: 'chef', newPassword: 'neues-langes-wort' })).status === 400);
+    (await B.call('PUT', '/api/account', { oldPassword: 'daneben', username: 'chef', newPassword: 'neues-langes-wort' })).status === 403);
   check('Zu kurzes neues Passwort wird abgewiesen',
     (await B.call('PUT', '/api/account', { oldPassword: 'zehn-zeichen-und-mehr', username: 'chef', newPassword: 'kurz' })).status === 400);
   const onlyName = await B.call('PUT', '/api/account',

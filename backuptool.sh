@@ -34,17 +34,18 @@ case "$COMMAND" in
     echo
 
     # Geprueft wird bei laufender Instanz; ohne bestandene Pruefung haelt nichts an.
-    if ! run check "$@"; then
+    # /dev/null: sonst liest docker compose die Antwort aus einer Pipe mit.
+    if ! run check "$@" < /dev/null; then
       red "Nicht zurückgespielt. Die Instanz läuft weiter."
       exit 1
     fi
     echo
     ANSWER=""
     read -r -p "Zurückspielen? Die Instanz wird angehalten. [ja/nein] " ANSWER || true
-    if [ "$ANSWER" != "ja" ]; then
-      echo "Abgebrochen, nichts geändert."
-      exit 0
-    fi
+    case "$ANSWER" in
+      [jJ][aA]|[yY][eE][sS]|[eE][vV][eE][tT]) ;;
+      *) echo "Abgebrochen, nichts geändert."; exit 0 ;;
+    esac
 
     echo "  Instanz anhalten …"
     docker compose stop
@@ -63,7 +64,7 @@ case "$COMMAND" in
     else
       echo
       red "  Das Zurückspielen ist nicht durchgelaufen. Die Instanz bleibt angehalten."
-      red "  Die Meldung darüber nennt den Stand und den Rückweg."
+      red "  Die Meldung darüber nennt den Stand und, wenn es einen gibt, den Rückweg."
       echo "  Ohne Zurückspielen wieder starten:  docker compose up -d"
       exit 1
     fi

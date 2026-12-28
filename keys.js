@@ -53,12 +53,15 @@ function mailDeadline(shipped) {
   return Math.max(TESTBENCH_FLOOR.mail, Math.round(shipped / part));
 }
 
+// db.js gibt beim Start nur die Meldung aus, ohne Stacktrace.
+class StartError extends Error {}
+
 function loadKey(dataDir) {
   const fromEnv = process.env.ENCRYPTION_KEY;
   if (fromEnv && fromEnv.trim()) {
     const clean = fromEnv.trim();
     if (!HEX_PATTERN.test(clean)) {
-      throw new Error('ENCRYPTION_KEY muss genau 64 Hex-Zeichen lang sein (erzeugen mit: openssl rand -hex 32)');
+      throw new StartError('ENCRYPTION_KEY muss genau 64 Hex-Zeichen lang sein (erzeugen mit: openssl rand -hex 32)');
     }
     if (isMainThread) logLine('Key loaded from ENCRYPTION_KEY.');
     return { hex: clean.toLowerCase(), fromEnv: true };
@@ -71,13 +74,19 @@ function loadKey(dataDir) {
        Passwort; eine abgeschnittene Datei fuehrte sonst zu `SQLITE_NOTADB` und
        einer neuen Datenbank unter einem verlorenen Schluessel. */
     if (!HEX_PATTERN.test(hex))
-      throw new Error(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern ` +
+      throw new StartError(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern ` +
         `${hex.length} Zeichen. Die Datei ist leer, abgeschnitten oder ` +
         'beschaedigt. Wird sie jetzt ersetzt, ist die vorhandene Datenbank ' +
         'nicht mehr zu oeffnen -- erst ein Backup der Datei suchen.');
     warnKeyBesideData();
     return { hex: hex.toLowerCase(), fromEnv: false };
   }
+
+  const database = path.join(dataDir, 'katalog.sqlite');
+  // Mit 0 Byte ist die Datenbank leer; SQLite legt sie dann neu an.
+  if (fs.statSync(database, { throwIfNoEntry: false })?.size)
+    throw new StartError(`No key: ${database} is there, but ENCRYPTION_KEY is empty and ${keyPath} is missing. ` +
+      'Put the key of this database into .env as ENCRYPTION_KEY. No new key was created, nothing was changed.');
 
   const hex = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(keyPath, hex, { mode: 0o600 });
@@ -96,9 +105,11 @@ function warnKeyBesideData() {
     '  key along with it and can read everything -- the encryption then\n' +
     '  protects nothing.\n' +
     '\n' +
-    '  For real protection, create your own key:\n' +
-    '      openssl rand -hex 32\n' +
-    '  and put it into .env as ENCRYPTION_KEY.\n' +
+    '  For real protection, put the value from data/encryption.key into\n' +
+    '  .env as ENCRYPTION_KEY and run docker compose up -d. Once the log\n' +
+    '  says "Key loaded from ENCRYPTION_KEY.", delete data/encryption.key.\n' +
+    '  No other value opens this database; for a new key there is\n' +
+    '  ./keytool.sh change.\n' +
     '  After that: never keep .env and data/ in the same backup.\n' +
     '  Without the key, all data is lost for good.\n' +
     '  ------------------------------------------------------------------\n'
@@ -139,6 +150,7 @@ function cleanNote(text) {
 function writeEnvLine(file, oldHex, newHex, who, stamp) {
   if (!HEX_PATTERN.test(newHex)) throw new Error('Der neue Schluessel ist kein 64-stelliger Hexwert.');
   const raw = fs.readFileSync(file, 'utf8');
+  const { uid, gid, mode } = fs.statSync(file);
   // Nur an `\n` trennen, damit die Zeilenenden der Datei erhalten bleiben.
   const lines = raw.split('\n');
   const hit = findEnvLine(lines);
@@ -163,11 +175,17 @@ function writeEnvLine(file, oldHex, newHex, who, stamp) {
      deshalb das ganze Projektverzeichnis ein. */
   const becoming = file + '.wird';
   fs.writeFileSync(becoming, lines.join('\n'), { mode: 0o600 });
+  /* Der Container laeuft als root; danach muss docker compose die Datei als derselbe Benutzer lesen koennen.
+     Laesst ein Netzlaufwerk es nicht zu, geht der neue Schluessel vor. */
+  try {
+    fs.chownSync(becoming, uid, gid);
+    fs.chmodSync(becoming, mode & 0o7777);
+  } catch {}
   fs.renameSync(becoming, file);
   return old;
 }
 
-module.exports = { loadKey, HEX_PATTERN, createKey,
+module.exports = { loadKey, StartError, HEX_PATTERN, createKey,
                    writeKeyFile, findEnvLine, writeEnvLine,
                    testbenchSwitch, scryptCost, mailDeadline, brakeWait,
                    TESTBENCH_NAME };

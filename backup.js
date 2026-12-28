@@ -53,16 +53,21 @@ function placeOnHost(root, data, appDir, mountText) {
   return { inWorkDir: project === '/' ? null : liesIn(b.host, project), sameDisk };
 }
 
-function backupState(backupDir, dataDir, appDir, mountText = null) {
+// Echter Pfad und ob dort ein Ordner liegt; `isDir` fehlt, wenn er nicht zu lesen ist.
+function lookNow(dir) {
+  const seen = {};
+  try { seen.root = fs.realpathSync(dir); seen.isDir = fs.statSync(seen.root).isDirectory(); } catch {}
+  return seen;
+}
+
+function backupState(backupDir, dataDir, appDir, mountText = null, seen = lookNow(backupDir)) {
   /* reason ist ein Schluessel der Sprachdatei. */
   if (!backupDir)
     return { input: false, reason: 'server.backupDirNotSet', values: {} };
-  let root;
-  try { root = fs.realpathSync(backupDir); }
-  catch { return { input: false, reason: 'server.backupDirGone', values: { folder: backupDir } }; }
-  try { if (!fs.statSync(root).isDirectory())
-    return { input: false, reason: 'server.backupDirNotDir', values: { folder: backupDir } }; }
-  catch { return { input: false, reason: 'server.backupDirUnreadable', values: { folder: backupDir } }; }
+  const { root, isDir } = seen;
+  if (!root) return { input: false, reason: 'server.backupDirGone', values: { folder: backupDir } };
+  if (isDir === false) return { input: false, reason: 'server.backupDirNotDir', values: { folder: backupDir } };
+  if (!isDir) return { input: false, reason: 'server.backupDirUnreadable', values: { folder: backupDir } };
   let data;
   try { data = fs.realpathSync(dataDir); } catch { data = path.resolve(dataDir); }
   // Ein Backup im Datenverzeichnis ist keines; beide Richtungen werden abgewiesen.
@@ -153,7 +158,9 @@ function takeLock(folder) {
   const note = `${os.hostname()} ${process.pid} ${new Date().toISOString()}\n`;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      fs.writeFileSync(lock, note, { flag: 'wx' });
+      const fd = fs.openSync(lock, 'wx');
+      // Auf voller Platte gilt das Lockfile auch leer: Aufraeumen schafft den Platz.
+      try { fs.writeSync(fd, note); } catch (e) { if (e.code !== 'ENOSPC') throw e; } finally { fs.closeSync(fd); }
       return lock;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
@@ -187,9 +194,10 @@ const listPath = (folder, backupName) => path.join(folder, backupName.replace(/\
 /* Kopfzeilen beginnen mit `#`; jede andere Zeile nennt Name, Laenge und bei einer
    Datei, die beim Backup fehlte, ABSENT_MARK. null ohne Liste. */
 function readList(folder, backupName) {
-  let text;
-  try { text = fs.readFileSync(listPath(folder, backupName), 'utf8'); }
+  try { return parseList(fs.readFileSync(listPath(folder, backupName), 'utf8')); }
   catch { return null; }
+}
+function parseList(text) {
   const out = { version: null, before: null, rows: [] };
   for (const row of text.split('\n')) {
     const head = /^# (version|vor) (\S+)$/.exec(row);
@@ -222,6 +230,8 @@ function diskList(file, keyHex) {
   try {
     probe.pragma("cipher='sqlcipher'");
     probe.pragma(`key="x'${keyHex}'"`);
+    // Eine aeltere Datenbank, etwa nach restore, hat die Tabelle noch nicht.
+    if (!tablesIn(probe).has('disk_files')) return [];
     return probe.prepare('SELECT name, size, chunk FROM disk_files ORDER BY id').all()
       .filter(z => DISK_NAME.test(z.name)).map(z => ({ name: z.name, length: encLen(z.size, z.chunk) }));
   } finally { probe.close(); }
@@ -257,7 +267,7 @@ async function copyDiskFiles(folder, filesDir, rows, state, hold) {
 // Reste eines abgebrochenen Backups; nur unter der Sperre.
 function clearBackupRest(folder) {
   for (const n of fs.readdirSync(folder))
-    if (/^kriterion-.+\.sqlite\.wird$/.test(n)) try { fs.unlinkSync(path.join(folder, n)); } catch {}
+    if (/^kriterion-.+\.sqlite\.wird(-journal)?$/.test(n)) try { fs.unlinkSync(path.join(folder, n)); } catch {}
   const dir = path.join(folder, COPY_DIR);
   for (const n of fs.readdirSync(dir))
     if (/^[0-9a-f]{32}\.part$/.test(n)) try { fs.unlinkSync(path.join(dir, n)); } catch {}
@@ -365,34 +375,58 @@ function listCheck(folder, backupName) {
   return out;
 }
 
-// Die Kopien, die keine Liste der uebrigen Backups mehr nennt, wenn `leaving` faellt.
-function copiesFreed(folder, leaving) {
+/* ---- Backup-Ordner fuer die Einstellungen ---- */
+/* Asynchron und eines nach dem anderen: eine Netzfreigabe, die nicht antwortet, belegt so hoechstens
+   einen Thread und haelt keine andere Anfrage an. */
+let READING = Promise.resolve();
+const inTurn = (read) => (READING = READING.then(read, read));
+
+// Wie lookNow().
+const lookLater = (dir) => inTurn(async () => {
+  const seen = {};
+  try { seen.root = await fs.promises.realpath(dir); seen.isDir = (await fs.promises.stat(seen.root)).isDirectory(); } catch {}
+  return seen;
+});
+
+/* Ein Durchgang: `files` wie backupList(), `lists` je Backup mit Liste, `copies` Name und Laenge in kriterion-files/.
+   null, wenn der Ort nicht lesbar ist. */
+const readFolder = (folder) => inTurn(async () => {
+  const sizeOf = async (file) => {
+    try { const st = await fs.promises.lstat(file); return st.isFile() ? st : null; } catch { return null; }
+  };
   let names;
-  try { names = fs.readdirSync(folder); } catch { return 0; }
-  const gone = new Set(leaving.map(n => n.replace(/\.sqlite$/, '.files')));
+  try { names = await fs.promises.readdir(folder); } catch { return null; }
+  const files = [], lists = new Map(), copies = new Map();
+  for (const name of names.filter(n => BACKUP_PATTERN.test(n))) {
+    const st = await sizeOf(path.join(folder, name));
+    if (st) files.push({ name, time: st.mtimeMs, bytes: st.size });
+    if (names.includes(path.basename(listPath(folder, name))))
+      try { lists.set(name, parseList(await fs.promises.readFile(listPath(folder, name), 'utf8'))); } catch {}
+  }
+  files.sort((a, b) => b.time - a.time);
+  const dir = path.join(folder, COPY_DIR);
+  let stored = [];
+  try { stored = await fs.promises.readdir(dir); } catch {}
+  for (const name of stored.filter(n => DISK_NAME.test(n))) {
+    const st = await sizeOf(path.join(dir, name));
+    if (st) copies.set(name, st.size);
+  }
+  return { files, lists, copies };
+});
+
+// Die Kopien, die keine Liste der uebrigen Backups mehr nennt, wenn `leaving` faellt.
+function copiesFreed({ lists, copies }, leaving) {
   const keptNames = new Set(), leftNames = new Set();
-  for (const n of names) {
-    if (!LIST_PATTERN.test(n) || !names.includes(n.replace(/\.files$/, '.sqlite'))) continue;
-    let rows = [];
-    try { rows = fs.readFileSync(path.join(folder, n), 'utf8').split('\n'); } catch {}
-    for (const row of rows) (gone.has(n) ? leftNames : keptNames).add(row.split(' ')[0]);
-  }
+  for (const [name, list] of lists)
+    for (const z of list.rows) (leaving.includes(name) ? leftNames : keptNames).add(z.name);
   let bytes = 0;
-  for (const name of leftNames) {
-    if (!DISK_NAME.test(name) || keptNames.has(name)) continue;
-    try { bytes += fs.statSync(path.join(folder, COPY_DIR, name)).size; } catch {}
-  }
+  for (const name of leftNames) if (!keptNames.has(name)) bytes += copies.get(name) || 0;
   return bytes;
 }
 
 /* Je Backup Version, Marke und die Dateien seiner Liste; `only` sind die, die keine
    andere Liste nennt. Ohne Liste steht das Backup nicht in der Map. */
-function listSummary(folder, files) {
-  const lists = new Map();
-  for (const d of files) {
-    const list = readList(folder, d.name);
-    if (list) lists.set(d.name, list);
-  }
+function listSummary({ lists }) {
   const named = new Map();
   for (const list of lists.values())
     for (const z of new Set(list.rows.map(r => r.name))) named.set(z, (named.get(z) || 0) + 1);
@@ -472,5 +506,5 @@ module.exports = {
   backupState, placeOnHost, backupList, ruleHit, lockedNames, checkRuleValue, removeBackups, localDay, nextMidnight,
   takeLock, dropLock, lockHolder, listPath, readList, writeList, openBackup, diskList, copyPresent, copySynced,
   copyDiskFiles, clearBackupRest, spaceShort, backupMark, writeBackup, cleanBackupFiles, listCheck, copiesFreed,
-  listSummary, storeSize
+  listSummary, storeSize, lookLater, readFolder
 };

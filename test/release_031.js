@@ -25,7 +25,7 @@ async function check0310() {
   const drTexts = (j) => Object.entries(j).filter(([k]) => k !== '_locale' && k !== '_name')
     .flatMap(([k, v]) => (typeof v === 'string' ? [v] : Object.values(v)).map(text => [k, text]));
 
-  group('Die Sprachdateien werden gegengelesen — 0.31.0');
+  group('Die Sprachdateien werden gegengelesen');
   {
     const DR_LEAKS = ['entry.targetBlank', 'entry.linkRel', 'entry.imagePrefix',
       'list.px10', 'list.px20', 'card.composeFile', 'card.filesQuery', 'card.photosQuery',
@@ -56,8 +56,8 @@ async function check0310() {
     }
     const drOpenBare = drOpenCalls.filter(z =>
       !z.includes("'_blank'") || !z.includes("'noopener,noreferrer'"));
-    check('Und JEDER `window.open` traegt beide Werte — alle drei',
-      drOpenCalls.length === 3 && drOpenBare.length === 0,
+    check('Und JEDER `window.open` traegt beide Werte',
+      drOpenCalls.length === 1 && drOpenBare.length === 0,
       `${drOpenCalls.length} Rufe · ohne: ${drOpenBare.map(z => z.slice(0, 70)).join(' | ') || 'keiner'}`);
     check('Und die Adresse des Teilexports ebenso — mit ihrem alten Gerippe',
       drSkeleton(drApp).includes(drSkeleton('&from={from}&to={to}&part={part}&parts={n}')),
@@ -73,11 +73,9 @@ async function check0310() {
       (drApp.match(/class="hint page-hint[^"]*"/g) || ['(keine Stelle)']).join(' | '));
     const drBare = (file) => fs.readFileSync(path.join(__dirname, file), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
-    const drNames = fs.readFileSync(path.join(__dirname, 'tools', 'keys.json'), 'utf8');
     const drCalled = DR_LEAKS.filter(k =>
-      ['public/app.js', 'server.js', 'auth.js', 'mail.js'].some(f => drBare(f).includes(k))
-      || drNames.includes(k));
-    check('Und kein Ruf sucht die elf noch — auch nicht in der Umbenennungstafel',
+      ['public/app.js', 'server.js', 'auth.js', 'mail.js'].some(f => drBare(f).includes(k)));
+    check('Und kein Ruf sucht die elf noch',
       drCalled.length === 0, drCalled.join(' · ') || 'kein Ruf mehr');
 
     const drKeys = (file) => Object.keys(file).sort().join('\n');
@@ -132,7 +130,7 @@ async function check0310() {
 
     /* Die Karte fragt, wie die Eintraege heissen; ein Beispielwort in der
        Beschriftung gaebe die Antwort vor. */
-    check('Zusage 10: die Vokabelkarte beschriftet ihre beiden ersten Felder wie die anderen — 0.32.0',
+    check('Zusage 10: die Vokabelkarte beschriftet ihre beiden ersten Felder wie die anderen',
       drFiles.de['card.itemOne'] === 'Das Bewertete, Einzahl'
       && drFiles.de['card.itemMany'] === 'Das Bewertete, Mehrzahl',
       `${drFiles.de['card.itemOne']} · ${drFiles.de['card.itemMany']}`);
@@ -159,7 +157,7 @@ async function check0311() {
     .flatMap(([k, v]) => (typeof v === 'string' ? [v] : Object.values(v)).map(text => [k, text]));
   const Q = String.fromCharCode(39);
 
-  group('Deutsch sitzt — 0.31.1');
+  group('Deutsch sitzt');
   {
     /* ---- Ein Satz steht in einem Schluessel; betonte Woerter stehen darin als `**Wort**` ---- */
     const dsPartCalls = [...dsCode.matchAll(/\btMarks\(\s*'([^']+)'\s*,\s*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g)]
@@ -363,14 +361,6 @@ async function check0311() {
       [...new Set(dsBreak)].sort().join(' ') === DS_LETTERS.join(' '),
       [...new Set(dsBreak)].sort().join(' ') || 'keiner');
 
-    /* tools/keys.json bildet deutsche Schluesselnamen auf englische ab, nicht
-       spaetere Umbenennungen. */
-    const dsTable = JSON.parse(fs.readFileSync(
-      path.join(__dirname, 'tools', 'keys.json'), 'utf8'));
-    const dsDangling = Object.entries(dsTable).filter(([, target]) => !(target in dsFiles.de));
-    check('Kein Eintrag der Umbenennungstafel zeigt ins Leere',
-      dsDangling.length === 0, dsDangling.map(([k]) => k).slice(0, 6).join(' · ') || 'keiner');
-
     const dsCounts = Object.fromEntries(['de', 'en', 'tr']
       .map(c => [c, Object.keys(dsFiles[c]).length]));
     check('Die drei Dateien tragen gleich viele Schluessel',
@@ -380,16 +370,6 @@ async function check0311() {
       ['en', 'tr'].every(c => JSON.stringify(Object.keys(dsFiles[c])) ===
                               JSON.stringify(Object.keys(dsFiles.de))),
       'Folge geprueft');
-
-    /* tools/gleichlaut.js vergleicht zwei Staende; ein Lauf hat nur einen, daher
-       wird nur die Datei geprueft. */
-    const dsTool = path.join(__dirname, 'tools', 'gleichlaut.js');
-    check('Die Gleichlautprobe liegt als Werkzeug daneben',
-      fs.existsSync(dsTool), 'tools/gleichlaut.js');
-    const dsToolText = fs.existsSync(dsTool) ? fs.readFileSync(dsTool, 'utf8') : '';
-    check('Und sie nennt ihre eigene Blindstelle — sie fuehrt den Code nicht aus',
-      /WOFUER SIE BLIND IST/.test(dsToolText) && /FUEHRT DEN CODE NICHT AUS/.test(dsToolText),
-      dsToolText ? 'Blindstelle benannt' : 'Datei fehlt');
   }
 }
 
@@ -410,7 +390,7 @@ async function check0312() {
   /* Platzhalter entfernen, bevor Woerter geprueft werden. */
   const egBare = (v) => String(v).replace(/\{[A-Za-z0-9_]+\}/g, ' ');
 
-  group('Englisch sitzt — 0.31.2');
+  group('Englisch sitzt');
   {
     const egCounts = Object.fromEntries(['de', 'en', 'tr']
       .map(c => [c, Object.keys(egFiles[c]).length]));
@@ -483,7 +463,7 @@ async function check0312() {
     check(`Zusage 6: kein englischer Wert ab ${EG_LONG_FROM} Zeichen ist mehr als ${EG_LONG_MAX}x so lang wie sein deutscher`,
       egTooLong.length === 0, egTooLong.slice(0, 8).join(' · ') || 'keiner');
 
-    const EG_SHORTHAND = /\b(?:z\. ?B\.|bzw\.|usw\.|ggf\.|u\. ?a\.|vgl\.|Nr\.|ca\.|e\.g\.|i\.e\.|etc\.|approx\.)/g;
+    const EG_SHORTHAND = /\b(?:z\.\s?B\.|bzw\.|usw\.|ggf\.|u\. ?a\.|vgl\.|Nr\.|ca\.|e\.g\.|i\.e\.|etc\.|approx\.)/g;
     const egSentences = (v) => (egBare(String(v).replace(EG_SHORTHAND, 'x'))
       .match(/[.!?](?=\s|$)/g) || []).length;
     check('Der Satzzaehler sieht die Abkuerzung nicht als Satzende',
@@ -544,7 +524,7 @@ async function check0313() {
   /* Platzhalter entfernen; `{thing}` ist das Vokabelwort des Betreibers. */
   const tgBare = (v) => String(v).replace(/\{[A-Za-z0-9_]+\}/g, ' ');
 
-  group('Tuerkisch sitzt — 0.31.3');
+  group('Tuerkisch sitzt');
   {
     const tgCounts = Object.fromEntries(['de', 'en', 'tr']
       .map(c => [c, Object.keys(tgFiles[c]).length]));
@@ -643,7 +623,7 @@ async function check0313() {
     check(`Zusage 6: kein tuerkischer Wert ab ${TR_LONG_FROM} Zeichen ist mehr als ${TR_LONG_MAX}x so lang wie sein deutscher`,
       tgTooLong.length === 0, tgTooLong.slice(0, 8).join(' · ') || 'keiner');
 
-    const TR_SHORTHAND = /(?:z\. ?B\.|bzw\.|usw\.|ggf\.|u\. ?a\.|vgl\.|Nr\.|ca\.|örn\.|vb\.|bkz\.)/g;
+    const TR_SHORTHAND = /(?:z\.\s?B\.|bzw\.|usw\.|ggf\.|u\. ?a\.|vgl\.|Nr\.|ca\.|örn\.|vb\.|bkz\.)/g;
     const tgSentences = (v) => (tgBare(String(v).replace(TR_SHORTHAND, 'x'))
       .match(/[.!?](?=\s|$)/g) || []).length;
     check('Der Satzzaehler sieht die Abkuerzung nicht als Satzende — auch die tuerkische',
@@ -666,7 +646,7 @@ async function check0313() {
       ['reportOne', 'reportMany'], ['taskOne', 'taskMany'], ['ratingOne', 'ratingMany']];
     const tgSamePair = TR_VOC_PAIRS.filter(([one, many]) =>
       tgFiles.tr['vocabulary.' + one] === tgFiles.tr['vocabulary.' + many]);
-    check('Zusage 9: die fuenf Vokabelpaare tragen auf Tuerkisch verschiedene Woerter — seit 0.31.4',
+    check('Zusage 9: die fuenf Vokabelpaare tragen auf Tuerkisch verschiedene Woerter',
       tgSamePair.length === 0 && TR_VOC_PAIRS.length === 5,
       tgSamePair.map(([o]) => `${o}: ${tgFiles.tr['vocabulary.' + o]}`)
         .join(' · ') || 'alle fuenf verschieden');
@@ -722,7 +702,7 @@ async function check0313() {
     const tgStillPlural = TR_COUNTED_PAIRS.filter(([, many]) =>
       // „ses dosyaları“: bei zusammengesetzten Woertern folgt der Mehrzahl das Possessivsuffix.
       new RegExp(`[${TR_LETTERS}]*(?:ler|lar)[ıi]?$`).test(String(tgFiles.tr[many])));
-    check('Und die sieben Paare tragen ihre Mehrzahl — seit 0.31.4 an der richtigen Stelle gelesen',
+    check('Und die sieben Paare tragen ihre Mehrzahl, an der richtigen Stelle gelesen',
       tgStillPlural.length === 7 && tgPairsInCode.size === 7,
       `${tgStillPlural.length} von 7 · im Quelltext ${tgPairsInCode.size} Paare: ${[...tgPairsInCode].join(' ')}`);
     check('Und das Vokabelpaar an derselben Stelle traegt zwei Woerter — `counted()` nimmt dort die Einzahl',
@@ -789,7 +769,7 @@ async function check0314() {
      Mehrzahl mit Besitzendung. */
   const anPlural = (w) => new RegExp(`[${AN_LETTERS}]*(?:ler|lar)(?:i|ı)?$`).test(String(w));
 
-  group('Nach einer Zahl die Einzahl — 0.31.4');
+  group('Nach einer Zahl die Einzahl');
   {
     /* Bei `_afterNumber: plural` ruft counted() plural() mit denselben Argumenten. */
     const anDeEn = ['de', 'en'].filter(c => anFiles[c]._afterNumber !== 'plural');

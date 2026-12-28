@@ -136,9 +136,9 @@ async function run() {
     tlPackages.every(p => p?.version === tlPackages[0]?.version && p?.title === tlPackages[0]?.title
       && Array.isArray(p?.criteria) && p.criteria.length === tlPackages[0]?.criteria?.length),
     JSON.stringify(tlPackages.map(p => [p?.version, p?.criteria?.length])));
-  // 23: EXCHANGE_FORMAT in server.js.
+  // 24: EXCHANGE_FORMAT in server.js.
   check('Und jeder Teil traegt die Formatnummer des vollen Exports',
-    tlPackages.every(p => p?.version === 23), JSON.stringify(tlPackages.map(p => p?.version)));
+    tlPackages.every(p => p?.version === 24), JSON.stringify(tlPackages.map(p => p?.version)));
   check('Zusammen tragen die Teile jeden Eintrag genau einmal',
     tlPackages.reduce((n, p) => n + (p?.items?.length || 0), 0) === 6 &&
     new Set(tlPackages.flatMap(p => (p?.items || []).map(i => i.title))).size === 6,
@@ -384,15 +384,15 @@ async function run() {
     check('Er sagt, dass EINMAL bestätigt wird',
       /Einmal bestätigen, dann/.test(tzEverything), 'Knopftext');
     check('Und dass danach jeder Teil selbst geladen wird',
-      /danach jeden\s+Teil einzeln laden/.test(tzEverything), 'Satz über dem Knopf');
-    check('Der Satz darüber sagt, was vorher abgefragt wird — 0.22.0',
+      /danach jeden\s+Teil einzeln herunterladen/.test(tzEverything), 'Satz über dem Knopf');
+    check('Der Satz darüber sagt, was vorher abgefragt wird',
       /Vor dem Export (?:wird|werden) einmal das\s+Passwort/.test(tzEverything), 'Grundsatz');
 
     tzS.stop();
     fs.rmSync(tzDir, { recursive: true, force: true });
   }
 
-  group('Die Anzeige zieht nach — 0.12.3');
+  group('Die Anzeige zieht nach');
 
 
   /* --- Nur zeichnen, was zu sehen ist --- */
@@ -516,7 +516,7 @@ async function run() {
   fzW.close();
 
   /* jsdom rechnet kein Layout; gezaehlt werden Zeilen im Aufbau, nicht Hoehen. */
-  group('Die Filterleiste wird kuerzer — 0.13.0');
+  group('Die Filterleiste wird kuerzer');
 
   const flDom = buildDom(JSDOM, { tags: [
     { id: 41, name: 'Alu', usage_count: 3 }, { id: 42, name: 'Stahl', usage_count: 2 }] });
@@ -597,7 +597,7 @@ async function run() {
     !!flFullPill && !flFullPill.classList.contains('blank'), flFullPill?.className);
   flFreshW.close();
 
-  group('Die Kategoriezeile lernt die Mehrzahl — 0.13.0');
+  group('Die Kategoriezeile lernt die Mehrzahl');
 
   const kmCategory = [{ id: 21, name: 'Werkzeug', usage_count: 2 },
                  { id: 22, name: 'Material', usage_count: 1 }];
@@ -748,7 +748,7 @@ async function run() {
   check('Und der neue Abstand ist wirklich kleiner als der alte',
     Number((ruleAnm.match(/calc\((\d+)px/) || [0, 99])[1]) < 26, ruleAnm);
 
-  group('Die Beschriftungen stehen oben — 0.13.1');
+  group('Die Beschriftungen stehen oben');
 
   /* Erst ein gewaehlter Tag erzeugt .frow-right; „mehr" fehlt in jsdom, weil
      limitCloud() ohne Hoehen aussteigt. */
@@ -776,7 +776,7 @@ async function run() {
   // Ohne Umbruch ragte die Zeile bei grosser Schrift ueber den Rand.
   check('Die Zeile bricht weiterhin um',
     /flex-wrap: wrap/.test(obFrow[0] || ''), obFrow[0] || '(keine Regel)');
-  check('Der schmale Schirm behaelt seine eigene Anordnung — seit 0.28.1 ein Raster',
+  check('Der schmale Schirm behaelt seine eigene Anordnung — ein Raster',
     /display: grid/.test(obFrow[1] || '')
     && /grid-template-columns: auto minmax\(0, 1fr\)/.test(obFrow[1] || '')
     && !/flex-direction: column/.test(obFrow[1] || ''), obFrow[1] || '(keine Regel)');
@@ -785,7 +785,7 @@ async function run() {
   check('Keine der Zeilen bessert die Ausrichtung mit einer Zahl nach',
     obAfter.length === 0, obAfter.map(r => regel123(r)).join(' | ') || '(keine)');
 
-  group('Der angepinnte Rahmen schliesst — 0.13.2');
+  group('Der angepinnte Rahmen schliesst');
 
   /* Ohne Art und Anpinnung am selben Kasten traefe keine der Regeln darunter zu. */
   const arSource = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
@@ -828,7 +828,7 @@ async function run() {
     css123.indexOf('.cmt.pinned {') > css123.indexOf('.cmt.report {'),
     `pinned bei ${css123.indexOf('.cmt.pinned {')}, bericht bei ${css123.indexOf('.cmt.report {')}`);
 
-  group('Die Aussage an der Marke — 0.14.0');
+  group('Die Aussage an der Marke');
 
   /* userCount: bei mehreren Zugaengen steht der Name in der Aussage, bei
      einem nicht. */
@@ -1010,7 +1010,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Die Sternreihe steht auf einer Linie — 0.14.0');
+  group('Die Sternreihe steht auf einer Linie');
 
   const slDom = buildDom(JSDOM, { hash: '#/item/1',
     settings: { filters: null, userCount: 3, isAdmin: true } });
@@ -1031,7 +1031,7 @@ async function run() {
   check('Der Kasten der Kriterienliste traegt das Raster',
     slBox?.classList.contains('rlist'), JSON.stringify(slBox?.className));
   const slChildren = slRows.map(z => [...z.children].map(k => k.className));
-  check('Jede Zeile haengt Name, Sterne, Zahl und Ruecksetzer als vier direkte Kinder — 0.22.0',
+  check('Jede Zeile haengt Name, Sterne, Zahl und Ruecksetzer als vier direkte Kinder',
     slChildren.every(k => k.length === 4 && k[0] === 'rname' && k[1] === 'racts' && k[2] === 'ravg' && k[3] === 'rreset-cell'),
     JSON.stringify(slChildren));
   check('Die Zahl steckt ausdruecklich NICHT mehr in den Sternen',
@@ -1081,7 +1081,7 @@ async function run() {
     !/zeile\.className = 'vote-row'[\s\S]{0,600}ravg/.test(arSource),
     'ravg taucht in der Stimmliste auf');
 
-  group('Die Sternzeile — 0.21.0');
+  group('Die Sternzeile: Ruecksetzer');
 
   {
     const szDom = buildDom(JSDOM, { hash: '#/item/1',
@@ -1096,7 +1096,7 @@ async function run() {
     await until(szNull.w, detailReady, 2000, 'die Detailansicht');
     const szNullRows = [...szNull.w.document.querySelectorAll('#ratings .rrow')];
 
-    check('Der Ruecksetzer steht in jeder Sternzeile mit Ruecksetzer im Dokument — 0.22.0',
+    check('Der Ruecksetzer steht in jeder Sternzeile mit Ruecksetzer im Dokument',
       szRows.length === 3 && szRows.every(z => !!z.querySelector('.rreset-cell .rreset')),
       JSON.stringify(szRows.map(z => !!z.querySelector('.rreset-cell .rreset'))));
     /* Unsichtbar ueber die Klasse blank mit `visibility`, nicht ueber `hidden`,
@@ -1113,7 +1113,7 @@ async function run() {
     check('Und die Regel nimmt ihm die Sichtbarkeit, nicht seinen Platz',
       /visibility: hidden/.test(szRule) && !/display: none/.test(szRule),
       szRule || '(keine Regel)');
-    check('Es ist ein runder Knopf von 26 Bildpunkten — 0.22.0',
+    check('Es ist ein runder Knopf von 26 Bildpunkten',
       /width: 26px; height: 26px; border-radius: 50%/.test(regel123('.rreset')), regel123('.rreset') || '(keine Regel)');
     /* 32 px wie bei den uebrigen Kreuzen. */
     check('Auf Beruehrungsgeraeten ist die Trefflaeche mindestens 32 Bildpunkte',
@@ -1154,7 +1154,7 @@ async function run() {
     check('Die Kopfzeile traegt keinen Knopf zum Zuruecksetzen mehr',
       !szDoc.getElementById('reset-r') && !szDoc.querySelector('[id$="reset-r"]'),
       JSON.stringify(szDoc.getElementById('reset-r')?.textContent));
-    check('Und der Knopf des Admins heisst in beiden Koepfen „Wer?" — 0.30.0',
+    check('Und der Knopf des Admins heisst in beiden Koepfen „Wer?"',
       szDoc.getElementById('rwho')?.textContent.trim() === 'Wer?' &&
       szDoc.getElementById('pwho')?.textContent.trim() === 'Wer?',
       JSON.stringify([szDoc.getElementById('rwho')?.textContent,
@@ -1176,7 +1176,7 @@ async function run() {
     szDom.w.close(); szNull.w.close();
   }
 
-  group('Zwei Kaesten in der Oberflaeche — 0.21.0');
+  group('Zwei Kaesten in der Oberflaeche');
 
   {
     const zkPhases = ['after', 'after', 'before'];
@@ -1496,11 +1496,11 @@ async function run() {
     if (zkField()) { zkField().value = 'potential'; zkField().onchange(); }
     await until(zkUeb.w, (x) => /^potential_/.test(x.eval('state.filters.sort')) && openRequests(x) === 0,
       2000, 'die Sortierung nach Potenzial');
-    check('Nach Potenzial sortiert steht der ganze Bestand da — 0.32.1',
+    check('Nach Potenzial sortiert steht der ganze Bestand da',
       equal(zkTitle(), ['Geprueft', 'Idee', 'Blanko']), JSON.stringify(zkTitle()));
     check('Nach Potenzial absteigend stehen Eintraege ohne Zahl hinten',
       zkTitle()[zkTitle().length - 1] === 'Blanko', JSON.stringify(zkTitle()));
-    check('Und der Umschalter daneben nennt die geltende Richtung — 0.28.1',
+    check('Und der Umschalter daneben nennt die geltende Richtung',
       D.sortWords(zkUeb.w, 'f-sort-dir') === 'hoch → niedrig', JSON.stringify(D.sortWords(zkUeb.w, 'f-sort-dir')));
     const zkSortVor = zkUeb.w.eval('state.filters.sort');
     D.flipSort(zkUeb.w, 'f-sort-dir');
@@ -1508,12 +1508,12 @@ async function run() {
       2000, 'die umgedrehte Sortierung');
     check('Und aufsteigend ebenfalls',
       zkTitle()[zkTitle().length - 1] === 'Blanko', JSON.stringify(zkTitle()));
-    check('Und der Umschalter nennt danach die andere Richtung — 0.28.1',
+    check('Und der Umschalter nennt danach die andere Richtung',
       D.sortWords(zkUeb.w, 'f-sort-dir') === 'niedrig → hoch', JSON.stringify(D.sortWords(zkUeb.w, 'f-sort-dir')));
     zkUeb.w.close();
   }
 
-  group('Das Raster der Kriterienliste zaehlt seine Zellen — 0.17.0');
+  group('Das Raster der Kriterienliste zaehlt seine Zellen');
 
   /* Spaltenzahl der spezifischsten `.rlist`-Regel fuer diese Klassen, aus
      style.css gelesen. */
@@ -1579,7 +1579,7 @@ async function run() {
       `${JSON.stringify(rzCells)} Zellen gegen ${rzColumns} Spalten`);
     /* Sonst bliebe die Zeile darueber gruen, auch wenn die Durchschnittsspalte
        in beiden Lagen fehlte. */
-    check(`Bei ${word} sind es ${howMany > 1 ? 'vier' : 'drei'} Zellen — 0.22.0`,
+    check(`Bei ${word} sind es ${howMany > 1 ? 'vier' : 'drei'} Zellen`,
       rzCells[0] === (howMany > 1 ? 4 : 3), `${rzCells[0]}`);
     check(`Die Klasse „no-average" steht bei ${word} ${howMany > 1 ? 'nicht' : ''} da`.replace('  ', ' '),
       rzClasses.includes('no-average') === (howMany === 1), JSON.stringify(rzClasses));
@@ -1607,7 +1607,7 @@ async function run() {
 
   /* jsdom misst keine Breiten und Hoehen; geprueft werden die Regeln in
      style.css. */
-  group('Zwei Masse vom echten Geraet — 0.17.0');
+  group('Zwei Masse vom echten Geraet');
 
   /* Gegenprobe fuer withoutMedia. */
   check('Der Leser trennt Medienabfragen wirklich ab',
@@ -1672,7 +1672,7 @@ async function run() {
     !/max-content/.test(azSitz) && !/max-content/.test(azTime),
     `${azSitz} | ${azTime}`);
 
-  group('Das Feld steht nur, wo etwas fehlt — 0.15.1');
+  group('Das Feld steht nur, wo etwas fehlt');
 
   const fsBuild = async (rejected, reason) => {
     const d = buildDom(JSDOM, { hash: '#/item/1',

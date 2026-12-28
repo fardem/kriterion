@@ -8,6 +8,10 @@ module.exports = (function (__dirname, require) {
 /* Muss vor jedem require stehen: auth.js und mail.js lesen den Pruefschalter beim
    Laden. */
 process.env.KRITERION_TESTBENCH = 'pruefstand:scrypt=1024:mail=40:brake=10';
+/* Zertifikat und Schluessel des SMTP-Empfaengers, selbst signiert fuer 127.0.0.1 bis 2126;
+   die gestarteten Server lesen es beim Start und vertrauen ihm. */
+const SMTP_PEM = nodePath.join(ROOT, 'test', 'smtp.pem');
+process.env.NODE_EXTRA_CA_CERTS = SMTP_PEM;
 
 const fs = require('fs');
 const os = require('os');
@@ -260,20 +264,60 @@ const LANGUAGE_BASE = 6140;
 const LANGUAGE_WIDTH = 2;
 let smtpPort = SMTP_BASE;
 const SMTP_CASES = [];
+/* 'fehler' lehnt nach der Mail mit 550 ab, 'unbekannt' den Empfaenger, 'abgewiesen' die Anmeldung,
+   'klartext' bietet kein STARTTLS an; diese vier und 'ok' lassen sich ueber state.kind wechseln. */
 function smtpEmpfaenger(kind = 'ok') {
-  const net = require('net');
+  const net = require('net'), tls = require('tls');
+  const pem = fs.readFileSync(SMTP_PEM);
   const port = (smtpPort++) + PORT_OFFSET;
-  const post = [];
+  const post = [], seen = [];
   /* server.close() wartet auf das Ende aller offenen Verbindungen; stop() beendet
      sie vorher. */
   const wires = new Set();
+  const converse = (sock, secured) => {
+    let inData = false, buffer = '', mail = '';
+    const onData = d => {
+      buffer += d.toString();
+      let i;
+      while ((i = buffer.indexOf('\r\n')) >= 0) {
+        const row = buffer.slice(0, i); buffer = buffer.slice(i + 2);
+        if (inData) {
+          if (row === '.') {
+            inData = false; post.push(mail); mail = '';
+            sock.write(state.kind === 'fehler' ? '550 abgelehnt\r\n' : '250 angenommen\r\n');
+          } else {
+            // Die Punktverdopplung des Protokolls rueckgaengig machen, wie jeder Empfaenger.
+            mail += (row.startsWith('..') ? row.slice(1) : row) + '\n';
+          }
+          continue;
+        }
+        const b = row.toUpperCase();
+        seen.push({ secured, row });
+        if (b.startsWith('EHLO') || b.startsWith('HELO'))
+          sock.write(`250-kriterion-probe\r\n${secured || state.kind === 'klartext' ? '' : '250-STARTTLS\r\n'}250 AUTH PLAIN LOGIN\r\n`);
+        else if (b === 'STARTTLS' && state.kind === 'klartext') sock.write('502 kein STARTTLS\r\n');
+        else if (b === 'STARTTLS' && !secured) {
+          sock.removeListener('data', onData);
+          sock.write('220 los\r\n');
+          const safe = new tls.TLSSocket(sock, { isServer: true, key: pem, cert: pem });
+          safe.on('error', () => {});
+          return converse(safe, true);
+        }
+        else if (b.startsWith('AUTH')) sock.write(state.kind === 'abgewiesen' ? '535 falsches Passwort\r\n' : '235 angemeldet\r\n');
+        else if (b.startsWith('RCPT') && state.kind === 'unbekannt') sock.write(`550 5.1.1 ${row.slice(8)} unbekannt\r\n`);
+        else if (b.startsWith('DATA')) { inData = true; sock.write('354 los\r\n'); }
+        else if (b.startsWith('QUIT')) { sock.write('221 tschuess\r\n'); sock.end(); }
+        else sock.write('250 ok\r\n');
+      }
+    };
+    sock.on('data', onData);
+  };
   const server = net.createServer(sock => {
     wires.add(sock);
     sock.on('close', () => wires.delete(sock));
     sock.on('error', () => {});
     if (kind === 'abbruch') return sock.destroy();
     if (kind === 'stumm') return;
-    let inData = false, buffer = '', mail = '';
     sock.write('220 kriterion-probe ESMTP\r\n');
     if (kind === 'schweigt') return;
     if (kind === 'troepfelt') {
@@ -283,32 +327,10 @@ function smtpEmpfaenger(kind = 'ok') {
       sock.on('close', () => clearInterval(drop));
       return;
     }
-    sock.on('data', d => {
-      buffer += d.toString();
-      let i;
-      while ((i = buffer.indexOf('\r\n')) >= 0) {
-        const row = buffer.slice(0, i); buffer = buffer.slice(i + 2);
-        if (inData) {
-          if (row === '.') {
-            inData = false; post.push(mail); mail = '';
-            sock.write(kind === 'fehler' ? '550 abgelehnt\r\n' : '250 angenommen\r\n');
-          } else {
-            // Die Punktverdopplung des Protokolls rueckgaengig machen, wie jeder Empfaenger.
-            mail += (row.startsWith('..') ? row.slice(1) : row) + '\n';
-          }
-          continue;
-        }
-        const b = row.toUpperCase();
-        if (b.startsWith('EHLO') || b.startsWith('HELO')) sock.write('250-kriterion-probe\r\n250 AUTH PLAIN LOGIN\r\n');
-        else if (b.startsWith('AUTH')) sock.write('235 angemeldet\r\n');
-        else if (b.startsWith('DATA')) { inData = true; sock.write('354 los\r\n'); }
-        else if (b.startsWith('QUIT')) { sock.write('221 tschuess\r\n'); sock.end(); }
-        else sock.write('250 ok\r\n');
-      }
-    });
+    converse(sock, false);
   });
   server.listen(port, '127.0.0.1');
-  const state = { base: SMTP_BASE, port, server, kind };
+  const state = { base: SMTP_BASE, port, server, kind, seen };
   SMTP_CASES.push(state);
   // Rumpf dekodiert wie bei einem Empfaenger; nur so laesst sich nach dem Link suchen.
   state.letters = () => post.map(raw => {
@@ -859,6 +881,19 @@ async function mainServerReady() {
   await call('POST', '/api/login', { user: USER, password: PASSWORD });
 }
 
+/* Ob .dockerignore `file` aus dem Bau haelt: die letzte passende Zeile gilt, ein Muster trifft auch
+   alles unter seinem Ordner, `!` laesst wieder zu. */
+function dockerIgnored(text, file) {
+  let out = false;
+  for (const raw of text.split('\n').map(z => z.trim())) {
+    if (!raw || raw.startsWith('#')) continue;
+    const pattern = raw.replace(/^!/, '').split(/(\*\*\/?|\*)/).map(t => (t === '**/' ? '(?:.*/)?' : t === '**' ? '.*'
+      : t === '*' ? '[^/]*' : t.replace(/[.+^${}()|[\]\\]/g, '\\$&'))).join('');
+    if (new RegExp(`^${pattern}(?:/|$)`).test(file)) out = !raw.startsWith('!');
+  }
+  return out;
+}
+
 function benchFiles() {
   const wo = path.join(__dirname, 'test');
   const module = fs.existsSync(wo)
@@ -998,7 +1033,7 @@ return {
   smtpEmpfaenger, READY_TRIES, READY_STEP, readyFailure, startFurtherServer,
   call, names, confirmNeeded, includingShare, callF, shareMain,
   csrfFor, withCsrf, jar, sendFiles, testMp4, F_ROUTES, writingRoutes, F_READ_ROUTES, readingRoutes,
-  leftovers, sweepLeftovers, parentOf, ourOwn, benchFiles,
+  leftovers, sweepLeftovers, parentOf, ourOwn, benchFiles, dockerIgnored,
   /* was sich waehrend des Laufs aendert und deshalb nicht zerlegt werden darf */
   get cookie() { return cookie; },
   set cookie(v) { cookie = v; },

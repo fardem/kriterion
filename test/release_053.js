@@ -128,8 +128,8 @@ async function run() {
     back.status === 200 && back.content?.kind === 'file' && bBack?.author?.name === 'zweit' &&
     bBack?.created_at === bFile.created_at && !inDb(d => d.prepare('SELECT 1 FROM trash WHERE id = ?').get(row?.id ?? 0)),
     `${back.status} ${JSON.stringify(bBack?.author)} ${bBack?.created_at}`);
-  check('Der geloeschte Ordner entsteht neu mit seinem Namen, die Datei liegt darin',
-    folders.some(f => f.name === 'Ordner 1' && f.id !== folderOne && f.id === bBack?.folder), JSON.stringify(folders));
+  check('Der geloeschte Ordner entsteht neu mit Namen und Nummer, die Datei liegt darin',
+    folders.some(f => f.name === 'Ordner 1' && f.id === folderOne && f.id === bBack?.folder), JSON.stringify(folders));
   check('Inhalt, Standbild und „Bearbeiten durch alle“ sind wieder da; der Name auf der Platte bleibt',
     equal([...(await raw('owner', bBack?.id))], [...content.B]) && diskName(bBack?.id) === bDisk &&
     inDb(d => d.prepare('SELECT duration FROM attachment_stills WHERE attachment_id = ?').get(bBack?.id ?? 0)?.duration) === 12.5 &&
@@ -168,7 +168,7 @@ async function run() {
     const offered = await as('owner', 'GET', `/api/items/${y2}/deleted-files`);
     check('Ohne Eintrag: 404; nach dem Wiederherstellen des Eintrags erscheint die Datei an ihm',
       lost.status === 404 && lost.content?.error === deText('server.fileEntryGone', { entryOne: 'Eintrag' }) &&
-      y2 && y2 !== y &&
+      y2 === y &&
       equal((offered.content?.trash || []).map(z => z.filename), ['G.txt']), `${lost.status} ${y2}`);
     const got = await as('owner', 'POST', `/api/items/${y2}/deleted-files`, { trash: [orphan?.id] });
     check('„Gelöschte Dateien …“ holt sie aus dem Papierkorb zurueck',
@@ -291,8 +291,8 @@ async function run() {
     const w2 = (await as('owner', 'POST', `/api/trash/${entryRow?.id}/restore`)).content?.itemId;
     const o = (await as('owner', 'GET', `/api/items/${w2}/deleted-files`)).content || {};
     const fOffer = (o.backups || []).find(f => f.filename === 'F.txt');
-    check('Nach dem Papierkorb traegt der Eintrag eine neue Nummer; Anlagedatum und Titel finden ihn im Backup',
-      w2 && w2 !== w && fOffer?.backup === third, `${w} ${w2} ${JSON.stringify(o.backups)}`);
+    check('Nach dem Papierkorb traegt der Eintrag seine Nummer; das Backup nennt seine Datei',
+      w2 === w && fOffer?.backup === third, `${w} ${w2} ${JSON.stringify(o.backups)}`);
     fill(w2);
     const full = await as('owner', 'POST', `/api/items/${w2}/deleted-files`, { backup: [{ name: third, file: fOffer?.file }] });
     unfill(w2);
@@ -680,14 +680,14 @@ async function run() {
   group('Das CHANGELOG ist englisch und kurz');
   {
     const log = read('CHANGELOG.md');
-    check('Hoechstens 1.500 Zeilen, Keep a Changelog auf Englisch, keine deutschen Abschnitte',
-      log.split('\n').length <= 1500 && /keepachangelog\.com\/en\/1\.1\.0\//.test(log) &&
+    check('Hoechstens 600 Zeilen, Keep a Changelog auf Englisch, keine deutschen Abschnitte',
+      log.split('\n').length <= 600 && /keepachangelog\.com\/en\/1\.1\.0\//.test(log) &&
       !/^### (Hinzugefügt|Geändert|Behoben|Entfernt)/m.test(log), `${log.split('\n').length} Zeilen`);
-    const older = ((log.match(/^## Older versions — 0\.10\.0 to 0\.41\.0\n\n((?:- 0\.[1-4]\d\.\d+: .*\n)+)/m) || [])[1] || '')
-      .split('\n').filter(Boolean);
-    check('Ab 0.41.1 behaelt jede Version Ueberschrift und Fingerprint, 0.10.0 bis 0.41.0 stehen je in einer Zeile: 62 Abschnitte',
-      (log.match(/^## /gm) || []).length === 62 && (log.match(/^Fingerprint `/gm) || []).length === 45 && older.length === 88,
-      `${(log.match(/^## /gm) || []).length} / ${(log.match(/^Fingerprint `/gm) || []).length} / ${older.length}`);
+    const own = [...log.matchAll(/^## \[([\d.]+)\]/gm)].map(m => m[1]);
+    const between = [...log.matchAll(/^- (0\.\d+\.\d+): /gm)].map(m => m[1]);
+    check('Zuoberst die Version aus package.json; Abschnitte mit Fingerprint nur fuer veroeffentlichte, 0.42.0 bis 0.61.0 je eine Zeile',
+      own.length >= 6 && own[0] === JSON.parse(read('package.json')).version && own.at(-1) === '0.41.1' && own.at(-2) === '0.62.0' && (log.match(/^Fingerprint `/gm) || []).length === own.length &&
+      between.length === 40 && between[0] === '0.61.0' && between.at(-1) === '0.42.0', `${own.join(' ')} · ${between.length}`);
     const long = log.split('\n').filter(z => z.startsWith('- ') && z.length > 180);
     check('Jeder Punkt hat hoechstens 180 Zeichen', long.length === 0, long.map(z => `${z.length}: ${z.slice(0, 60)}`).join(' · '));
   }

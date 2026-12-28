@@ -176,7 +176,7 @@ async function run() {
   const exportedFiles = (exported?.items || []).flatMap(it => it.attachments || []);
   const clipOut = exportedFiles.find(a => a.filename === 'clip.mp4');
   check('Der Export (Format 22) traegt Standbild und Dauer',
-    exported?.version === 23 && clipOut?.duration === 42 && !!clipOut?.still_base64 &&
+    exported?.version === 24 && clipOut?.duration === 42 && !!clipOut?.still_base64 &&
     exportedFiles.filter(a => /\.(txt|avi)$/.test(a.filename)).every(a => !Object.keys(a).some(k => /^still|^duration$/.test(k))),
     `${exported?.version} ${exportedFiles.map(a => Object.keys(a).join('+')).join(' ')}`);
   await B.stop();

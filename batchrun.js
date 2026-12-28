@@ -81,8 +81,8 @@ async function backfillThumbnails(rows) {
 async function refreshTiles(rows) {
   const status = { running: true, total: rows.length, done: 0,
                   checked: 0, renewed: 0, skipped: 0, grown: 0 };
-  const get = db.prepare(
-    'SELECT data, thumb, medium, kind, focus_x, focus_y, zoom FROM photos WHERE id = ?');
+  // Ohne data und medium: der Lauf liest bei jedem Start jede Zeile, erneuert aber selten eine.
+  const get = db.prepare('SELECT thumb FROM photos WHERE id = ?');
   for (const { id } of rows) {
     try {
       const z = get.get(id);
@@ -90,7 +90,7 @@ async function refreshTiles(rows) {
       if (z && z.thumb) {
         status.checked++;
         if (await isUncropped(z.thumb)) {
-          const grown = await refreshRow(id, z);
+          const grown = await refreshRow(id, wholeRow(id));
           if (grown === null) status.skipped++;
           else { status.renewed++; status.grown += grown; }
         }
@@ -111,11 +111,14 @@ async function refreshTiles(rows) {
     `${status.grown} bytes more.`);
 }
 
+const wholeRow = (id) => db.prepare(
+  'SELECT data, thumb, medium, kind, focus_x, focus_y, zoom FROM photos WHERE id = ?').get(id);
+
 // Liefert den Zuwachs von `thumb` in Bytes, oder null, wenn nichts geschrieben wurde.
 const writeBoth = db.prepare('UPDATE photos SET thumb = ?, medium = ? WHERE id = ?');
 const writeTile = db.prepare('UPDATE photos SET thumb = ? WHERE id = ?');
 async function refreshRow(id, z) {
-  const source = sourceFrom(z);
+  const source = z && sourceFrom(z);
   if (!source) return null;
   const v = await makeVariants(source, cropFrom(z));
   if (!v.thumb) return null;
@@ -127,9 +130,7 @@ async function refreshRow(id, z) {
 // Aufgabe `crop`: eine Zeile, nach dem Speichern eines Ausschnitts.
 async function refreshOneTile(rows) {
   const id = rows && rows[0] && rows[0].id;
-  const z = id ? db.prepare(
-    'SELECT data, thumb, medium, kind, focus_x, focus_y, zoom FROM photos WHERE id = ?')
-    .get(id) : null;
+  const z = id ? wholeRow(id) : null;
   let ok = false;
   if (z) {
     try { ok = await refreshRow(id, z) !== null; }
@@ -152,7 +153,7 @@ function checkDatabase() {
 
 // Gibt freie Seiten an das Dateisystem zurueck.
 function reclaim() {
-  try { db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(TRUNCATE)'); } catch {}
+  try { db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(RESTART)'); } catch {}
 }
 
 (async () => {

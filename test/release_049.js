@@ -352,9 +352,9 @@ async function run() {
     /background: var\(--surface-2\)/.test(rule('.agroup')) && !/padding-left: 18px/.test(rule('.afolder-body')),
     `${rule('.agroup')} · ${rule('.afolder-body')}`);
   check('In der Liste stehen die Spalten fest, und Ansicht, Endung und Menue folgen der Klasse',
-    /--acols: 32px minmax\(0, 1fr\)/.test(rule('.alist')) && /grid-template-columns: var\(--acols\)/.test(rule('.alist .aface')) &&
+    /--acols: 32px minmax\(7rem, 1fr\)/.test(rule('.alist')) && /grid-template-columns: var\(--acols\)/.test(rule('.alist .aface')) &&
     /display: none/.test(rule('.akind, .asize, .adur, .adate, .afrom, .anote, .aadd .aname')) &&
-    /object-position: top/.test(rule('.apic img.adoc')), rule('.alist'));
+    /object-fit: contain/.test(rule('.apic img.adoc')), rule('.alist'));
   const docker = read('Dockerfile');
   const runtime = docker.slice(docker.lastIndexOf('\nFROM '));
   check('Das Image installiert die Schrift in der Laufzeit, ohne Empfehlungen und ohne Paketlisten',

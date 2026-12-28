@@ -27,9 +27,9 @@ the [README](README.md).
 
 ## Signing in
 
-Without signing in, only the public title is visible. Sessions expire after
-30 days. A link opened before signing in leads to its address afterwards. If a
-session ends while in use, the sign-in page names the reason.
+Without signing in, only the public title is visible. Sessions expire after 30
+days without use. A link opened before signing in leads to its address
+afterwards. If a session ends while in use, the sign-in page says so.
 
 After several failed attempts, the sign-in answers with a delay. After ten
 failed attempts from the same IP address, it is locked for a few minutes, even
@@ -49,7 +49,8 @@ supplied criteria are then named in this language.
 
 An invalid invitation or reset link (expired, used, wrong or account locked)
 always gives the same message: “This link is no longer valid. Please ask the
-admin for a new one.”
+admin for a new one.” Anyone already signed in is taken to the overview with a
+note.
 
 ### Second factor
 
@@ -66,11 +67,10 @@ Switch it on in “My account” under “Personal”, section “Second factor�
    without spaces.
 3. Enter the six-digit code and choose “Switch on”.
 
-After that, the sign-in asks for password and code. Each code is valid once;
-a code that was already used gets its own message, then wait for the next code
-in the app. The clocks may differ by half a minute. The code is also required when a reset
-link is used and before an export, an import, a role assignment or setting
-someone else's password.
+After that, the sign-in asks for password and code. Each code is valid once; a
+code that was already used gets its own message, then wait for the next code in
+the app. The clocks may differ by half a minute. The second confirmation and
+using a reset link also require the code.
 
 **Recovery codes:** When the second factor is switched on, eight codes appear.
 They are shown only once, and each one works once in place of an app code.
@@ -85,12 +85,14 @@ factor off on the server (README, “Commands on the server”).
 ### Second confirmation
 
 Before an export, an import, a role assignment, setting someone else's
-password, creating a link, deleting a user and saving the mail account,
-Kriterion asks the user for their password once more. The confirmation is
-valid once, only for this action and only in this session.
+password, creating a link, deleting a user, saving the mail account, deleting
+backups and converting existing images, Kriterion asks the user for their
+password once more. The confirmation is valid once, only for this action and
+only in this session.
 
 Not confirmed: locking and unlocking, creating a user, changes to the user's
-own account, the test email and everything on an entry.
+own account (saving asks for the password), the test email and everything on an
+entry.
 
 ## Users and roles
 
@@ -137,7 +139,8 @@ address, in “My account”.
   all sessions of the user end.
 - **Setting the password directly:** all sessions end at once.
 
-If nobody can get in any more, only the command on the server helps (README).
+Every new password makes the user's open invitation and reset links invalid. If
+nobody can get in any more, only the command on the server helps (README).
 
 ### Deleting a user
 
@@ -170,9 +173,11 @@ Steps:
 4. An admin approves it (role User, with an invitation link) or rejects it.
 5. The user sets their password through the invitation link.
 
-The answer to a request is always the same, whether the name is free or not.
-At most 20 requests wait at the same time. If mail delivery fails later, the
-switch stays on; the card shows a red line.
+The answer to a request is always the same, whether the name is free or not. At
+most 20 requests wait at the same time. If mail delivery fails later, the
+switch stays on; the card shows a red line. If a confirmation email fails, it
+names time and reason; the request counts towards the 20 until the next email
+succeeds, for 24 hours at most.
 
 ### Mail delivery
 
@@ -182,9 +187,10 @@ email.
 
 Only the owner admin sets up the mail account, in the “Mail delivery” card
 (Settings › Users). The dialog asks for provider (GMX, Web.de, Gmail, Strato,
-IONOS or “Own server”), username, password and sender address. For the
-presets, Kriterion supplies server, port and encryption. The password is never
-shown; an empty field leaves it unchanged.
+IONOS or “Own server”), username, password and sender address. For the presets,
+Kriterion supplies server, port and encryption. Email is only sent encrypted,
+with SSL/TLS or STARTTLS; a mail server without either does not work. The
+password is never shown; an empty field leaves it unchanged.
 
 If the test email fails, the card names known causes in one sentence, such as
 “Server or port is wrong”; the message of the mail server stands below in small
@@ -210,9 +216,10 @@ shown for copying.
 ### My sessions
 
 The card shows where the account is signed in, and “End all other sessions”
-ends all but the current one. Device and IP address are not stored. Each user
-sees only their own sessions. A new password in the “Password” card ends the
-other sessions; a new name or address in “My account” does not.
+ends all but the current one. The time after “last seen” may be up to five
+minutes old. Device and IP address are not stored. Each user sees only their
+own sessions. A new password in the “Password” card ends the other sessions; a
+new name or address in “My account” does not.
 
 ### Security log
 
@@ -221,7 +228,7 @@ to users and roles, passwords set, links created and used, export, import,
 backup and key changes. Not in it: contents of entries, IP addresses, browser
 identifiers.
 
-The views “All · Failed · Sign-ins · User · Second factor · Database” each
+The views “All · Failed · Sign-ins · Users · Second factor · Database” each
 show the 100 most recent rows. Names lead to the “Users” card. Rows are kept
 for 180 days and cannot be deleted before then.
 
@@ -272,16 +279,18 @@ server checks every change all the same.
 From the second account on, entry, comment and test day show their author.
 Links and files show who added them, including the author of the entry; the
 date appears on hover. The rating shows only the user's own value and the
-average; only the admin sees who rated how, through “Who rated”.
+average; only the admin sees who rated how, through “Who?”.
 
 ## Overview
 
 ### Search
 
-The search finds text in title, description, category, tags on the entry,
-tags on test days, link URLs, comments and the reason of a rejection. `/` jumps to the search field. Upper
-and lower case do not matter; `ß` and `ss` count as the same, and so do I, İ, ı
-and i. The search finds a category by its name in every language.
+The search finds text in title, description, category, tags on the entry, tags
+on test days, link URLs, comments and the reason of a rejection. Several words,
+up to ten, must all occur, but may be in different fields; text in quotation
+marks finds the exact phrase. `/` jumps to the search field. Upper and lower
+case do not matter; `ß` and `ss` count as the same, and so do I, İ, ı and i. The
+search finds a category by its name in every language.
 
 Each result tile shows below the title where the term was found, for example
 “comment: …recommended in Bellavista…”. The term is highlighted in the tile,
@@ -313,8 +322,8 @@ same first five letters. Entries sharing more words come first.
   potential. If the potential mode is off, only ★ is shown and
   untested entries drop out; so do the entries of a box without criteria.
   Without criteria, the group is missing.
-- **“Reset filters (n)”** appears in the sort row as soon as a filter is set.
-  The search term, the sort order and saved views stay.
+- **“Reset filters (n)”** appears in the sort row as soon as a filter is set,
+  and below “No matches”. The search term, the sort order and saved views stay.
 - **Sort order:** by last change, rating, potential, title, number of test
   days, average and last day score. The button next to it names the direction
   in words, for example “new → old”; a click reverses it. Entries without a
@@ -381,7 +390,7 @@ leads back.
 
 ### Messages
 
-A confirmation such as “Saved.” stays 2.6 to 8 seconds, depending on its
+A confirmation such as “Saved” stays 2.6 to 8 seconds, depending on its
 length. An error stays until ✕ closes it or the view changes. In a dialog, an
 error about a field is shown in red below it, for example when creating an
 entry or a folder. With a dialog open, messages are shown at the top.
@@ -390,8 +399,9 @@ entry or a folder. With a dialog open, messages are shown at the top.
 
 ### Photos and videos
 
-- Add them through the file picker, Ctrl+V or by dropping them on the field.
-  Ctrl+V takes only images.
+- Add them through the file picker, Ctrl+V or by dropping them on the left
+  column of the entry. Ctrl+V takes only images. Kriterion cannot read HEIC;
+  save it as JPEG first.
 - Photos up to 30 MB, videos (MP4, WebM, MOV) up to 20 MB, audio files up to
   50 MB. The owner admin sets the limits. The number of photos is not limited.
   If a video is too large but fits under the “File” limit, the message points
@@ -414,15 +424,15 @@ entry or a folder. With a dialog open, messages are shown at the top.
   changed.
 - The first item is the main image. Change the order by dragging the
   thumbnails.
-- Browse with ← → or the arrows. A click opens the full screen view. There, a
-  click on the picture shows the original at 100 %, and the clicked spot stays
-  in place; “100 %” at the top shows the middle. The previous picture stays
-  until the original has loaded. In the enlarged picture, dragging moves the
-  view; a click without dragging shows the whole picture again. Esc, ✕ at the
-  top right and Back in the browser
-  close it, with the mouse also a click beside the picture. ↓ in full screen
-  downloads the file. When a video has the focus, for example after a click on it, ← and →
-  jump 5 seconds back or forward in it, in the entry as well as in full screen.
+- Browse with ← → or the arrows. A click or Enter opens the full screen view.
+  There, a click on the picture shows the original at 100 %, and the clicked
+  spot stays in place; “100 %” at the top shows the middle. The previous
+  picture stays until the original has loaded. In the enlarged picture,
+  dragging moves the view; a click without dragging shows the whole picture
+  again. Esc, ✕ at the top right and Back in the browser close it, with the
+  mouse also a click beside the picture. ↓ in full screen downloads the file.
+  When a video has the focus, for example after a click on it, ← and → jump 5
+  seconds back or forward in it, in the entry as well as in full screen.
 - **Buttons in full screen:** from the left the counter, ⓘ, the chain, for
   videos “Load whole” and “Proxy · Original”, “100 %”, ↓, the picture icon for
   the thumbnail and the bin; on the right ✕. A missing button does not apply
@@ -458,36 +468,40 @@ entry or a folder. With a dialog open, messages are shown at the top.
 
 ### Crop
 
-“Crop” above the image sets which square part appears on the tile. Dragging
-outside the frame draws a new one, dragging inside the frame moves it, corners
-and edges change the size. The slider sets the zoom (on the phone the only size
-setting). The original stays unchanged. The hint for it is shown below the
-image while the mode is open.
+The crop icon above the image (“Set the crop of the thumbnail”) sets which
+square part appears on the tile. Dragging outside the frame draws a new one,
+dragging inside the frame moves it. The slider changes the size, with the mouse
+also dragging corners and edges. The original stays unchanged. The hint for it
+is shown below the image while the mode is open.
 
 ### Tags, files, links
 
 - **Tags:** a click in the tag cloud sets or removes a tag. Test days can have
   their own tags.
+
+#### Tiles and list
+
 - **Files:** appear in the “Files” block as tiles or as a list. The switch is
   in the block header, with “Tiles” and “List”; the choice applies to all
   entries and on every device. The tile shows a thumbnail or the file
-  extension, with name and size below. A name breaks after “_”, “-” and “.”;
-  if it does not fit in two lines, it is shortened in the middle and keeps its
-  extension. The list shows one row per file: small
-  thumbnail, name, type, size, upload date and, with several accounts, who
-  uploaded it; on the phone, size, for videos and audio the length, and date
-  are below the name. The type is Video, Image, PDF, Word, Excel, PowerPoint,
-  Text, Archive or Other; for a video, codec, resolution with frame rate and
-  length appear there, for example “H.265 · 1080p30 · 3:12”. The number is the
-  shorter side of the picture, for 4K for example “2160p60”; “i” stands for
-  interlaced video with its field rate, for example “1080i50”. For an image,
-  format and pixels as displayed appear there, for example “PNG · 1920 × 1080”.
-  Without details read from the file, it says “Image”. Click, menu, preview and
-  keyboard work the same in both views. Up to 2 GB per file (limit “File”), at
-  most 100 per entry. Collapsed, the block header shows only numbers and size,
-  for example “3 folders · 12 videos · 9 images · 4 others · 1122.2 MB”; a type
-  without files is left out. Sort order, view and buttons are only in the
-  expanded header.
+  extension, with name and size below. A name breaks after “_”, “-” and “.”; if
+  it does not fit in two lines, it is shortened in the middle and keeps its
+  extension. The list shows one row per file: small thumbnail, name, type,
+  size, upload date and, with several accounts, who uploaded it; on the phone,
+  size, for videos and audio the length, and date are below the name. If the
+  width is too small, for example on a tablet in portrait, first “Uploaded by”,
+  then “Type” is left out. The type is Video, Image, PDF, Word, Excel,
+  PowerPoint, Text, Archive or Other; for a video, codec, resolution with frame
+  rate and length appear there, for example “H.265 · 1080p30 · 3:12”. The
+  number is the shorter side of the picture, for 4K for example “2160p60”; “i”
+  stands for interlaced video with its field rate, for example “1080i50”. For
+  an image, format and pixels as displayed appear there, for example
+  “PNG · 1920 × 1080”. Without details read from the file, it says “Image”.
+  Click, menu, preview and keyboard work the same in both views. Up to 2 GB per
+  file (limit “File”), at most 100 per entry. Collapsed, the block header shows
+  only numbers and size, for example “3 folders · 12 videos · 9 images · 4
+  others · 1122.2 MB”; a type without files is left out. Sort order, view and
+  buttons are only in the expanded header.
 - **List on a computer:** A header row is shown above the list. A click on
   “Name”, “Type”, “Size” or “Date” sorts by it, a second click reverses the
   direction; ▲ or ▼ marks the sorted column. At the end of each row are ✎
@@ -507,18 +521,21 @@ image while the mode is open.
   their group.
 - **Grouping:** “Grouped by type” in the second selection adds a separator row
   with the count for each type, for example “PDF · 3”. The types are ordered by
-  name, “Other” last; within each type, the sort order applies. Each folder gets
-  its own type groups. The full screen view browses in the same order. Like the
-  sort order, the choice applies to all entries and on every device.
-  Upload with the “+” tile, in the list with “Upload files” or by dropping
-  files on the block. Each file appears as a tile at once and is uploaded on
-  its own, the smallest first. The tile shows “waiting”, the progress such as
-  “340 MB of 1.2 GB · about 4 min left” or ⚠ with the reason. If a file of the
-  selection is larger than the “File” limit, none is uploaded; the message
-  names the file and the limit. An upload continues when another entry is
-  opened; when the tab is closed, the browser asks first. If the connection is
-  lost, Kriterion tries again after 2, 5 and 15 seconds; the tile counts the
-  seconds down.
+  name, “Other” last; within each type, the sort order applies. Each folder
+  gets its own type groups. The full screen view browses in the same order.
+  Like the sort order, the choice applies to all entries and on every device.
+
+#### Uploading and folders
+
+- **Uploading:** with the “+” tile, in the list with “Upload files” or by
+  dropping files on the block; folders from the computer cannot be uploaded.
+  Each file appears as a tile at once and is uploaded on its own, the smallest
+  first. The tile shows “waiting”, the progress such as “340 MB of 1.2 GB ·
+  about 4 min left” or ⚠ with the reason. If a file of the selection is larger
+  than the “File” limit, none is uploaded; the message names the file and the
+  limit. An upload continues when another entry is opened; when the tab is
+  closed, the browser asks first. If the connection is lost, Kriterion tries
+  again after 2, 5 and 15 seconds; the tile counts the seconds down.
 - **Folders:** “Add folder” in the block header creates one; the name has 1 to
   80 characters, and identical names are allowed. The files without a folder
   are at the top, below them the folders in the sort order; each group has its
@@ -560,6 +577,9 @@ image while the mode is open.
   files. The bar shows the number and offers “Delete” with a confirmation and,
   if every selected file is the user's own, “Move to …”. “Cancel” or Esc ends
   the selection.
+
+#### Videos, audio and preview
+
 - **Click on a file:** An image or video opens the full screen view; ← and →
   browse through the images, videos and audio files of the same group, without a folder or
   in the same folder, in the order shown. At the top, the file name is shown,
@@ -574,15 +594,15 @@ image while the mode is open.
 - **Videos:** MP4, M4V, WebM and MOV play in full screen, also on the iPhone.
   The tile shows a thumbnail, ▶, the duration and, at the bottom left, the
   codec, for example “H.265”; the tile of an image shows the format there, for
-  example “JPEG”. Kriterion reads the codec after the upload; for videos from
-  before the update, at the next start. The thumbnail is created
-  in the browser during the upload, at 10 % of the length. If it is missing,
-  for example after an import, the browser of the person who uploaded the video
-  creates it when the entry is opened. “Choose thumbnail …” in the ⋯ menu opens
-  the full screen view with the hint “Seek to the spot you want, then tap the
-  picture icon”; the picture icon is highlighted and takes the frame shown. Only the person who uploaded the video may do this. If the browser
-  cannot play a video, for example HEVC in Firefox, a sentence and “Download”
-  are shown instead.
+  example “JPEG”. Kriterion reads the codec after the upload. The thumbnail is
+  created in the browser during the upload, at 10 % of the length. If it is
+  missing, for example after an import, the browser of the person who uploaded
+  the video creates it when the entry is opened. “Choose thumbnail …” in the ⋯
+  menu opens the full screen view with the hint “Seek to the spot you want,
+  then tap the picture icon”; the picture icon is highlighted and takes the
+  frame shown. Only the person who uploaded the video may do this. If the
+  browser cannot play a video, for example HEVC in Firefox, a sentence and
+  “Download” are shown instead.
 - **Audio:** MP3, WAV, FLAC, AAC (`aac`, `m4a`), Opus and Vorbis (`opus`,
   `ogg`) and WebM audio (`weba`) play without conversion. A click on the tile
   opens the preview, on a phone the full screen view; “Open” in the ⋯ menu
@@ -608,27 +628,32 @@ image while the mode is open.
   FLAC with 32 bit, a second sentence names the reason: some browsers, such as
   Firefox, do not play it; Edge, Chrome and Android do.
 - **Proxy:** A video under “Files” plays its proxy as soon as it is ready: a
-  smaller version in H.264 (README, “Proxies for videos”). In full screen,
-  the bar “Proxy · Original” shows what plays in orange; a click on the other
-  field switches, for this playback only. The next time it opens, the proxy plays again. The
-  position applies to both. “Download”
-  always delivers the original. No browser plays videos with the endings
-  `mkv`, `avi`, `wmv` and `flv`; they play only with their proxy, and their
-  thumbnail is made from it. If a proxy is missing or cannot be read, the
+  smaller version in H.264 (README, “Proxies for videos”). Until then, the tile
+  and the full screen view show “Creating proxy”; the finished proxy appears
+  without reloading. In full screen, the bar “Proxy · Original” shows what
+  plays in orange; a click on the other field switches, for this playback only.
+  The next time it opens, the proxy plays again. The position applies to both.
+  “Download” always delivers the original. No browser plays videos with the
+  endings `mkv`, `avi`, `wmv` and `flv`; they play only with their proxy, and
+  their thumbnail is made from it. If a proxy is missing or cannot be read, the
   original plays, and Kriterion creates the proxy again. After a change of the
   bit rate, the old proxy plays until the new one is ready; a video that is
   being played comes first.
 - **Thumbnail of a document:** Text, Markdown, CSV and log files show their
   first lines on the tile. Word, Excel and PowerPoint files, their OpenDocument
-  counterparts and PDF show the first page if the admin has switched on a
-  Document Server. The image appears a few seconds after the upload and again
-  after every save in the editor. The file extension is shown above it. If the
-  Document Server cannot convert a file, the extension stays.
+  counterparts and PDF show the first page from its top, slides as a whole, if
+  the admin has switched on a Document Server. The image appears a few seconds
+  after the upload and again after every save in the editor. The file extension
+  is shown above it. If the Document Server cannot convert a file, the
+  extension stays.
 - **Preview:** at most one in the block, below the tiles of its group; a click
   on another tile switches it; a click on the same tile or collapsing its
-  folder closes it. In its header, ⤢ opens the separate view, ↓ downloads, ×
-  or Esc closes. If Kriterion cannot read an image file as an image, the tile
+  folder closes it. In its header, ⤢ opens the separate view, ↓ downloads, × or
+  Esc closes. If Kriterion cannot read an image file as an image, the tile
   shows the extension.
+
+#### Menu and info
+
 - **⋯ menu:** is on every tile and offers only what the user may do, in five
   groups separated by lines: “Open” and “Edit”; “Download”, “Copy link to this
   file” and “Info”; “Rename …”, “Move to …” and “Choose
@@ -638,46 +663,47 @@ image while the mode is open.
   phone, the menu opens at the bottom edge. A tile that is still uploading
   offers “Cancel”, after an error “Try again” and “Remove”.
 - **Info on images, videos and audio files:** “Info” in the ⋯ menu and ⓘ in
-  full screen show what the file contains. ⓘ is also in the full screen view
-  of the entry's photos, videos and audio files; there, the dialog shows the
-  name and below it the position, for example “Image 3 / 7”. General: for videos the container and the
-  resolution, otherwise the format, plus file size, duration, overall bit rate,
-  recording date and, for videos, the number of audio tracks. Video: codec, profile, resolution, frame rate, bit
-  rate, bit depth, chroma subsampling and HDR. H.264 and H.265 carry the
-  MediaInfo name in brackets, for example “H.265 (HEVC)”; the list and the
-  thumbnail show just “H.265”. Per audio track: codec, channels, sampling rate,
-  bit depth, bit rate and language; lossy formats such as AAC and Opus have no
-  bit depth. Image: the main image with format, resolution as
-  displayed, bit depth, colour space and chroma subsampling; thumbnails inside
-  the file, for example in the EXIF block, appear as one row with number and
-  sizes. Capture: from EXIF the time taken, camera, lens, exposure time,
-  aperture, ISO and focal length, with the 35 mm equivalent if the file states
-  it. If the file contains a location, only “Location in the file: yes” is
-  shown; Kriterion does not store coordinates. With a time taken from EXIF,
-  “Recorded” under “General” is left out for images. Images from before the
-  update are read again once after the start. If a video needs a proxy, the
-  group “Proxy” states its state, resolution and size and the bit rates of video
-  and audio, measured on the proxy. What the file does not state is left out.
-  For videos, only “General” is open; video, audio and proxy are together under
-  “More info”, which is closed each time the dialog opens. For images and
-  audio files, all groups are open.
+  full screen show what the file contains. ⓘ is also in the full screen view of
+  the entry's photos, videos and audio files; there, the dialog shows the name
+  and below it the position, for example “Image 3 / 7”. General: for videos the
+  container and the resolution, otherwise the format, plus file size, duration,
+  overall bit rate, recording date and, for videos, the number of audio tracks.
+  Video: codec, profile, resolution, frame rate, bit rate, bit depth, chroma
+  subsampling and HDR. H.264 and H.265 carry the MediaInfo name in brackets,
+  for example “H.265 (HEVC)”; the list and the thumbnail show just “H.265”. Per
+  audio track: codec, channels, sampling rate, bit depth, bit rate and
+  language; lossy formats such as AAC and Opus have no bit depth. Image: the
+  main image with format, resolution as displayed, bit depth, colour space and
+  chroma subsampling; thumbnails inside the file, for example in the EXIF
+  block, appear as one row with number and sizes. Capture: from EXIF the time
+  taken, camera, lens, exposure time, aperture, ISO and focal length, with the
+  35 mm equivalent if the file states it. If the file contains a location, only
+  “Location in the file: yes” is shown; Kriterion does not store coordinates.
+  With a time taken from EXIF, “Recorded” under “General” is left out for
+  images. If a video needs a proxy, the group “Proxy” states its state,
+  resolution and size and the bit rates of video and audio, measured on the
+  proxy. What the file does not state is left out. For videos, only “General”
+  is open; video, audio and proxy are together under “More info”, which is
+  closed each time the dialog opens. For images and audio files, all groups are
+  open.
 - **Info on documents:** “Info” in the ⋯ menu of a Word, Excel, PowerPoint or
-  PDF file and their OpenDocument counterparts shows two groups. “In Kriterion”:
-  uploaded by and on, modified before upload (the time of the file on the
-  computer, only for files since the update), last saved by and on in the
-  Document Server, number of saves and the date of the previous version. “In the
-  file”: title, created by, created, last modified by, modified, pages, words,
-  slides and application; for PDF title, author, created with, produced by,
-  created, modified and pages. It is read when the dialog opens; parts of an
-  Office file over 1 MB and, for PDF, everything except the first and the last
-  MB stay unread. For `.doc`, `.xls`, `.ppt` and `.rtf` only the details from
-  Kriterion appear. What is missing is not shown.
+  PDF file and their OpenDocument counterparts shows two groups. “In
+  Kriterion”: uploaded by and on, modified before upload (the time of the file
+  on the computer), last saved by and on in the Document Server, number of
+  saves and the date of the previous version. “In the file”: title, created by,
+  created, last modified by, modified, pages, words, slides and application;
+  for PDF title, author, created with, produced by, created, modified and
+  pages. It is read when the dialog opens; parts of an Office file over 1 MB
+  and, for PDF, everything except the first and the last MB stay unread. For
+  `.doc`, `.xls`, `.ppt` and `.rtf` only the details from Kriterion appear.
+  What is missing is not shown.
 - **Rename:** “Rename …” in the ⋯ menu of an own file shows the name without
-  the extension; the extension stays. Enter saves, Esc cancels. In the same
-  folder, or among the files without a folder, no second file may have the
-  same name; upper and lower case do not count. Only the person who uploaded
-  the file may rename it, also while it is open in the Document Server. The
-  previous version gets the new name with its own extension.
+  the extension; the extension stays, and “/” becomes “-”. Enter saves, Esc
+  cancels. In the same folder, or among the files without a folder, no second
+  file may have the same name; upper and lower case do not count. Only the
+  person who uploaded the file may rename it, also while it is open in the
+  Document Server. The previous version gets the new name with its own
+  extension.
 - **Keyboard:** Tab reaches every tile and its ⋯. Shift+F10 opens the menu, ↑
   and ↓ select, Enter runs the item, Esc closes.
 - **Copy link:** copies the URL of the file. The URL of an image or video opens
@@ -688,6 +714,9 @@ image while the mode is open.
   file; its folder is then open. The full screen icon in the bar shows only the
   document across the whole screen, also in landscape; Back or Esc ends it. If
   the browser cannot show full screen, the icon is missing.
+
+#### Editing in the Document Server
+
 - **Edit:** “Edit” in the menu opens the file in the separate view for editing;
   it appears only on files the user may edit. “Open” shows the file for
   viewing. The person who uploaded the file may edit it. If the file has
@@ -704,17 +733,23 @@ image while the mode is open.
 - **Previous version:** Kriterion keeps the version from before the last edit.
   “Restore previous version” in the menu or ↶ in the bar of the view restores
   it; the current version becomes the previous one, and doing it a second time
-  undoes it. The previous version is only in the backup, not in the JSON
-  export and not in the trash.
+  undoes it. The previous version is only in the backup, not in the JSON export
+  and not in the trash.
+
+#### Links
+
 - **Links:** anyone may add them. The author of the entry or the admin may
   reorder them. A text without a URL (a word, an article number) becomes a
   search with the chosen search engine. The header names the number, for
-  example “3 Links”, also when collapsed.
+  example “3 links”, also when collapsed.
 
 ### Description
 
 A click in the text or on the pen opens the field, leaving it saves, Esc
-discards. The formatting is the same as for comments.
+discards. If the description has been changed elsewhere in the meantime, both
+texts are shown: “Reload” takes the new one, “Save anyway” the user's own.
+Unsaved text in the title and description stays in this browser tab until
+signing out. The formatting is the same as for comments.
 
 ### Test days
 
@@ -769,23 +804,27 @@ pinned ones, then open tasks, reports, notes; within each group the oldest at
 the top. The kind button steps through: note → task → done → note.
 
 A comment not yet sent, or one being edited, stays in this browser tab. It is
-back after leaving the entry or reloading, and goes after sending, “Cancel” or
-signing out.
+back after leaving the entry or reloading, without newly attached images, and
+goes after sending, “Cancel” or signing out.
 
 The left edge shows the kind: orange for report, blue for task, green for done.
 Pinned comments have a golden frame.
 
-- **Due date:** a task can have a date. There is no reminder, and nothing is
-  sent.
+- **Due date:** a task can have a date. A typed date applies with Enter or on
+  leaving the field, Esc discards it; a click in the calendar applies at once.
+  There is no reminder, and nothing is sent.
 - **Mentions:** `@name` in the text marks a user, who gets a notification in
   the bell. Names with spaces cannot be marked.
-- **Images and videos:** up to 6 per comment in total. Images are stored scaled
-  down, videos unchanged (up to 20 MB).
-- **Formatting:** `**fett**`, `_kursiv_`, `` `Code` ``, `[Name](Adresse)`,
-  `> ` quote, `- ` bulleted list, `1. ` numbered list. The menu above the field
-  and Ctrl+B / Ctrl+I insert the same characters. `\` cancels the effect of a
+- **Images and videos:** up to 6 per comment in total, also by dropping them on
+  the input field. Images are stored scaled down, videos unchanged (up to 20
+  MB).
+- **Formatting:** `**bold**`, `_italic_`, `` `code` ``, `[name](URL)`, `> `
+  quote, `- ` bulleted list, `1. ` numbered list. The menu above the field and
+  Ctrl+B / Ctrl+I insert the same characters. `\` cancels the effect of a
   character.
-- **URLs** with `http://`, `https://` or `www.` become links.
+- **URLs** with `http://`, `https://` or `www.` become links. Kriterion stores
+  the URL of an entry of this installation in short form (`#/item/…`); it then
+  works under every address of the installation.
 - **Number:** every comment has a number (`#3`). A click on it copies its URL;
   pasted into a field, it becomes a reference with the entry title.
 - **Reference to a file or a photo:** a URL from “Copy link” becomes a marker
@@ -818,11 +857,12 @@ otherwise the other way round. The collapsed box shows its number in its
 header. The potential mode can be switched off in the “Potential: criteria”
 card (owner admin only); the stars are kept.
 
-- The stars are the user's own rating. From two users on, the average of all
-  appears next to them, from two ratings on with the count.
+- The stars are the user's own rating. On the keyboard, use the arrow keys and
+  1 to 5. From two users on, the average of all appears next to them, from two
+  ratings on with the count.
 - The round button at the end of the row removes the user's own stars in this
   row, with “Undo”.
-- Criteria can have different weights (`×1,5` after the name). The average
+- Criteria can have different weights (`×1.5` after the name). The average
   stays between 1 and 5.
 - A click on the number in the header shows the calculation: score, weight and
   product per criterion, sum, divisor, result. Only rated criteria count;
@@ -836,8 +876,9 @@ with it.
 
 The gear icon in the header opens the settings. Each section has its own URL.
 Sections without a visible card do not appear. A card with unsaved changes
-shows “not saved”; changing the section or leaving asks first. In the lists,
-pencil and bin are half visible and become fully visible over the row.
+shows “not saved”; Kriterion asks before the section or the language in
+“Vocabulary” is changed and before leaving. In the lists, pencil and bin are
+half visible and become fully visible over the row.
 
 | Section | Cards |
 |---|---|
@@ -856,7 +897,7 @@ you with it.”
 
 | Card | Content |
 |---|---|
-| Title | title before signing in (visible to everyone, choose with care) and title after signing in |
+| Title | title before signing in (visible to everyone and sender name of the emails, choose with care) and title after signing in |
 | Documents | switch viewing and editing through a Document Server on and off; who may edit (“Only me · Everyone”): start value as long as an account has not set its own; the card checks the connection. URLs and secret are in the `.env`, see README |
 | Proxy | switch proxies for videos under “Files” on and off and set the bit rate at 1080p30, 1 to 8 Mbit/s, only the owner admin, default off and 5 Mbit/s; whether Quick Sync encodes or the CPU converts, and why; whether `/tmp` is in RAM and how much is free; ready proxies, those with an old bit rate, waiting and failed ones. See README, “Proxies for videos” |
 | Metrics | size of the inventory: entries, photos, videos, audio files, comments, links and test days |
@@ -869,7 +910,7 @@ you with it.”
 | Password | current and new password; afterwards all other sessions end; personal |
 | Appearance | language, colour scheme, font size, timeline; personal |
 | Detail view | size of the pictures in the image strip, number of visible link rows and engine names, block layout; personal |
-| Documents (personal) | colour scheme in the Document Server (“Kriterion · Light · Dark”; “Light” and “Dark” are its “Modern” themes) and who may edit the user's own new files (“Only me · Everyone”). Only with the Document Server switched on |
+| Documents (personal) | colour scheme in the Document Server on the computer (“Kriterion · Light · Dark”; “Light” and “Dark” are its “Modern” themes) and who may edit the user's own new files (“Only me · Everyone”). Only with the Document Server switched on |
 
 ### Reconcile
 
@@ -918,12 +959,12 @@ Only the owner admin changes them. They apply from the next upload on.
 | File under “Files” | 2048 | 1 to 4096 |
 | Preview and export up to | 50 | 1 to 100 |
 
-The first limit applies per file under “Files”. Up to “Preview and export up
-to”, the export carries the content of a file, and the file has preview,
-thumbnail and Document Server; above it, the file is only available for
-download, except PDF, image and video. If this value is above the limit per
-file, it counts as the limit per file. Files are sent in chunks of 8 MB; a reverse proxy in front must let
-through requests as large as the limits for photos, videos and audio (README).
+Up to “Preview and export up to”, the export carries the content of a file, and
+the file has preview, thumbnail and Document Server; above it, the file is only
+available for download, except PDF, image and video. If this value is above the
+limit for “Files”, it also applies there. Files are sent in chunks of 8 MB; a
+reverse proxy in front must let through requests as large as the limits for
+photos, videos and audio (README).
 
 ### Image formats
 
@@ -999,13 +1040,13 @@ Cleanup deletes a backup only if both apply: it is not among the N most recent
 
 The admin can view it, the owner admin can act. The card lists the deletions of
 the last 30 days, entries and files. A file is shown with its entry and folder
-before its name. “Restore” recreates the entry with all its contents or puts
-the file back into its entry; “Delete for good” deletes it. On restore, a
-favourite goes back to the account that set it, if that account still exists.
-Category, tags and criteria come back under their current name, also after a
-rename. Anything deleted in the meantime is left out; the message names it.
-Entries removed when a user is deleted or by a replacing import do not go to
-the trash.
+before its name. “Restore” brings back the entry with all its contents, or the
+file in its entry, under the same URL; “Delete for good” deletes it. On
+restore, a favourite goes back to the account that set it, if that account
+still exists. Category, tags and criteria come back under their current name,
+also after a rename. Anything deleted in the meantime is left out; the message
+names it. Entries removed when a user is deleted or by a replacing import do
+not go to the trash.
 
 ## Export and import
 
@@ -1018,16 +1059,15 @@ password prompt.
 | Export in parts | when an upload limit or a storage medium rules out one large file |
 | Backup | complete, encrypted backup of the database (README) |
 
-The export file contains only entries with author names. With the tick for
-files, it also carries the folders with their test day and the thumbnail of
-every video under “Files”; from an older export file, the files come without
-folders. No export contains files above the preview and export limit; the card names them
-beforehand. The import puts every file on disk. Before reading, it checks
-the free space: three quarters of the file for the content, plus the database
-and 1 GB of reserve; otherwise it refuses with the figures.
-Not in it:
-users, passwords, sessions, second factor, mail account, title, vocabulary,
-search engines, settings, security log, trash.
+The export file contains only entries with author names and the addresses of
+the installation. With the tick for files, it also carries the folders with
+their test day and the thumbnail of every video under “Files”; from an older
+export file, the files come without folders. No export contains files above the
+preview and export limit; the card names them beforehand. The import puts every
+file on disk. Before reading, it checks the free space: three quarters of the
+file for the content, plus the database and 1 GB of reserve; otherwise it
+refuses with the figures. Not in it: users, passwords, sessions, second factor,
+mail account, title, vocabulary, search engines, settings, security log, trash.
 
 **Export into one file:** “With photos” or “Without photos”; ticks for files
 and for videos and audio. Photos, videos and audio files keep their names. The card shows the expected size. From 300 MB on, a note says that
@@ -1041,13 +1081,19 @@ The part size can be chosen (50 to 300 MB). To import: part 1 with “Replace”
 main button.
 
 - **Merge** adds and leaves the existing entries in place.
-- **Replace** deletes the existing entries first. This cannot be undone. The
-  question before it names the files, videos, audio files and comment images
-  that the file does not contain.
+- **Replace** deletes the existing entries first, and criteria that are not in
+  the file. This cannot be undone. The question before it names the files,
+  videos, audio files and comment images that the file does not contain.
 
 The dialogs before export and import name what the file contains. The import
 changes everything or nothing. Contributions go to users with the same name,
-otherwise to the person importing; the result afterwards lists these names. So when moving, create the users with the same names first.
+otherwise to the person importing; dialog and result list these names. If that
+person already has stars there or a test day on the same date, their own stay.
+So when moving, create the users with the same names first.
+
+The import changes references between entries to the new numbers, also between
+the parts of an export; if the target is missing, “deleted” is shown.
+References from an older export file stay as they are.
 
 There is no progress display; the window has to stay open until the process
 has finished.
@@ -1056,9 +1102,9 @@ has finished.
 
 The same interface, adapted to screen width and input.
 
-- On the phone, the bell, “Open tasks”, Settings and Sign out are behind the
-  menu icon. Search and “+ Entry” stay visible. A tablet with touch gets the
-  same menu.
+- Up to 860 pixels wide, with touch up to 1024, the bell, “Open tasks”,
+  Settings and Sign out are behind the menu icon. Search and “+ Entry” stay
+  visible.
 - On the phone, the filters are collapsed. The toggle shows the number of
   active filters.
 - Messages span the whole width.

@@ -1,9 +1,10 @@
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const Database = require('better-sqlite3-multiple-ciphers');
-const { loadKey } = require('./keys');
+const { loadKey, StartError } = require('./keys');
 const { SCHEMA, defaultDifferences } = require('./schema');
-const { logLine, logWarn } = require('./log');
+const { logLine, logWarn, logFail } = require('./log');
 // batchrun.js laedt diese Datei im eigenen Thread; Meldungen nur im Haupt-Thread.
 const { isMainThread } = require('worker_threads');
 
@@ -11,6 +12,41 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const DB_FILE = path.join(DATA_DIR, 'katalog.sqlite');
+
+// SQLITE_IOERR_SHMSIZE: beim Oeffnen fehlt schon der Platz fuer die -shm-Datei.
+const NO_SPACE = new Set(['SQLITE_FULL', 'SQLITE_IOERR_SHMSIZE', 'ENOSPC']);
+const noSpace = (e) => Boolean(e) && NO_SPACE.has(e.code);
+
+function opensWith(keyFile) {
+  let probe = null;
+  try {
+    probe = new Database(DB_FILE, { readonly: true });
+    probe.pragma("cipher='sqlcipher'");
+    probe.pragma(`key="x'${fs.readFileSync(keyFile, 'utf8').trim()}'"`);
+    probe.prepare('SELECT COUNT(*) FROM sqlite_master').get();
+    return true;
+  } catch { return false; } finally { if (probe) probe.close(); }
+}
+
+function wrongKey() {
+  const beside = path.join(DATA_DIR, 'encryption.key');
+  const way = key.fromEnv && opensWith(beside)
+    ? `${beside} opens it: put its value into .env as ENCRYPTION_KEY, or leave ENCRYPTION_KEY empty.`
+    : 'Put the key of this database into .env as ENCRYPTION_KEY, or restore a backup.';
+  return `${key.fromEnv ? 'ENCRYPTION_KEY' : beside} does not open ${DB_FILE}: the key belongs to another ` +
+    `database, or the file is damaged. Nothing was changed. ${way}`;
+}
+
+/* Der Grund in einem Satz statt eines Stacktrace; der Prozess endet wie ohne diese Zeilen mit 1. */
+if (isMainThread) process.on('uncaughtExceptionMonitor', (e) => {
+  const why = e instanceof StartError ? e.message
+    : noSpace(e) ? `No space left on the disk with ${DATA_DIR} (${e.code}). Free some space and start again; nothing is lost.`
+    : e?.code === 'SQLITE_NOTADB' ? wrongKey() : null;
+  if (!why) return;
+  logFail(why);
+  process.exit(1);
+});
+
 const key = loadKey(DATA_DIR);
 
 function open(file) {
@@ -19,6 +55,8 @@ function open(file) {
   db.pragma(`key="x'${key.hex}'"`);
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
+  // Kuerzt die WAL-Datei nach einem grossen Lauf; die 4 MB belegt reserveWal() in server.js.
+  db.pragma('journal_size_limit = 4194304');
   /* `immediate`: sonst scheitert eine Transaktion, die erst liest und dann schreibt, sofort an der Schreibsperre
      einer anderen Verbindung (Worker, usertool.js); der Busy-Timeout von 5 s greift dabei nicht. */
   const transaction = db.transaction.bind(db);
@@ -277,8 +315,10 @@ const qDoubleEmails = `
    GROUP BY lower(email) HAVING COUNT(*) > 1
    ORDER BY lower(email)`;
 if (isMainThread) {
-  // Geloeschte Zugaenge melden sich nie wieder an; ihre Adresse darf den Index nicht verhindern.
+  // Reste geloeschter Accounts; ihre Adresse darf den Index nicht verhindern.
   db.prepare(`UPDATE users SET email = NULL WHERE status = 'deleted' AND email IS NOT NULL`).run();
+  for (const table of ['folder_open', 'video_positions'])
+    db.prepare(`DELETE FROM ${table} WHERE user_id IN (SELECT id FROM users WHERE status = 'deleted')`).run();
   try {
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
                ON users(email COLLATE NOCASE) WHERE email IS NOT NULL`);
@@ -321,10 +361,27 @@ function renumberCriteria() {
 const APP_VERSION = require('./package.json').version;
 // Name einer neuen Installation auf Anmeldeseite und Uebersicht, bis ein Admin Titel setzt.
 const TITLE_DEFAULT = 'Kriterion';
+
+function warnOlderVersion(newer) {
+  console.warn(
+    '\n' +
+    '  ------------------------------------------------------------------\n' +
+    `  WARNING: this is version ${APP_VERSION}, but version ${newer} has already\n` +
+    '  written to this database. What the newer version stores differently\n' +
+    '  can be missing here, and files can come back empty.\n' +
+    '\n' +
+    `  Go back to version ${newer}, or restore the backup from before the\n` +
+    '  update.\n' +
+    '  ------------------------------------------------------------------\n'
+  );
+}
+
 if (isMainThread) {
   const setDefault = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   setDefault.run('title_public', JSON.stringify(TITLE_DEFAULT));
   setDefault.run('title_app', JSON.stringify(TITLE_DEFAULT));
+  // Kennung in Exportdateien. Nicht aus dem Schluessel: eine leere Installation mit derselben .env vergibt andere Nummern.
+  setDefault.run('exchangeSource', JSON.stringify(crypto.randomBytes(6).toString('hex')));
 
   // Fehlt versionCreated, ist die Datenbank aelter als diese Angabe.
   const grown = db.prepare('SELECT COUNT(*) AS n FROM users').get().n > 0 ||
@@ -335,12 +392,16 @@ if (isMainThread) {
     db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
       .run('versionLastOpened', JSON.stringify(APP_VERSION));
   } else if (before.value !== JSON.stringify(APP_VERSION)) {
-    db.prepare("UPDATE settings SET value = ? WHERE key = 'versionLastOpened'")
-      .run(JSON.stringify(APP_VERSION));
     let from = null;
     try { from = JSON.parse(before.value); } catch { from = String(before.value); }
-    logLine(`This database last ran under ${from}; ` +
-      `it now carries ${APP_VERSION}.`);
+    // Der Stempel bleibt auf der neueren Version, damit jeder Start warnt.
+    if (String(from).localeCompare(APP_VERSION, 'en', { numeric: true }) > 0) warnOlderVersion(from);
+    else {
+      db.prepare("UPDATE settings SET value = ? WHERE key = 'versionLastOpened'")
+        .run(JSON.stringify(APP_VERSION));
+      logLine(`This database last ran under ${from}; ` +
+        `it now carries ${APP_VERSION}.`);
+    }
   }
 
   renumberCriteria();
@@ -354,4 +415,4 @@ module.exports = { db, DATA_DIR, DB_FILE, keyFromEnv: key.fromEnv, keyHex: key.h
                    searchFold,
                    changeKey, method,
                    renumberCriteria,
-                   incompleteDatabase, lateStatement, lateGroup, TITLE_DEFAULT };
+                   incompleteDatabase, lateStatement, lateGroup, noSpace, TITLE_DEFAULT };

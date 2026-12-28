@@ -373,8 +373,8 @@ async function run() {
     await until(w, (x) => x.document.querySelector('#atts .apreview .atext') && openRequests(x) === 0,
       2000, 'den Rueckfall');
     const failedBox = w.document.querySelector('#atts .apreview');
-    check('Schlaegt api.js fehl, steht entry.officeFailed da, bei .docx mit Textvorschau',
-      failedBox?.textContent.includes(DE['entry.officeFailed']) &&
+    check('Schlaegt api.js fehl, steht entry.officeNoBrowser mit dem Rechnernamen da, bei .docx mit Textvorschau',
+      failedBox?.textContent.includes(deText('entry.officeNoBrowser', { host: 'ds.invalid' })) &&
       failedBox?.querySelector('.atext')?.textContent === 'Rohtext' && !scriptOf(w),
       failedBox?.textContent);
     open(4);

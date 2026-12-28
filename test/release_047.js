@@ -188,7 +188,7 @@ async function run() {
   const packedFiles = Object.fromEntries((packedItem?.attachments || []).map(a => [a.filename, a]));
   const folderAt = (a) => packedItem?.folders?.[a?.folder]?.name;
   check('Export mit Format 22: folders mit Name, Verfasser und Zeit, je Datei folder als Stelle',
-    exported?.version === 23 && packedItem?.folders?.length === 2 &&
+    exported?.version === 24 && packedItem?.folders?.length === 2 &&
     packedItem.folders.every(f => typeof f.created_at === 'string') &&
     packedItem.folders.find(f => f.name === 'Sonnig')?.author === 'zweit' &&
     packedItem.folders.find(f => f.name === 'Regen')?.author === 'eigen' &&
@@ -505,7 +505,7 @@ async function run() {
     const hint = box?.placeholder;
     box.value = 'Neuer Ordner';
     w.document.querySelector('.modal [data-yes]')?.click();
-    await until(w, (x) => !!x.document.querySelector('#atts .afolder[data-folder="20"]') && openRequests(x) === 0,
+    await until(w, (x) => !!x.document.activeElement?.closest('#atts .afolder[data-folder="20"]') && openRequests(x) === 0,
       2000, 'der neue Ordner').catch(() => {});
     check('„Ordner hinzufuegen" im Kopf des Blocks: der neue Ordner steht offen, mit „+", und hat den Fokus',
       add?.closest('.block-head') && add?.textContent === DE['entry.folderAdd'] && hint === DE['entry.folderNameHint'] &&
@@ -716,7 +716,7 @@ async function run() {
     failed?.querySelector('.amore')?.click();
     check('Beim Hochladen unter „Dateien" ebenso; „Erneut versuchen" bleibt',
       failed?.querySelector('.ameta')?.textContent === DE['error.proxyDenied'] &&
-      menuLabels(w).join('|') === [DE['entry.uploadRetry'], DE['entry.remove']].join('|'),
+      menuLabels(w).join('|') === ['Erneut versuchen', DE['entry.remove']].join('|'),
       `${failed?.querySelector('.ameta')?.textContent} ${menuLabels(w).join('|')}`);
     w.close();
   }

@@ -5,6 +5,8 @@ name: Pruefstand
 on:
   push:
   workflow_dispatch:
+  # Fuer release.yml.
+  workflow_call:
 
 # Ein neuer Push auf denselben Zweig bricht den vorigen Lauf ab; der Schluessel nennt den Zweig.
 concurrency:
@@ -15,10 +17,10 @@ jobs:
   pruefen:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Dieselbe Version wie im Dockerfile; der Pruefstand vergleicht beide.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm

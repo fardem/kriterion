@@ -127,7 +127,7 @@ async function run() {
     equal(listNames(second), [N.A, N.C, N.D].sort()) && equal(namesIn(copyDir), [N.A, N.B, N.C, N.D].sort()),
     `${listNames(second).length} Zeilen, ${namesIn(copyDir).length} Kopien`);
   check('Jeder Leser ueberspringt den Kopf: „pruefen" zaehlt nur die Dateien',
-    (await as('owner', 'POST', '/api/backup/check', { nr: 1 })).content?.files?.listed === 3, 'listed');
+    (await as('owner', 'POST', '/api/backup/check', { file: second })).content?.files?.listed === 3, 'listed');
   {
     // Das Alter kommt weiter aus der Aenderungszeit (F13): ein junger Name mit alter Zeit faellt.
     const aged = 'kriterion-2099-01-01-00-00-00.sqlite';
@@ -349,7 +349,7 @@ async function run() {
       `${gone.status} ${listIn(here).join(' ')}`);
     check('Je Backup ein Eintrag backup.delete im Sicherheitsprotokoll',
       logged() === loggedBefore + 2, `${loggedBefore} → ${logged()}`);
-    const probe = (await as('owner', 'POST', '/api/backup/check', { nr: 1 })).content;
+    const probe = (await as('owner', 'POST', '/api/backup/check', { file: x3 })).content;
     check('„pruefen" nennt Version und Schema',
       probe?.version === VERSION && probe?.schema?.ok === true && equal(probe?.schema?.differences, []),
       JSON.stringify([probe?.version, probe?.schema]));
@@ -580,8 +580,8 @@ async function run() {
     const js = read('backuptool.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
     check('backuptool.js ruft keys.loadKey() nicht auf und oeffnet katalog.sqlite nicht ueber db.js',
       !/loadKey\(/.test(js) && !/require\('\.\/db'\)/.test(js), 'loadKey oder db.js');
-    check('backuptool.sh steht in .dockerignore und traegt das Ausfuehrungsrecht',
-      read('.dockerignore').split('\n').includes('backuptool.sh') &&
+    check('backuptool.sh kommt mit ins Image und traegt das Ausfuehrungsrecht',
+      !H.dockerIgnored(read('.dockerignore'), 'backuptool.sh') &&
       (fs.statSync(path.join(__dirname, 'backuptool.sh')).mode & 0o111) !== 0, 'fehlt');
   }
 

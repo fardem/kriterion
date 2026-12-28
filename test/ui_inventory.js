@@ -112,7 +112,7 @@ async function run() {
     .map(o => o.value);
   check('Die Vorschlaege reichen unter und ueber 1',
     equal(gwProposals, ['0,5', '0,8', '1', '1,2', '1,5']), JSON.stringify(gwProposals));
-  check('Die Karte sagt, was das Loeschen bewirkt — 0.22.0',
+  check('Die Karte sagt, was das Loeschen bewirkt',
     /Löschen entfernt auch alle\s+vergebenen Sterne/.test(gwSDoc.getElementById('mcrits')?.parentElement?.textContent || ''));
   /* Eine Klassenpruefung allein belegt nicht, dass die Klasse etwas bewirkt. */
   {
@@ -553,9 +553,9 @@ async function run() {
   await waitSearch(sk);
   check('Scheitert die Suche, bleibt die Liste stehen',
     skCards().length === 6, `${skCards().length} Karten`);
-  check('Und die Zaehlzeile sagt es',
-    /nicht erreichbar/.test(sk.document.getElementById('count').textContent),
-    sk.document.getElementById('count').textContent);
+  check('Und eine eigene Zeile darueber sagt es',
+    /nicht erreichbar/.test(sk.document.querySelector('#body > .search-failed')?.textContent || ''),
+    sk.document.getElementById('body').textContent.slice(0, 80));
   check('Und die Liste ist nicht leer und traegt keine Absage',
     !/Keine Treffer|Noch nichts erfasst/.test(sk.document.getElementById('body').textContent),
     sk.document.getElementById('body').textContent.slice(0, 80));
@@ -781,7 +781,7 @@ async function run() {
   {
     const adPaste = (adIncluding.document.querySelector('.drop')?.parentElement
       ?.textContent || '').replace(/\s+/g, ' ');
-    check('An der Einfuegestelle steht, was das Einfuegen kostet — 0.27.0',
+    check('An der Einfuegestelle steht, was das Einfuegen kostet',
       /Zwischenablage/.test(adPaste) && /größeren Dateien/.test(adPaste),
       adPaste.slice(0, 260) || '(kein Text an der Einfuegestelle)');
     check('Und keine Empfehlung daneben, was der Benutzer statt dessen tun soll',
@@ -842,8 +842,8 @@ async function run() {
 
   const adSpace = await adBuild('#/item/1?q=ein%20bericht');
   check('Ein Begriff mit Leerzeichen kommt entschluesselt an',
-    [...adSpace.document.querySelectorAll('#cmts .cmt-body mark')]
-      .some(m => m.textContent === 'Ein Bericht'),
+    ['Ein', 'Bericht'].every(word => [...adSpace.document.querySelectorAll('#cmts .cmt-body mark')]
+      .some(m => m.textContent === word)),
     JSON.stringify([...adSpace.document.querySelectorAll('#cmts .cmt-body mark')]
       .map(m => m.textContent)));
   adSpace.close();
@@ -1289,7 +1289,7 @@ async function run() {
   check('Der Knopf bleibt trotzdem da und bleibt bedienbar',
     !!exG.document.getElementById('ex-yes') && !exG.document.getElementById('ex-yes').disabled);
   // „vollstaendig" nur dort, wo die Wahl es zusagt: im Plan der Teile.
-  check('Und die Warnung nennt den Ausweg — 0.22.0',
+  check('Und die Warnung nennt den Ausweg',
     /In Teilen exportieren/.test(warnText) && !/vollständige Exportdatei/.test(warnText),
     warnText.slice(0, 260));
   /* Der Text bricht um; verglichen wird mit zusammengezogenen Leerzeichen. */

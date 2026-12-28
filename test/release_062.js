@@ -185,8 +185,8 @@ async function run() {
       cell === 'H.264 · 1080p30 · 2:41' && /1080p30/.test(label) && !/1080/.test(audio), `${cell} | ${label} | ${audio}`);
     w.close();
     check('Die Spalte „Art“ ist 160 px breit (10,7 rem)',
-      /^\.alist \{ --acols: 32px minmax\(0, 1fr\) 10\.7rem 4\.6rem 5\.8rem; \}/m.test(css) &&
-      /^\.alist\.afrom-on \{ --acols: 32px minmax\(0, 1fr\) 10\.7rem /m.test(css), rule('.alist'));
+      /^\.alist \{ --acols: 32px minmax\(7rem, 1fr\) 10\.7rem 4\.6rem 5\.8rem; \}/m.test(css) &&
+      /^\.alist\.afrom-on \{ --acols: 32px minmax\(7rem, 1fr\) 10\.7rem /m.test(css), rule('.alist'));
   }
 }
 

@@ -27,9 +27,9 @@ Kriterion'un kullanımı. Kurulum, anahtar, yedekleme ve güncelleme
 
 ## Giriş
 
-Giriş yapmadan yalnızca genel başlık görünür. Oturumlar 30 gün sonra sona
-erer. Girişten önce açılan bir bağlantı girişten sonra kendi adresine götürür.
-Bir oturum çalışırken sona ererse giriş sayfası nedenini söyler.
+Giriş yapmadan yalnızca genel başlık görünür. Oturumlar 30 gün kullanılmazsa
+sona erer. Girişten önce açılan bir bağlantı girişten sonra kendi adresine
+götürür. Bir oturum çalışırken sona ererse giriş sayfası bunu söyler.
 
 Birkaç başarısız denemeden sonra giriş gecikmeli yanıt verir. Aynı adresten on
 başarısız denemeden sonra giriş birkaç dakika kilitlenir; kilit yeniden
@@ -48,7 +48,8 @@ Birlikte gelen üç ölçüt bundan sonra bu dilde adlandırılır.
 
 Geçersiz bir davet ya da sıfırlama bağlantısı (süresi dolmuş, kullanılmış,
 yanlış ya da hesap kilitli) her zaman aynı iletiyi verir: “Bu bağlantı artık
-geçerli değil. Yöneticiden yeni bir tane iste.”
+geçerli değil. Yöneticiden yeni bir tane iste.” Zaten giriş yaptıysan bir notla
+genel görünüme geçersin.
 
 ### İki adımlı doğrulama
 
@@ -67,16 +68,15 @@ uygulamadan gelir; Kriterion kod göndermez.
 
 Bundan sonra giriş parolayı ve kodu sorar. Her kod bir kez geçerlidir; daha
 önce kullanılmış bir kod kendi iletisini alır, o zaman uygulamanın bir sonraki
-kodunu bekle. Saatler yarım dakika farklı olabilir. Kod ayrıca dışa aktarma, içe aktarma, rol verme
-ve başkasının parolasını belirleme öncesinde ve bir sıfırlama bağlantısı
-kullanılırken istenir.
+kodunu bekle. Saatler yarım dakika farklı olabilir. Kod, ikinci onayda ve bir
+sıfırlama bağlantısı kullanılırken de istenir.
 
 **Kurtarma kodları:** İki adımlı doğrulamayı açarken sekiz kod görünür. Kodlar
 yalnızca bir kez gösterilir ve her biri bir kez, uygulama kodunun yerine
 geçerlidir. **Onları telefondan ayrı sakla.** Kodlar olmadan telefon kaybolursa
-hesap da kaybolur. Yeni kodları “İki adımlı doğrulama” kartında parola ve kodla alırsın;
-eski kodlar o zaman geçersiz olur. Kodların altındaki “Tümünü kopyala” onları her
-satıra bir kod olarak kopyalar.
+hesap da kaybolur. Yeni kodları “İki adımlı doğrulama” bölümünde parola ve
+kodla alırsın; eski kodlar o zaman geçersiz olur. Kodların altındaki “Tümünü
+kopyala” onları her satıra bir kod olarak kopyalar.
 
 Telefon ve kodlar yoksa, sahip yönetici iki adımlı doğrulamayı sunucuda kapatır
 (README, “Sunucu komutları”).
@@ -84,12 +84,13 @@ Telefon ve kodlar yoksa, sahip yönetici iki adımlı doğrulamayı sunucuda kap
 ### İkinci onay
 
 Dışa aktarma, içe aktarma, rol verme, başkasının parolasını belirleme, bağlantı
-oluşturma, kullanıcı silme ve posta hesabını kaydetme öncesinde Kriterion
-kendi parolanı bir kez daha sorar. Onay bir kez, yalnızca bu işlem için ve
-yalnızca bu oturumda geçerlidir.
+oluşturma, kullanıcı silme, posta hesabını kaydetme, yedekleme silme ve mevcut
+resimleri dönüştürme öncesinde Kriterion kendi parolanı bir kez daha sorar.
+Onay bir kez, yalnızca bu işlem için ve yalnızca bu oturumda geçerlidir.
 
 Onay istenmeyenler: kilitleme ve kilidi açma, kullanıcı oluşturma, kendi
-hesabındaki değişiklikler, test e-postası ve öğedeki her şey.
+hesabındaki değişiklikler (kaydederken parola sorulur), test e-postası ve
+öğedeki her şey.
 
 ## Kullanıcılar ve roller
 
@@ -101,7 +102,7 @@ hesabındaki değişiklikler, test e-postası ve öğedeki her şey.
 
 Kurulumu yapan kişi sahip yöneticidir. Bu rol başka birine devredilebilir.
 
-Yönetim “Kullanıcı” kartında yapılır (Ayarlar › Kullanıcı). Kurallar:
+Yönetim “Kullanıcılar” kartında yapılır (Ayarlar › Kullanıcılar). Kurallar:
 
 - Bir yönetici başka yöneticileri ve sahip yöneticiyi değiştiremez.
 - Son etkin sahip yöneticinin rolü düşürülemez, kendisi kilitlenemez ve
@@ -136,7 +137,9 @@ kendisi “Hesabım” kartında değiştirir.
   sonra kullanıcının bütün oturumları biter.
 - **Parolayı doğrudan belirleme:** bütün oturumlar hemen biter.
 
-Kimse artık giriş yapamıyorsa yalnızca sunucudaki komut işe yarar (README).
+Her yeni parola, kullanıcının açık davet ve sıfırlama bağlantılarını geçersiz
+kılar. Kimse artık giriş yapamıyorsa yalnızca sunucudaki komut işe yarar
+(README).
 
 ### Kullanıcı silme
 
@@ -172,7 +175,9 @@ Akış:
 
 Başvurunun yanıtı, ad boşta olsun ya da olmasın, her zaman aynıdır. Aynı anda
 en çok 20 başvuru bekleyebilir. Posta gönderimi sonradan çalışmazsa düğme açık
-kalır; kart kırmızı bir satır gösterir.
+kalır; kart kırmızı bir satır gösterir. Bir onay e-postası gönderilemezse kart
+zamanını ve nedenini söyler; başvuru, bir sonraki e-posta gönderilene kadar, en
+çok 24 saat, 20 başvuruya sayılır.
 
 ### Posta gönderimi
 
@@ -181,10 +186,12 @@ gösterilir. Kriterion yalnızca iki tür e-posta gönderir, ikisi de düz metin
 token bağlantıları ve test e-postası.
 
 Posta hesabını yalnızca sahip yönetici kurar, “Posta gönderimi” kartında
-(Ayarlar › Kullanıcı). Pencere sağlayıcıyı (GMX, Web.de, Gmail, Strato, IONOS
-ya da “Kendi sunucu”), kullanıcı adını, parolayı ve gönderen adresini sorar.
-Hazır sağlayıcılarda sunucu, port ve şifreleme Kriterion'dan gelir. Parola
-hiçbir zaman gösterilmez; boş bırakılan alan parolayı değiştirmez.
+(Ayarlar › Kullanıcılar). Pencere sağlayıcıyı (GMX, Web.de, Gmail, Strato,
+IONOS ya da “Kendi sunucu”), kullanıcı adını, parolayı ve gönderen adresini
+sorar. Hazır sağlayıcılarda sunucu, port ve şifreleme Kriterion'dan gelir.
+E-posta yalnızca şifreli gönderilir, SSL/TLS ya da STARTTLS ile; ikisini de
+sunmayan bir posta sunucusu kullanılamaz. Parola hiçbir zaman gösterilmez; boş
+bırakılan alan parolayı değiştirmez.
 
 Test postası başarısız olursa kart bilinen nedenleri bir cümleyle söyler,
 örneğin “Sunucu ya da bağlantı noktası yanlış”; posta sunucusunun iletisi küçük
@@ -210,10 +217,11 @@ gösterilir.
 ### Oturumlarım
 
 Kart, kendi hesabının nerelerde oturum açtığını gösterir ve “Diğer bütün
-oturumları bitir” ile şimdiki oturum dışındaki bütün oturumları bitirir. Cihaz
-ve IP adresi saklanmaz. Herkes yalnızca kendi oturumlarını görür. “Parola”
-kartındaki yeni bir parola diğer oturumları bitirir; “Hesabım” kartındaki yeni
-bir ad ya da adres bitirmez.
+oturumları bitir” ile şimdiki oturum dışındaki bütün oturumları bitirir. “son
+etkinlik” zamanı en çok beş dakika geride kalabilir. Cihaz ve IP adresi
+saklanmaz. Herkes yalnızca kendi oturumlarını görür. “Parola” kartındaki yeni
+bir parola diğer oturumları bitirir; “Hesabım” kartındaki yeni bir ad ya da
+adres bitirmez.
 
 ### Güvenlik günlüğü
 
@@ -223,9 +231,10 @@ oluşturulan ve kullanılan bağlantıları, dışa aktarmayı, içe aktarmayı,
 yedeklemeyi ve anahtar değişimini kaydeder. İçinde olmayanlar: öğelerin
 içerikleri, IP adresleri, tarayıcı kimlikleri.
 
-“Tümü · Başarısız · Girişler · Kullanıcı · İki adımlı doğrulama · Veritabanı”
-görünümlerinin her biri en yeni 100 satırı gösterir. Adlar “Kullanıcı” kartına
-götürür. Satırlar 180 gün kalır ve bu süreden önce silinemez.
+“Tümü · Başarısız · Girişler · Kullanıcılar · İki adımlı doğrulama ·
+Veritabanı” görünümlerinin her biri en yeni 100 satırı gösterir. Adlar
+“Kullanıcılar” kartına götürür. Satırlar 180 gün kalır ve bu süreden önce
+silinemez.
 
 ### Kim neyi yapabilir
 
@@ -265,7 +274,7 @@ bir resmi kaldırırsa orada “Yönetici 2 resim veya video kaldırdı” yazar
 Diğer herkes öğeyi, yalnızca yazarın ve yöneticinin değiştirebileceği şeylerin
 düğmeleri olmadan görür: başlık, açıklama, durum ve kategori düz metindir;
 fotoğraf ve video bırakma alanı, kırpma, silme ve sürükleme yoktur. Başkasının
-test gününde not, çöp kutusu ve etiketler yalnızca okunur. Sunucu yine de her
+test gününde puan, çöp kutusu ve etiketler yalnızca okunur. Sunucu yine de her
 değişikliği denetler.
 
 ### Yazar
@@ -273,8 +282,8 @@ değişikliği denetler.
 İkinci hesaptan itibaren öğe, yorum ve test günü yazarını gösterir. Bağlantılar
 ve dosyalar onları kimin eklediğini gösterir, öğenin yazarı olsa bile; tarih
 fareyle üzerine gelince görünür. Değerlendirme yalnızca kendi değerini ve
-ortalamayı gösterir; kimin nasıl değerlendirdiğini yalnızca yönetici
-“Kim değerlendirdi” ile görür.
+ortalamayı gösterir; kimin nasıl değerlendirdiğini yalnızca yönetici “Kim?” ile
+görür.
 
 ## Genel görünüm
 
@@ -282,9 +291,10 @@ ortalamayı gösterir; kimin nasıl değerlendirdiğini yalnızca yönetici
 
 Arama şu yerlerde metin bulur: başlık, açıklama, kategori, öğedeki etiketler,
 test günlerindeki etiketler, bağlantı adresleri, yorumlar ve bir reddin
-gerekçesi. `/` arama alanına
-atlar. Büyük ve küçük harf fark etmez; `ß` ile `ss` aynı sayılır, I, İ, ı ve i
-de öyle. Arama bir kategoriyi her dildeki adıyla bulur.
+gerekçesi. Birden fazla sözcüğün (en çok on) hepsi geçmelidir, ama farklı
+alanlarda olabilir; tırnak içindeki metin aynen aranır. `/` arama alanına atlar.
+Büyük ve küçük harf fark etmez; `ß` ile `ss` aynı sayılır, I, İ, ı ve i de öyle.
+Arama bir kategoriyi her dildeki adıyla bulur.
 
 Her sonuç döşemesi, başlığın altında arama sözcüğünün nerede geçtiğini
 gösterir, örneğin “yorum: …Bellavista'da önerildi…”. Sözcük döşemede, bağlantı
@@ -310,15 +320,16 @@ gösterir. Daha çok sözcük paylaşan öğe daha önde durur.
   filtrelerle birlikte hiç sonuç vermez.
 - **◆ ★:** “Yok”, “Kısmen” ve 👍 içeren bir çubuk, kendi yıldızlarına göre;
   ikinci tıklama filtreyi kapatır. Test edilmemiş öğeler “Potansiyel” (◆), test
-  edilmiş öğeler “Değerlendirme” (★) ile sayılır. Grubun başlığı sözlükteki
-  kelimeleri gösterir. “Yok”: kendi yıldızı yok. “Kısmen”: kendi yıldızları
-  eşiğin altında, varsayılan olarak ölçütlerin %80'i. 👍: en az eşik kadar. Eşiği
-  bir yönetici “Değerlendirme: ölçütler” kartında ayarlar; eşik değerlendirme
-  ve potansiyel için geçerlidir. Potansiyel modu kapalıysa yalnızca
-  ★ görünür ve test edilmemiş öğeler sonuçta yer almaz; ölçütü olmayan bir
-  kutunun öğeleri de. Hiç ölçüt yoksa grup görünmez.
-- **“Filtreleri sıfırla (n)”** bir filtre seçildiği anda sıralama satırında
-  görünür. Arama sözcüğü, sıralama ve kayıtlı görünümler kalır.
+  edilmiş öğeler “Değerlendirme” (★) ile sayılır. Grubun başlığı “Sözcükler”
+  kartındaki sözcükleri gösterir. “Yok”: kendi yıldızı yok. “Kısmen”: kendi
+  yıldızları eşiğin altında, varsayılan olarak ölçütlerin %80'i. 👍: en az eşik
+  kadar. Eşiği bir yönetici “Değerlendirme: ölçütler” kartında ayarlar; eşik
+  değerlendirme ve potansiyel için geçerlidir. Potansiyel modu kapalıysa
+  yalnızca ★ görünür ve test edilmemiş öğeler sonuçta yer almaz; ölçütü olmayan
+  bir kutunun öğeleri de. Hiç ölçüt yoksa grup görünmez.
+- **“Filtreleri sıfırla (n)”** bir filtre seçildiği anda sıralama satırında ve
+  “Sonuç yok” altında görünür. Arama sözcüğü, sıralama ve kayıtlı görünümler
+  kalır.
 - **Sıralama:** son değişikliğe, değerlendirmeye, potansiyele, başlığa, test
   günü sayısına, ortalamaya ve son günün puanına göre. Yanındaki düğme yönü
   sözcükle söyler, örneğin “yeni → eski”; bir tıklama onu ters çevirir. Değeri
@@ -384,7 +395,7 @@ götürür; böyle açılan öğedeki ← geri götürür.
 
 ### İletiler
 
-“Kaydedildi.” gibi bir onay uzunluğuna göre 2,6 ile 8 saniye durur. Bir hata ✕
+“Kaydedildi” gibi bir onay uzunluğuna göre 2,6 ile 8 saniye durur. Bir hata ✕
 onu kapatana ya da görünüm değişene kadar durur. Bir pencerede bir alana ait
 hata, örneğin bir öğe ya da klasör oluştururken, alanın altında kırmızı durur.
 Bir pencere açıkken iletiler üstte durur.
@@ -393,8 +404,8 @@ Bir pencere açıkken iletiler üstte durur.
 
 ### Fotoğraflar ve videolar
 
-- Ekleme: dosya seçerek, Ctrl+V ile ya da alana bırakarak. Ctrl+V yalnızca
-  resim alır.
+- Ekleme: dosya seçerek, Ctrl+V ile ya da öğenin sol sütununa bırakarak. Ctrl+V
+  yalnızca resim alır. Kriterion HEIC okuyamaz; önce JPEG olarak kaydet.
 - Fotoğraflar 30 MB'a, videolar (MP4, WebM, MOV) 20 MB'a, ses dosyaları 50 MB'a
   kadar. Sınırları sahip yönetici ayarlar. Fotoğraf sayısı sınırlı değildir.
   Bir video çok büyükse ama “Dosya” sınırının altındaysa, ileti “Dosyalar”
@@ -402,10 +413,10 @@ Bir pencere açıkken iletiler üstte durur.
 - **Ses:** “Dosyalar” altındakiyle aynı biçimler: MP3, WAV, FLAC, AAC (`aac`,
   `m4a`), Opus ve Vorbis (`opus`, `ogg`) ve WebM ses (`weba`). Küçük resim, ana
   resim ve tam ekran dosyanın kapağını, yoksa dalga biçimini gösterir; ana
-  resim ve tam ekran, “Dosyalar” altındakiyle aynı denetimlerle çalar. Kapak varsa köşede ♪ ve süre durur. Bir ses dosyası ilk
-  sıradaysa genel bakıştaki döşeme ve karşılaştırma onu aynı biçimde gösterir.
-  Bir ses dosyası, bir video gibi durdurulduğu yerden devam eder. Ses için
-  kırpma ve yakınlaştırma yoktur.
+  resim ve tam ekran, “Dosyalar” altındakiyle aynı denetimlerle çalar. Kapak
+  varsa köşede ♪ ve süre durur. Bir ses dosyası ilk sıradaysa genel görünümdeki
+  döşeme ve karşılaştırma onu aynı biçimde gösterir. Bir ses dosyası, bir video
+  gibi durdurulduğu yerden devam eder. Ses için kırpma ve yakınlaştırma yoktur.
 - **Adlar:** Fotoğraflar, videolar ve ses dosyaları yüklendikleri adı korur.
   “Bilgi” ve tam ekran bu adı gösterir, ↓ bu adla indirir; uzantı içeriğe
   uyar, WebP olarak saklanan `Taslak.png` `Taslak.webp` olarak iner.
@@ -415,14 +426,15 @@ Bir pencere açıkken iletiler üstte durur.
   `<Başlık>_Öğe-12_Yorum-88_Resim-5`. Ad değiştirilemez.
 - Sıradaki ilk resim ana resimdir. Sıra, küçük resimler sürüklenerek
   değiştirilir.
-- ← → tuşlarıyla ya da ekrandaki oklarla gezinilir. Bir tıklama tam ekranı
-  açar. Orada resme tıklamak özgün resmi %100 gösterir ve tıklanan nokta
+- ← → tuşlarıyla ya da ekrandaki oklarla gezinilir. Bir tıklama ya da Enter tam
+  ekranı açar. Orada resme tıklamak özgün resmi %100 gösterir ve tıklanan nokta
   yerinde kalır; üstteki “%100” ortayı gösterir. Orijinal yüklenene kadar
   önceki resim yerinde kalır. Büyütülmüş resimde sürüklemek görünümü kaydırır;
-  sürüklemeden tıklamak resmin tamamını yeniden gösterir. Esc, sağ üstteki ✕ ve tarayıcıdaki
-  Geri tam ekranı kapatır; fareyle resmin yanına tıklamak da kapatır. Tam
-  ekranda ↓ dosyayı indirir. Bir video odaktaysa, örneğin üzerine tıklandıktan sonra, ← ve →
-  videoda 5 saniye geri ya da ileri atlar; öğede de tam ekranda da.
+  sürüklemeden tıklamak resmin tamamını yeniden gösterir. Esc, sağ üstteki ✕ ve
+  tarayıcıdaki Geri tam ekranı kapatır; fareyle resmin yanına tıklamak da
+  kapatır. Tam ekranda ↓ dosyayı indirir. Bir video odaktaysa, örneğin üzerine
+  tıklandıktan sonra, ← ve → videoda 5 saniye geri ya da ileri atlar; öğede de
+  tam ekranda da.
 - **Tam ekrandaki düğmeler:** soldan sayaç, ⓘ, zincir, videolarda “Tamamını
   yükle” ve “Proxy · Orijinal”, “%100”, ↓, küçük resim için resim simgesi ve
   çöp kutusu; sağda ✕. Olmayan bir düğme o dosya için yoktur ya da izin
@@ -456,34 +468,39 @@ Bir pencere açıkken iletiler üstte durur.
 
 ### Kırpma
 
-Resmin üstündeki “Kırpma”, döşemede hangi kare parçanın görüneceğini belirler.
-Çerçevenin dışında sürüklemek yeni bir çerçeve çizer, çerçevenin içinde
-sürüklemek onu taşır, köşeler ve kenarlar boyutu değiştirir. Kaydırıcı
-yakınlaştırmayı ayarlar (telefonda tek boyut ayarı budur). Özgün resim
+Resmin üstündeki kırpma simgesi (“Küçük resmin kırpmasını belirle”), döşemede
+hangi kare parçanın görüneceğini belirler. Çerçevenin dışında sürüklemek yeni
+bir çerçeve çizer, çerçevenin içinde sürüklemek onu taşır. Boyutu kaydırıcı,
+fareyle ayrıca köşeleri ve kenarları sürüklemek değiştirir. Özgün resim
 değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
 
 ### Etiketler, dosyalar, bağlantılar
 
-- **Etiketler:** Etiket bulutunda bir tıklama etiketi verir ya da kaldırır. Test
-  günleri kendi etiketlerini taşıyabilir.
+- **Etiketler:** Etiket bulutunda bir tıklama etiketi verir ya da kaldırır.
+  Test günleri kendi etiketlerini taşıyabilir.
+
+#### Döşemeler ve liste
+
 - **Dosyalar:** “Dosyalar” bloğunda döşeme ya da liste olarak durur. Bloğun
   başlığındaki “Döşeme” ve “Liste” ile geçiş yapılır; seçim bütün öğeler için
   ve her cihazda geçerlidir. Döşeme küçük resmi ya da uzantıyı, altında adı ve
-  boyutu gösterir. Bir ad “_”, “-” ve “.” işaretlerinden sonra satır atlar;
-  iki satıra sığmazsa ortadan kısaltılır, uzantı kalır. Liste her dosya için bir satır gösterir: ufak bir küçük
-  resim, ad, tür, boyut, yükleme tarihi ve birden fazla hesap varsa yükleyen
-  kişi; telefonda adın altında boyut, videoda ve seste süre ve tarih durur.
-  Tür şunlardan biridir: Video, Görsel, PDF, Word, Excel, PowerPoint, Metin,
-  Arşiv ya da Diğer; bir videoda bu sütunda codec, kare hızıyla çözünürlük ve
-  süre durur, örneğin “H.265 · 1080p30 · 3:12”. Sayı görüntünün kısa kenarıdır,
-  4K’da örneğin “2160p60”; geçmeli videoda “i” alan hızıyla durur, örneğin
-  “1080i50”. Bir görselde gösterildiği gibi biçim ve piksel durur, örneğin
-  “PNG · 1920 × 1080”. Okunmuş bilgi yoksa orada “Görsel” yazar. Kapalıyken bloğun başlığı yalnızca sayıları ve
-  boyutu gösterir, örneğin “3 klasör · 12 video · 9 görsel · 4 diğer ·
-  1122,2 MB”; dosyası olmayan bir tür görünmez. Sıralama, görünüm ve düğmeler
-  yalnızca açık başlıkta durur. Tıklama, menü, önizleme ve klavye iki görünümde
-  de aynıdır. Dosya başına 2 GB'a kadar
-  (“Dosya” sınırı), öğe başına en çok 100 dosya.
+  boyutu gösterir. Bir ad “_”, “-” ve “.” işaretlerinden sonra satır atlar; iki
+  satıra sığmazsa ortadan kısaltılır, uzantı kalır. Liste her dosya için bir
+  satır gösterir: ufak bir küçük resim, ad, tür, boyut, yükleme tarihi ve
+  birden fazla hesap varsa yükleyen kişi; telefonda adın altında boyut, videoda
+  ve seste süre ve tarih durur. Genişlik yetmezse, örneğin dikey tutulan
+  tablette, önce “Yükleyen”, sonra “Tür” gösterilmez. Tür şunlardan biridir:
+  Video, Resim, PDF, Word, Excel, PowerPoint, Metin, Arşiv ya da Diğer; bir
+  videoda bu sütunda codec, kare hızıyla çözünürlük ve süre durur, örneğin
+  “H.265 · 1080p30 · 3:12”. Sayı görüntünün kısa kenarıdır, 4K’da örneğin
+  “2160p60”; geçmeli videoda “i” alan hızıyla durur, örneğin “1080i50”. Bir
+  resimde gösterildiği gibi biçim ve piksel durur, örneğin “PNG · 1920 × 1080”.
+  Okunmuş bilgi yoksa orada “Resim” yazar. Tıklama, menü, önizleme ve klavye
+  iki görünümde de aynıdır. Dosya başına 2 GB'a kadar (“Dosya” sınırı), öğe
+  başına en çok 100 dosya. Kapalıyken bloğun başlığı yalnızca sayıları ve
+  boyutu gösterir, örneğin “3 klasör · 12 video · 9 resim · 4 diğer · 1122,2
+  MB”; dosyası olmayan bir tür görünmez. Sıralama, görünüm ve düğmeler yalnızca
+  açık başlıkta durur.
 - **Bilgisayarda liste:** Listenin üstünde bir başlık satırı durur. “Ad”, “Tür”,
   “Boyut” ya da “Tarih” üzerine bir tıklama ona göre sıralar, ikinci tıklama
   yönü ters çevirir; sıralanan sütunda ▲ ya da ▼ durur. Her satırın sonunda ✎
@@ -508,14 +525,18 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
   sıralanır, “Diğer” en sonda; her türün içinde sıralama geçerlidir. Her klasör
   kendi tür gruplarını alır. Tam ekran aynı sırayla gezinir. Seçim, sıralama
   gibi, bütün öğeler için ve her cihazda geçerlidir.
-  Yükleme “+” döşemesiyle, listede “Dosya yükle” ile ya da dosyaları bloğun
-  üstüne bırakarak yapılır. Her dosya hemen bir döşeme olarak görünür ve tek tek
-  yüklenir, en küçüğü önce. Döşeme “bekliyor”, “340 MB / 1,2 GB · yaklaşık 4
-  dk kaldı” gibi ilerlemeyi ya da nedeniyle birlikte ⚠ gösterir. Seçimdeki bir
-  dosya “Dosya” sınırından büyükse hiçbiri yüklenmez; ileti dosyayı ve sınırı
-  söyler. Başka bir öğe açıldığında yükleme sürer; sekme kapatılırken tarayıcı
-  onay ister. Sunucuyla bağlantı yoksa Kriterion 2, 5 ve 15 saniye sonra
-  yeniden dener; döşeme saniyeleri geri sayar.
+
+#### Yükleme ve klasörler
+
+- **Yükleme:** “+” döşemesiyle, listede “Dosya yükle” ile ya da dosyaları
+  bloğun üstüne bırakarak; bilgisayardaki klasörler yüklenemez. Her dosya hemen
+  bir döşeme olarak görünür ve tek tek yüklenir, en küçüğü önce. Döşeme
+  “bekliyor”, “340 MB / 1,2 GB · yaklaşık 4 dk kaldı” gibi ilerlemeyi ya da
+  nedeniyle birlikte ⚠ gösterir. Seçimdeki bir dosya “Dosya” sınırından büyükse
+  hiçbiri yüklenmez; ileti dosyayı ve sınırı söyler. Başka bir öğe açıldığında
+  yükleme sürer; sekme kapatılırken tarayıcı onay ister. Sunucuyla bağlantı
+  yoksa Kriterion 2, 5 ve 15 saniye sonra yeniden dener; döşeme saniyeleri geri
+  sayar.
 - **Klasörler:** Bloğun başlığındaki “Klasör ekle” bir klasör oluşturur; ad
   1 ile 80 karakter arasındadır, aynı adlara izin verilir. Üstte klasörsüz
   dosyalar, altında sıralama düzeninde klasörler durur; her grubun kendi
@@ -552,35 +573,35 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
 - **Diskteki dosyalar:** Kriterion her dosyayı ayrı ayrı şifreleyerek
   veritabanıyla aynı dizinde saklar. Sunucuda bir dosya eksikse döşemesi ⚠
   gösterir.
-- **Seçme:** Bloğun başlığındaki “Seç” silme iznin olan her dosyaya bir
-  kutucuk koyar; tıklama ya da boşluk tuşu seçer. Bir klasörün başlığındaki
-  kutucuk içindeki bütün dosyaları, çubuktaki “Tümünü seç” bütün dosyaları
-  seçer. Çubuk sayıyı gösterir ve onay sorusuyla “Sil”, seçilen her dosya
-  senin dosyansa “Şuraya taşı …” sunar. “İptal” ya da Esc seçimi bitirir.
+- **Seçme:** Bloğun başlığındaki “Seç” silme iznin olan her dosyaya bir kutucuk
+  koyar; tıklama ya da boşluk tuşu seçer. Bir klasörün başlığındaki kutucuk
+  içindeki bütün dosyaları, çubuktaki “Tümünü seç” bütün dosyaları seçer. Çubuk
+  sayıyı gösterir ve onay sorusuyla “Sil”, seçilen her dosya senin dosyansa
+  “Şuraya taşı …” sunar. “İptal” ya da Esc seçimi bitirir.
+
+#### Videolar, ses ve önizleme
+
 - **Dosyaya tıklama:** Bir resim ya da video tam ekranı açar; ← ve → aynı
   gruptaki (klasörsüz ya da aynı klasördeki) resimler, videolar ve ses
-  dosyaları arasında,
-  gösterim sırasıyla gezinir. Üstte dosya adı, yanında küçük olarak öğenin
-  başlığı yazar. 1.600 pikselden büyük bir resmi tam ekran ve önizleme, uzun
-  kenarı 1.600 piksel olan bir sürümle gösterir; orijinali “100 %” ve “İndir”
-  yükler. PDF, metin, Markdown, CSV, log ve `.docx`
-  dosyaları önizlemeyi döşemelerin altında, telefonda ayrı sayfada gösterir.
-  Yönetici bir Document Server açtıysa bu, Word, Excel ve PowerPoint dosyaları
-  ve bunların OpenDocument karşılıkları için de geçerlidir; görüntüleyicinin
-  altında dosyayı hangi Document Server'ın gösterdiği yazar. Diğer her dosya
-  kendi menüsünü açar. Bir tıklama hiçbir zaman indirme yapmaz.
+  dosyaları arasında, gösterim sırasıyla gezinir. Üstte dosya adı, yanında
+  küçük olarak öğenin başlığı yazar. 1.600 pikselden büyük bir resmi tam ekran
+  ve önizleme, uzun kenarı 1.600 piksel olan bir sürümle gösterir; orijinali
+  “%100” ve “İndir” yükler. PDF, metin, Markdown, CSV, log ve `.docx` dosyaları
+  önizlemeyi döşemelerin altında, telefonda ayrı sayfada gösterir. Yönetici bir
+  Document Server açtıysa bu, Word, Excel ve PowerPoint dosyaları ve bunların
+  OpenDocument karşılıkları için de geçerlidir; görüntüleyicinin altında
+  dosyayı hangi Document Server'ın gösterdiği yazar. Diğer her dosya kendi
+  menüsünü açar. Bir tıklama hiçbir zaman indirme yapmaz.
 - **Videolar:** MP4, M4V, WebM ve MOV tam ekranda oynar, iPhone'da da. Döşeme
   bir küçük resim, ▶, süreyi ve sol altta codec'i gösterir, örneğin “H.265”;
-  bir görselin döşemesi orada biçimi gösterir, örneğin “JPEG”.
-  Kriterion codec'i yükleme bittikten sonra okur; güncellemeden önceki
-  videolarda bir sonraki başlatmada. Küçük resim yükleme sırasında tarayıcıda,
+  bir resmin döşemesi orada biçimi gösterir, örneğin “JPEG”. Kriterion codec'i
+  yükleme bittikten sonra okur. Küçük resim yükleme sırasında tarayıcıda,
   sürenin %10'unda oluşur. Eksikse, örneğin bir içe aktarmadan sonra, videoyu
   yükleyen kişinin tarayıcısı öğe açıldığında onu oluşturur. ⋯ menüsündeki
-  “Küçük resmi seç …” tam ekranı “İstediğiniz yere sarın, ardından resim
-  simgesine dokunun” notuyla açar; resim simgesi vurgulanır ve gösterilen
-  kareyi alır. Bunu yalnızca videoyu yükleyen kişi yapabilir.
-  Tarayıcı bir videoyu oynatamazsa, örneğin Firefox'ta HEVC, orada bir cümle ve
-  “İndir” durur.
+  “Küçük resmi seç …” tam ekranı “İstediğin yere sar, ardından resim simgesine
+  dokun” notuyla açar; resim simgesi vurgulanır ve gösterilen kareyi alır. Bunu
+  yalnızca videoyu yükleyen kişi yapabilir. Tarayıcı bir videoyu oynatamazsa,
+  örneğin Firefox'ta HEVC, orada bir cümle ve “İndir” durur.
 - **Ses:** MP3, WAV, FLAC, AAC (`aac`, `m4a`), Opus ve Vorbis (`opus`, `ogg`)
   ve WebM ses (`weba`) dönüştürülmeden oynar. Döşemeye tıklamak önizlemeyi,
   telefonda tam ekranı açar; ⋯ menüsündeki “Aç” tam ekranı açar. Önizleme ve
@@ -604,27 +625,33 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
   Tarayıcı bir dosyayı oynatamazsa, örneğin `m4a` içinde ALAC, orada bir cümle
   ve “İndir” durur. 32 bit FLAC'ta ikinci bir cümle nedenini söyler: Firefox
   gibi bazı tarayıcılar onu çalmaz; Edge, Chrome ve Android çalar.
-- **Proxy:** “Dosyalar” altındaki bir video, proxy hazır olur olmaz onu oynatır:
-  H.264 biçiminde daha küçük bir sürüm (README, “Videolar için proxy”). Tam
-  ekranda “Proxy · Orijinal” çubuğunda oynayan turuncudur; diğer alana tıklamak
-  yalnızca bu oynatma için değiştirir. Bir sonraki açılışta yine proxy oynar.
-  Konum ikisi için de geçerlidir. “İndir” her zaman
-  orijinali verir. `mkv`, `avi`, `wmv` ve `flv` uzantılı videoları hiçbir
-  tarayıcı oynatmaz; bunlar ancak proxy ile oynar ve küçük resimleri ondan
-  oluşur. Proxy yoksa ya da okunamıyorsa orijinal oynar ve Kriterion proxy'yi
-  yeniden oluşturur. Bit hızı değiştikten sonra yenisi hazır olana kadar eski
-  proxy oynar; o sırada oynatılan bir video önce sıraya girer.
+- **Proxy:** “Dosyalar” altındaki bir video, proxy hazır olur olmaz onu
+  oynatır: H.264 biçiminde daha küçük bir sürüm (README, “Videolar için
+  proxy”). O zamana kadar döşemede ve tam ekranda “Proxy oluşturuluyor” yazar;
+  hazır proxy sayfa yenilenmeden görünür. Tam ekranda “Proxy · Orijinal”
+  çubuğunda oynayan turuncudur; diğer alana tıklamak yalnızca bu oynatma için
+  değiştirir. Bir sonraki açılışta yine proxy oynar. Konum ikisi için de
+  geçerlidir. “İndir” her zaman orijinali verir. `mkv`, `avi`, `wmv` ve `flv`
+  uzantılı videoları hiçbir tarayıcı oynatmaz; bunlar ancak proxy ile oynar ve
+  küçük resimleri ondan oluşur. Proxy yoksa ya da okunamıyorsa orijinal oynar
+  ve Kriterion proxy'yi yeniden oluşturur. Bit hızı değiştikten sonra yenisi
+  hazır olana kadar eski proxy oynar; o sırada oynatılan bir video önce sıraya
+  girer.
 - **Bir belgenin küçük resmi:** Metin, Markdown, CSV ve log dosyaları döşemede
   ilk satırlarını gösterir. Word, Excel ve PowerPoint dosyaları, bunların
   OpenDocument karşılıkları ve PDF, yönetici bir Document Server açtıysa ilk
-  sayfayı gösterir. Resim, yükleme bittikten birkaç saniye sonra ve
-  düzenleyicide her kaydetmeden sonra yeniden oluşur. Uzantı resmin üstünde
-  durur. Document Server bir dosyayı dönüştüremezse uzantı kalır.
+  sayfayı üstünden başlayarak, slaytları bütün olarak gösterir. Resim, yükleme
+  bittikten birkaç saniye sonra ve düzenleyicide her kaydetmeden sonra yeniden
+  oluşur. Uzantı resmin üstünde durur. Document Server bir dosyayı
+  dönüştüremezse uzantı kalır.
 - **Önizleme:** blokta en çok bir tane, kendi grubunun döşemelerinin altında;
   başka bir döşemeye tıklamak onu değiştirir, aynı döşemeye tıklamak kapatır,
   klasörünü kapatmak da. Başlıkta ⤢ ayrı sayfayı açar, ↓ indirir, × ya da Esc
   kapatır. Kriterion bir resim dosyasını resim olarak okuyamazsa döşemede
   uzantı durur.
+
+#### Menü ve bilgi
+
 - **⋯ menüsü:** her döşemede durur ve yalnızca izin verilenleri, çizgilerle
   ayrılmış beş grupta sunar: “Aç” ve “Düzenle”; “İndir”,
   “Bu dosyaya bağlantıyı kopyala” ve “Bilgi”;
@@ -634,45 +661,44 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
   döşemede “İptal”, bir hatadan sonra “Yeniden dene” ve “Kaldır” durur.
 - **Resimler, videolar ve ses dosyaları için bilgi:** ⋯ menüsündeki “Bilgi” ve
   tam ekrandaki ⓘ dosyada yazanları gösterir. ⓘ öğenin fotoğraflarının,
-  videolarının ve ses dosyalarının tam ekranında da durur; orada pencere adı
-  ve altında sırayı gösterir, örneğin “Görsel 3 / 7”. Genel: videolarda
-  kapsayıcı ve çözünürlük, diğerlerinde biçim; ayrıca dosya boyutu, süre,
-  toplam bit hızı, kayıt tarihi ve videolarda ses parçalarının sayısı. Video: codec, profil, çözünürlük,
-  kare hızı, bit hızı, bit derinliği, renk alt örneklemesi ve HDR. H.264 ve
-  H.265, MediaInfo'daki adı parantez içinde taşır, örneğin “H.265 (HEVC)”;
-  listede ve küçük resimde kısaca “H.265” yazar. Her ses parçası için: codec,
-  kanallar, örnekleme hızı, bit derinliği, bit hızı ve dil; AAC ve Opus gibi
-  kayıplı biçimlerin bit derinliği yoktur. Görsel: ana resim; biçim,
-  gösterildiği gibi çözünürlük, bit derinliği, renk uzayı ve renk alt
-  örneklemesi. Dosyadaki küçük resimler, örneğin EXIF bloğundakiler, sayı ve
-  boyutlarıyla tek satırda durur. Çekim: EXIF'ten çekim zamanı, kamera,
+  videolarının ve ses dosyalarının tam ekranında da durur; orada pencere adı ve
+  altında sırayı gösterir, örneğin “Resim 3 / 7”. Genel: videolarda kapsayıcı
+  ve çözünürlük, diğerlerinde biçim; ayrıca dosya boyutu, süre, toplam bit
+  hızı, kayıt tarihi ve videolarda ses parçalarının sayısı. Video: codec,
+  profil, çözünürlük, kare hızı, bit hızı, bit derinliği, renk alt örneklemesi
+  ve HDR. H.264 ve H.265, MediaInfo'daki adı parantez içinde taşır, örneğin
+  “H.265 (HEVC)”; listede ve küçük resimde kısaca “H.265” yazar. Her ses
+  parçası için: codec, kanallar, örnekleme hızı, bit derinliği, bit hızı ve
+  dil; AAC ve Opus gibi kayıplı biçimlerin bit derinliği yoktur. Resim: ana
+  resim; biçim, gösterildiği gibi çözünürlük, bit derinliği, renk uzayı ve renk
+  alt örneklemesi. Dosyadaki küçük resimler, örneğin EXIF bloğundakiler, sayı
+  ve boyutlarıyla tek satırda durur. Çekim: EXIF'ten çekim zamanı, kamera,
   objektif, pozlama süresi, diyafram, ISO ve odak uzaklığı; dosya taşıyorsa 35
-  mm karşılığıyla. Dosyada bir konum varsa yalnızca “Dosyada konum: evet” durur;
-  Kriterion koordinat saklamaz. EXIF'te çekim zamanı varsa görsellerde “Genel”
-  altındaki “Kayıt tarihi” görünmez. Güncellemeden önceki görselleri Kriterion
-  başlatmadan sonra bir kez yeniden okur. Bir video proxy gerektiriyorsa “Proxy”
-  grubu durumu, çözünürlüğü, boyutu ve proxy üzerinde ölçülen video ve ses bit
-  hızlarını gösterir. Dosyanın belirtmediği bilgiler görünmez. Videolarda
-  yalnızca “Genel” açıktır; video, ses ve proxy birlikte “Ayrıntılı bilgi”
-  altında durur ve her açılışta kapalıdır. Resimlerde ve ses dosyalarında tüm
-  gruplar açıktır.
+  mm karşılığıyla. Dosyada bir konum varsa yalnızca “Dosyada konum: evet”
+  durur; Kriterion koordinat saklamaz. EXIF'te çekim zamanı varsa resimlerde
+  “Genel” altındaki “Kayıt tarihi” görünmez. Bir video proxy gerektiriyorsa
+  “Proxy” grubu durumu, çözünürlüğü, boyutu ve proxy üzerinde ölçülen video ve
+  ses bit hızlarını gösterir. Dosyanın belirtmediği bilgiler görünmez.
+  Videolarda yalnızca “Genel” açıktır; video, ses ve proxy birlikte “Ayrıntılı
+  bilgi” altında durur ve her açılışta kapalıdır. Resimlerde ve ses
+  dosyalarında tüm gruplar açıktır.
 - **Belgeler için bilgi:** Bir Word, Excel, PowerPoint ya da PDF dosyasının ve
-  bunların OpenDocument karşılıklarının ⋯ menüsündeki “Bilgi” iki grup gösterir.
-  “Kriterion'da”: yükleyen ve yükleme tarihi, yüklemeden önce değiştirilme
-  (dosyanın bilgisayardaki zamanı, yalnızca güncellemeden sonraki dosyalarda),
-  Document Server'da son kaydeden ve son kaydetme tarihi, kaydetme sayısı ve
-  önceki sürümün tarihi. “Dosyada”: başlık, oluşturan, oluşturulma, son
-  düzenleyen, değiştirilme, sayfalar, sözcükler, slaytlar ve uygulama; PDF'te
-  başlık, yazar, oluşturma aracı, üreten, oluşturulma, değiştirilme ve sayfalar.
-  Pencere açılınca okunur; bir Office dosyasının 1 MB'ı aşan parçaları ve PDF'te
-  ilk ve son MB dışındaki her şey okunmaz. `.doc`, `.xls`, `.ppt` ve `.rtf`
-  dosyalarında yalnızca Kriterion'daki bilgiler durur. Eksik olan görünmez.
+  bunların OpenDocument karşılıklarının ⋯ menüsündeki “Bilgi” iki grup
+  gösterir. “Kriterion'da”: yükleyen ve yükleme tarihi, yüklemeden önce
+  değiştirilme (dosyanın bilgisayardaki zamanı), Document Server'da son
+  kaydeden ve son kaydetme tarihi, kaydetme sayısı ve önceki sürümün tarihi.
+  “Dosyada”: başlık, oluşturan, oluşturulma, son düzenleyen, değiştirilme,
+  sayfalar, sözcükler, slaytlar ve uygulama; PDF'te başlık, yazar, oluşturma
+  aracı, üreten, oluşturulma, değiştirilme ve sayfalar. Pencere açılınca
+  okunur; bir Office dosyasının 1 MB'ı aşan parçaları ve PDF'te ilk ve son MB
+  dışındaki her şey okunmaz. `.doc`, `.xls`, `.ppt` ve `.rtf` dosyalarında
+  yalnızca Kriterion'daki bilgiler durur. Eksik olan görünmez.
 - **Yeniden adlandırma:** Kendi dosyasının ⋯ menüsündeki “Yeniden adlandır …”
-  adı uzantısız gösterir; uzantı kalır. Enter kaydeder, Esc iptal eder. Aynı
-  klasörde, klasörsüz dosyalarda da, ikinci bir dosya aynı adı taşıyamaz;
-  büyük ve küçük harf fark etmez. Yeniden adlandırmayı yalnızca dosyayı
-  yükleyen kişi yapabilir, dosya Document Server'da açıkken de. Önceki sürüm
-  yeni adı kendi uzantısıyla alır.
+  adı uzantısız gösterir; uzantı kalır, “/” yerine “-” yazılır. Enter kaydeder,
+  Esc iptal eder. Aynı klasörde, klasörsüz dosyalarda da, ikinci bir dosya aynı
+  adı taşıyamaz; büyük ve küçük harf fark etmez. Yeniden adlandırmayı yalnızca
+  dosyayı yükleyen kişi yapabilir, dosya Document Server'da açıkken de. Önceki
+  sürüm yeni adı kendi uzantısıyla alır.
 - **Klavye:** Tab her döşemeye ve onun ⋯ düğmesine ulaşır. Shift+F10 menüyü
   açar, ↑ ve ↓ seçer, Enter uygular, Esc kapatır.
 - **Bağlantıyı kopyala:** dosyanın adresini kopyalar. Bir resmin ya da videonun
@@ -683,6 +709,9 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
   açık durur. Çubuktaki tam ekran simgesi yalnızca belgeyi bütün ekranda
   gösterir, yatayda da; geri tuşu ya da Esc bunu bitirir. Tarayıcı tam ekranı
   desteklemiyorsa simge görünmez.
+
+#### Document Server'da düzenleme
+
 - **Düzenleme:** Menüdeki “Düzenle” dosyayı düzenlemek için ayrı sayfada açar;
   yalnızca düzenleme iznin olan dosyalarda durur. “Aç” dosyayı görüntülemek
   için gösterir. Dosyayı yükleyen kişi düzenleyebilir. Dosyada
@@ -701,6 +730,9 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
   şimdiki sürüm bu sırada önceki sürüm olur, ikinci kez yapmak işlemi geri
   alır. Önceki sürüm yalnızca yedeklemede bulunur, JSON dışa aktarmasında ve
   çöp kutusunda bulunmaz.
+
+#### Bağlantılar
+
 - **Bağlantılar:** herkes ekleyebilir. Yeniden sıralamayı öğenin yazarı ya da
   yönetici yapabilir. Adres olmayan bir metin (sözcük, ürün numarası)
   ayarlanmış arama motorunda bir aramaya dönüşür. Başlık, kapalıyken de
@@ -709,7 +741,10 @@ değişmez. Bununla ilgili ipucu, mod açık kaldıkça resmin altında durur.
 ### Açıklama
 
 Metne ya da kaleme tıklamak alanı açar, alandan çıkmak kaydeder, Esc
-değişiklikleri iptal eder. Biçimlendirme yorumlardakiyle aynıdır.
+değişiklikleri iptal eder. Açıklama bu arada başka bir yerde değiştirildiyse
+iki metin de görünür: “Yeniden yükle” yeni metni, “Yine de kaydet” kendi
+metnini alır. Başlıkta ve açıklamada kaydedilmemiş metin, çıkış yapana kadar bu
+tarayıcı sekmesinde kalır. Biçimlendirme yorumlardakiyle aynıdır.
 
 ### Test günleri
 
@@ -761,30 +796,33 @@ kutucuksuz durur.
 
 ## Yorumlar
 
-Henüz gönderilmemiş ya da düzenlenmekte olan bir yorum bu tarayıcı sekmesinde
-kalır. Öğeden çıkıp dönünce ya da sayfa yenilenince yeniden görünür; gönderince,
-“İptal” ile ya da çıkış yapınca silinir.
-
 Bir yorumun bir **türü** (not, rapor ya da görev) vardır ve yorum
 **sabitlenmiş** olabilir. Sıra: sabitlenmişler, sonra açık görevler, raporlar,
 notlar; her grubun içinde en eskisi üstte. Tür düğmesi sırayla geçer:
 not → görev → tamamlandı → not.
 
+Henüz gönderilmemiş ya da düzenlenmekte olan bir yorum bu tarayıcı sekmesinde
+kalır. Öğeden çıkıp dönünce ya da sayfa yenilenince yeni eklenen resimler
+olmadan yeniden görünür; gönderince, “İptal” ile ya da çıkış yapınca silinir.
+
 Sol kenar türü gösterir: turuncu rapor, mavi görev, yeşil tamamlandı.
 Sabitlenmiş yorumların altın rengi bir çerçevesi olur.
 
-- **Son tarih:** bir görev bir tarih taşıyabilir. Hatırlatma yapılmaz, hiçbir
-  şey gönderilmez.
+- **Son tarih:** bir görev bir tarih taşıyabilir. Yazılan tarih Enter ile ya da
+  alandan çıkınca geçerli olur, Esc onu iptal eder; takvimde bir tıklama hemen
+  geçerli olur. Hatırlatma yapılmaz, hiçbir şey gönderilmez.
 - **Anma:** metindeki `@name` bir kullanıcıyı anar; kullanıcı zilde bir
   bildirim alır. Boşluk içeren adlar anılamaz.
-- **Resimler ve videolar:** yorum başına toplam 6 taneye kadar. Resimler
-  küçültülerek, videolar değiştirilmeden saklanır (20 MB'a kadar).
-- **Biçimlendirme:** `**fett**`, `_kursiv_`, `` `Code` ``, `[Name](Adresse)`,
-  `> ` alıntı, `- ` madde işareti, `1. ` numaralandırma. Alanın üstündeki menü
-  ve Ctrl+B / Ctrl+I aynı karakterleri koyar. `\` bir karakterin etkisini
+- **Resimler ve videolar:** yorum başına toplam 6 taneye kadar, yazma alanına
+  bırakarak da eklenir. Resimler küçültülerek, videolar değiştirilmeden
+  saklanır (20 MB'a kadar).
+- **Biçimlendirme:** `**kalın**`, `_italik_`, `` `kod` ``, `[ad](adres)`, `> `
+  alıntı, `- ` madde işareti, `1. ` numaralandırma. Alanın üstündeki menü ve
+  Ctrl+B / Ctrl+I aynı karakterleri koyar. `\` bir karakterin etkisini
   kaldırır.
 - `http://`, `https://` ya da `www.` ile başlayan **adresler** bağlantıya
-  dönüşür.
+  dönüşür. Bu kurulumdaki bir öğenin adresini Kriterion kısa saklar
+  (`#/item/…`); adres böylece kurulumun her adresinde geçerlidir.
 - **Numara:** her yorumun bir numarası vardır (`#3`). Numaraya tıklamak yorumun
   adresini kopyalar; bir alana yapıştırılınca adres, öğe başlığıyla bir
   göndermeye dönüşür.
@@ -819,8 +857,9 @@ tersi. Kapalı kutu sayısını başlığında gösterir. Potansiyel modu
 “Potansiyel: ölçütler” kartında kapatılabilir (yalnızca sahip yönetici);
 yıldızlar bu sırada korunur.
 
-- Yıldızlar kendi değerlendirmendir. İki kullanıcıdan itibaren yanında herkesin
-  ortalaması, iki değerlendirmeden itibaren sayısıyla birlikte durur.
+- Yıldızlar kendi değerlendirmendir. Klavyede ok tuşları ve 1 ile 5 arası
+  rakamlar geçerlidir. İki kullanıcıdan itibaren yanında herkesin ortalaması,
+  iki değerlendirmeden itibaren sayısıyla birlikte durur.
 - Satır sonundaki yuvarlak düğme bu satırdaki kendi yıldızlarını kaldırır ve
   “Geri al” sunar.
 - Ölçütler farklı ağırlıkta olabilir (adın arkasında `×1,5`). Ortalama 1 ile 5
@@ -836,14 +875,15 @@ sabit olarak bir kutuya aittir. Silinen bir ölçüt bütün yıldızlarını da
 
 Başlık satırındaki dişli çark ayarları açar. Her bölümün kendi adresi vardır.
 Görünür kartı olmayan bölümler görünmez. Kaydedilmemiş değişikliği olan bir
-kart “kaydedilmedi” gösterir; bölüm değiştirmeden ya da çıkmadan önce sorulur.
-Listelerde kalem ve çöp kutusu yarı görünür, satırın üstünde tam görünür.
+kart “kaydedilmedi” gösterir; bölümü ya da “Sözcükler” kartındaki dili
+değiştirmeden ve çıkmadan önce sorulur. Listelerde kalem ve çöp kutusu yarı
+görünür, satırın üstünde tam görünür.
 
 | Bölüm | Kartlar |
 |---|---|
 | Kişisel | Hesabım, Parola, Oturumlarım, Görünüm, Ayrıntı görünümü, Belgeler |
 | Veriler | Kategoriler, Etiketler, Değerlendirme: ölçütler, Potansiyel: ölçütler, Çöp kutusu |
-| Kullanıcı | Kullanıcı, Başvurular, Güvenlik günlüğü, Posta gönderimi |
+| Kullanıcılar | Kullanıcılar, Başvurular, Güvenlik günlüğü, Posta gönderimi |
 | Veritabanı | Sayılar, Depolama ve bakım, Resim biçimleri, Yükleme sınırları |
 | Yedekleme | Yedekleme, Eski yedeklemeler, Dışa ve içe aktarma |
 | Kurulum | Başlık, Diller, Sözcükler, Arama motorları, Belgeler, Proxy, Sürüm ve şifreleme |
@@ -856,20 +896,20 @@ yardım edebilecek bir yöneticiye başvurmasını söyleyen bir cümle okur.
 
 | Kart | İçerik |
 |---|---|
-| Başlık | giriş öncesi başlık (herkese görünür; az bilgi veren bir başlık seç) ve giriş sonrası başlık |
+| Başlık | giriş öncesi başlık (herkese görünür ve e-postalarda gönderen adıdır; az bilgi veren bir başlık seç) ve giriş sonrası başlık |
 | Belgeler | Document Server üzerinden görüntülemeyi ve düzenlemeyi açma ve kapatma; kimin düzenleyebileceği (“Yalnızca ben · Herkes”): bir hesap kendi değerini belirlemediği sürece başlangıç değeri; kart bağlantıyı denetler. Adresler ve secret `.env` dosyasında durur, bkz. README |
 | Proxy | “Dosyalar” altındaki videolar için proxy'leri açma ve kapatma ve 1080p30 için bit hızını ayarlama, 1 ile 8 Mbit/s arası, yalnızca sahip yönetici, varsayılan kapalı ve 5 Mbit/s; Quick Sync'in mi kodladığı yoksa işlemcinin mi dönüştürdüğü ve nedeni; `/tmp` RAM içinde mi ve ne kadar boş; hazır proxy'ler, eski bit hızıyla olanlar, bekleyen ve başarısız olanlar. Bkz. README, “Videolar için proxy” |
 | Sayılar | verinin kapsamı: öğeler, fotoğraflar, videolar, ses dosyaları, yorumlar, bağlantılar ve test günleri |
 | Depolama ve bakım | veritabanı boyutu, çöp kutusu, diskteki dosyalar (bunlardan “Önizleme ve dışa aktarma sınırı” değerini aşanlar ve çöp kutusundakiler), yüklemeler, boş alan. Yalnızca varsa: veritabanındaki boş alan (“içindeki boş alan”), hâlâ veritabanında olup diske taşınmayı bekleyen dosyalar, eksik dosyalar, silinmeyi bekleyen dosyalar ve başvurusuz dosyalar. Sahip yönetici için “Eşleştir”, bkz. aşağısı |
 | Sürüm ve şifreleme | sürüm, parmak izi, şifreleme yöntemleri; anahtar veritabanının yanında durduğu sürece sahip yönetici için anahtar değeri |
 | Kategoriler, Etiketler | oluşturma, yeniden adlandırma, silme; “Yalnızca yöneticiler · Herkes” çubuğu öğede yeni adları kimin oluşturacağını belirler. Var olan bir ad ikinci kez oluşturulmaz; kart onu alanın yanında söyler |
-| Değerlendirme: ölçütler, Potansiyel: ölçütler | oluşturma, yeniden adlandırma, sıralama, ağırlık verme (0,2 ile 2 arası, varsayılan 1); “Değerlendirme: ölçütler” kartında genel bakış filtrelerindeki “Kısmen” eşiği (1 ile 100 arası %, varsayılan 80); “Potansiyel: ölçütler” onu bir göndermeyle anar |
+| Değerlendirme: ölçütler, Potansiyel: ölçütler | oluşturma, yeniden adlandırma, sıralama, ağırlık verme (0,2 ile 2 arası, varsayılan 1); “Değerlendirme: ölçütler” kartında genel görünüm filtrelerindeki “Kısmen” eşiği (1 ile 100 arası %, varsayılan 80); “Potansiyel: ölçütler” onu bir göndermeyle anar |
 | Arama motorları | altı yerleşik ve en çok üç özel arama motoru (yer tutucu olarak `%s`), “Kaydet” ile kaydedilir; yeni bir özel arama motoru ardından işaretli olur. “Varsayılan” sütunundaki seçim noktası başta duran arama motorunu seçer |
 | Hesabım | kullanıcı adı ve e-posta adresi; “Kaydet” parolayı sorar. Altında “İki adımlı doğrulama”: açma ve kapatma, yeni kurtarma kodları, bkz. “İki adımlı doğrulama”; kişisel |
 | Parola | şimdiki ve yeni parola; ardından diğer bütün oturumlar biter; kişisel |
 | Görünüm | dil, renk şeması, yazı boyutu, zaman çizgisi; kişisel |
 | Ayrıntı görünümü | resim şeridindeki resimlerin boyutu, görünür bağlantı satırlarının ve arama motoru adlarının sayısı, blokların düzeni; kişisel |
-| Belgeler (kişisel) | Document Server'daki renk şeması (“Kriterion · Açık · Koyu”; “Açık” ve “Koyu” onun “Modern” temalarıdır) ve kendi yeni dosyalarını kimin düzenleyebileceği (“Yalnızca ben · Herkes”). Yalnızca Document Server açıkken |
+| Belgeler (kişisel) | Document Server'ın bilgisayardaki renk şeması (“Kriterion · Açık · Koyu”; “Açık” ve “Koyu” onun “Modern” temalarıdır) ve kendi yeni dosyalarını kimin düzenleyebileceği (“Yalnızca ben · Herkes”). Yalnızca Document Server açıkken |
 
 ### Eşleştirme
 
@@ -919,12 +959,12 @@ geçerli olurlar.
 | “Dosyalar” altında dosya | 2048 | 1 ile 4096 arası |
 | Önizleme ve dışa aktarma sınırı | 50 | 1 ile 100 arası |
 
-İlk sınır “Dosyalar” altındaki dosya başına geçerlidir. “Önizleme ve dışa
-aktarma sınırı”na kadar dışa aktarma dosyanın içeriğini taşır ve dosyanın
-önizlemesi, küçük resmi ve Document Server desteği olur; bunun üstünde dosya
-yalnızca indirilebilir, PDF, resim ve video hariç. Bu değer dosya başına
-sınırdan büyükse dosya başına sınır olarak o geçerlidir. Dosyalar 8 MB'lık parçalar hâlinde yüklenir; fotoğraf,
-video ve ses sınırlarını öndeki reverse proxy geçirmelidir (README).
+“Önizleme ve dışa aktarma sınırı”na kadar dışa aktarma dosyanın içeriğini taşır
+ve dosyanın önizlemesi, küçük resmi ve Document Server desteği olur; bunun
+üstünde dosya yalnızca indirilebilir, PDF, resim ve video hariç. Bu değer
+“Dosyalar” için olan sınırdan büyükse orada da o geçerlidir. Dosyalar 8 MB'lık
+parçalar hâlinde yüklenir; fotoğraf, video ve ses sınırlarını öndeki reverse
+proxy geçirmelidir (README).
 
 ### Resim biçimleri
 
@@ -1002,12 +1042,12 @@ günden eskidir (7 ile 365 arası).
 
 Yönetici görür, sahip yönetici işlem yapar. Kart son 30 günde silinenleri
 listeler: öğeleri ve dosyaları. Bir dosyanın adının önünde öğesi ve klasörü
-durur. “Geri yükle” öğeyi bütün içeriğiyle yeniden oluşturur ya da dosyayı
-öğesine geri koyar, “Kalıcı olarak sil” siler. Geri yüklemede bir favori, onu
-koyan hesap hâlâ varsa o hesaba döner. Kategori, etiketler ve ölçütler,
-yeniden adlandırılmış olsalar da şimdiki adlarıyla döner. Bu arada silinmiş
-olan dışarıda kalır; ileti bunu söyler. Bir kullanıcı silinirken ya da
-“Değiştir” ile yapılan bir içe aktarmayla kaybolan öğeler çöp kutusuna düşmez.
+durur. “Geri yükle” öğeyi bütün içeriğiyle ya da dosyayı öğesinde aynı adresle
+geri getirir, “Kalıcı olarak sil” siler. Geri yüklemede bir favori, onu koyan
+hesap hâlâ varsa o hesaba döner. Kategori, etiketler ve ölçütler, yeniden
+adlandırılmış olsalar da şimdiki adlarıyla döner. Bu arada silinmiş olan
+dışarıda kalır; ileti bunu söyler. Bir kullanıcı silinirken ya da “Değiştir”
+ile yapılan bir içe aktarmayla kaybolan öğeler çöp kutusuna düşmez.
 
 ## Dışa ve içe aktarma
 
@@ -1020,16 +1060,16 @@ parola sorar.
 | Parçalar hâlinde dışa aktarma | bir yükleme sınırı ya da bir veri taşıyıcısı büyük bir dosyaya engel olduğunda |
 | Yedekleme | veritabanının eksiksiz, şifrelenmiş kopyası (README) |
 
-Dışa aktarma dosyası yalnızca öğeleri, yazar adlarıyla birlikte içerir. Dosyalar
-için işaret konursa klasörleri test günleriyle ve “Dosyalar” altındaki her
-videonun küçük resmini de taşır; daha eski bir dışa aktarma dosyasından
-dosyalar klasörsüz gelir. Önizleme ve dışa aktarma sınırını aşan dosyaları hiçbir dışa aktarma
-içermez; kart bunları önceden gösterir. İçe aktarma her dosyayı diske yazar.
-Okumadan önce boş alanı denetler: içerik için dosyanın dörtte üçü, ayrıca
-veritabanı ve 1 GB; yetmezse rakamlarla reddeder.
-İçinde olmayanlar:
-kullanıcılar, parolalar, oturumlar, iki adımlı doğrulama, posta hesabı, başlık,
-sözcükler, arama motorları, ayarlar, güvenlik günlüğü, çöp kutusu.
+Dışa aktarma dosyası yalnızca yazar adlarıyla birlikte öğeleri ve kurulumun
+adreslerini içerir. Dosyalar için işaret konursa klasörleri test günleriyle ve
+“Dosyalar” altındaki her videonun küçük resmini de taşır; daha eski bir dışa
+aktarma dosyasından dosyalar klasörsüz gelir. Önizleme ve dışa aktarma sınırını
+aşan dosyaları hiçbir dışa aktarma içermez; kart bunları önceden gösterir. İçe
+aktarma her dosyayı diske yazar. Okumadan önce boş alanı denetler: içerik için
+dosyanın dörtte üçü, ayrıca veritabanı ve 1 GB; yetmezse rakamlarla reddeder.
+İçinde olmayanlar: kullanıcılar, parolalar, oturumlar, iki adımlı doğrulama,
+posta hesabı, başlık, sözcükler, arama motorları, ayarlar, güvenlik günlüğü,
+çöp kutusu.
 
 **Tek dosyaya dışa aktarma:** “Fotoğraflarla” ya da “Fotoğrafsız”; dosyalar
 için ve videolarla sesler için işaretler. Fotoğraflar, videolar ve ses
@@ -1045,14 +1085,19 @@ parça 1 “Değiştir” ile, diğer bütün parçalar “Birleştir” ile.
 “Birleştir”dir.
 
 - **Birleştir** ekler ve var olan veriyi bırakır.
-- **Değiştir** önce var olan veriyi siler. Geri alınamaz. Ondan önceki soru,
-  dosyada olmayan dosyaları, videoları, ses dosyalarını ve yorum resimlerini
-  sayar.
+- **Değiştir** önce var olan veriyi siler, dosyada olmayan ölçütleri de. Geri
+  alınamaz. Ondan önceki soru, dosyada olmayan dosyaları, videoları, ses
+  dosyalarını ve yorum resimlerini sayar.
 
 Dışa ve içe aktarmadan önceki pencereler dosyanın ne içerdiğini söyler. İçe
 aktarma ya her şeyi değiştirir ya da hiçbir şeyi. Katkılar aynı adlı
-kullanıcılara, yoksa içe aktaran kişiye gider; sonraki sonuç bu adları
-gösterir. Bu yüzden taşımada kullanıcıları önceden aynı adlarla oluştur.
+kullanıcılara, yoksa içe aktaran kişiye gider; pencere ve sonuç bu adları
+gösterir. Bu kişinin orada zaten yıldızları ya da aynı gün bir test günü varsa
+onunkiler kalır. Bu yüzden taşımada kullanıcıları önceden aynı adlarla oluştur.
+
+İçe aktarma, öğeler arasındaki göndermeleri yeni numaralara çevirir, bir dışa
+aktarmanın parçaları arasında da; hedef yoksa orada “silindi” yazar. Daha eski
+bir dışa aktarma dosyasındaki göndermeler olduğu gibi kalır.
 
 İlerleme göstergesi yoktur; işlem bitene kadar pencere açık kalmalı.
 
@@ -1060,8 +1105,9 @@ gösterir. Bu yüzden taşımada kullanıcıları önceden aynı adlarla oluştu
 
 Aynı arayüz, genişliğe ve kullanıma uyarlanmış.
 
-- Telefonda zil, “Açık görevler”, ayarlar ve çıkış menü simgesinin arkasındadır. Arama
-  ve “+ Öğe” görünür kalır. Dokunmatik bir tablet de aynı menüyü alır.
+- 860 piksel genişliğe kadar, dokunmatik ekranda 1024'e kadar, zil, “Açık
+  görevler”, ayarlar ve çıkış menü simgesinin arkasındadır. Arama ve “+ Öğe”
+  görünür kalır.
 - Telefonda filtreler kapalıdır. Düğme etkin filtrelerin sayısını gösterir.
 - İletiler bütün genişliği kaplar.
 - Dikey konumda 860 piksel genişliğe kadar öğe başlığı resimden önce gösterir.
@@ -1098,9 +1144,10 @@ başlar.
 Kategori ve ölçüt adları her dil için ayrı girilebilir. Bir ad eksikse sırayla
 şunlar geçerlidir: varsayılan dil, oluşturma sırasındaki dil, özgün metin.
 Başka bir dilden gelen ad soluk ve italik durur, altında dili yazar. Listelerin
-üstündeki “Adların dili:” çubuğu yeniden adlandırılan dili seçer ve her dil için
-bir nokta (hepsi girilmiş) ya da eksik adların sayısını gösterir; sözlükte adı
-“Sözcüklerin dili:”dir. Ayarlardan çıkınca yeniden kendi dilin geçerli olur.
+üstündeki “Adların dili:” çubuğu yeniden adlandırılan dili seçer ve her dil
+için bir nokta (hepsi girilmiş) ya da eksik adların sayısını gösterir;
+“Sözcükler” kartında adı “Sözcüklerin dili:”dir. Ayarlardan çıkınca yeniden
+kendi dilin geçerli olur.
 
 ## Sözcükler
 

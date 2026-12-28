@@ -64,7 +64,7 @@ async function run() {
 
   const rating = wb.document.querySelector('[data-block="bewertung"]');
   const before = rating.classList.contains('closed');
-  const headButton = rating.querySelector('.block-head button');
+  const headButton = rating.querySelector('.block-head button:not(.bcaret)');
   check('Die Prueflage traegt wirklich einen Knopf in der Kopfzeile', !!headButton,
     rating.querySelector('.block-head').innerHTML.slice(0, 200));
   rating.querySelector('.block-head').onclick({ target: headButton });
@@ -390,7 +390,7 @@ async function run() {
   check('Ab zwei Zugaengen sagt der Eintrag, wer ihn angelegt hat',
     eIvf?.hidden === false && /Angelegt von bert/.test(eIvf?.textContent || ''),
     JSON.stringify([eIvf?.hidden, eIvf?.textContent]));
-  check('Und seit 0.8.6 auch, wann',
+  check('Und auch, wann',
     /Angelegt von bert am 20\.07\.2026/.test(eIvf?.textContent || ''),
     JSON.stringify(eIvf?.textContent));
 
@@ -514,7 +514,7 @@ async function run() {
   eUm.w.close();
 
   /* ---- Wer hat bewertet: Ansicht des Admins ---- */
-  check('Unter den Sternen steht seit 0.8.6 keine Stimmenliste mehr',
+  check('Unter den Sternen steht keine Stimmenliste',
     [...eDoc.querySelectorAll('#ratings .rrow')].length === 3 &&
     eDoc.querySelectorAll('#ratings .rvotes').length === 0,
     `${eDoc.querySelectorAll('#ratings .rvotes').length} Listen`);
@@ -629,7 +629,7 @@ async function run() {
     JSON.stringify(eMore.sent.slice(-3)));
   const eDialog = eDoc.querySelector('.backdrop .modal p')?.textContent || '';
   check('Der Dialog nennt, was am Eintrag selbst haengt',
-    /Dabei gehen 1 Foto mit/.test(eDialog), eDialog);
+    /Mit dabei: 1 Foto\./.test(eDialog), eDialog);
   check('Sein Schlusssatz nennt Papierkorb, Frist und wer wiederherstellen darf',
     D.shows(eDialog, 'entry.trashHint') && /30/.test(eDialog), eDialog);
   check('Das Wort "unwiderruflich" steht nicht mehr darin',
@@ -1114,16 +1114,10 @@ async function run() {
   check('Bei einer Adresse wird sie selbst geöffnet',
     targetSearch === 'https://beispiel.de/0', String(targetSearch));
 
-  targetSearch = null;
-  anbNames[2]?.onclick?.({ stopPropagation: () => {} });
-  await until(wb, () => targetSearch !== null, 2000, 'der Aufruf beim Alternativanbieter');
-  check('Ein Klick auf einen Alternativnamen sucht dort',
-    targetSearch === 'https://forum.beispiel.de/suche?q=Handbuch%203000', String(targetSearch));
-  targetSearch = null;
-  anbNames[0]?.onclick?.({ stopPropagation: () => {} });
-  await until(wb, () => targetSearch !== null, 2000, 'der Aufruf beim Startanbieter');
-  check('Ein Klick auf den Startanbieter tut dasselbe wie die Zeile',
-    targetSearch === 'https://www.startpage.com/sp/search?query=Handbuch%203000', String(targetSearch));
+  check('Ein Alternativname ist ein Link auf die Suche dort',
+    anbNames[2]?.getAttribute('href') === 'https://forum.beispiel.de/suche?q=Handbuch%203000', anbNames[2]?.outerHTML);
+  check('Der Startanbieter fuehrt an dieselbe Stelle wie die Zeile',
+    anbNames[0]?.getAttribute('href') === 'https://www.startpage.com/sp/search?query=Handbuch%203000', anbNames[0]?.outerHTML);
 
   // Die Namen liegen in der Zeile, die selbst Klickziel und Ziehgriff ist.
   targetSearch = null;
@@ -1779,7 +1773,7 @@ async function run() {
       === '5 Kommentare · 2 Berichte · 2 Aufgaben (1 offen)'
       && !/ und /.test(kz('report', 'report', 'task', 'done', 'note')),
     kz('report', 'report', 'task', 'done', 'note'));
-  check('Die offenen Aufgaben stehen in der Klammer, die erledigten nicht mehr — 0.22.0',
+  check('Die offenen Aufgaben stehen in der Klammer, die erledigten nicht mehr',
     /\(3 offen\)/.test(kz('task', 'task', 'task', 'done', 'done'))
       && !/Erledigt/.test(kz('task', 'task', 'task', 'done', 'done')),
     kz('task', 'task', 'task', 'done', 'done'));
@@ -1975,9 +1969,8 @@ async function run() {
   /* Der Suchbegriff selbst ist Markup. */
   const badTerm = '<img src=x onerror=alert(1)>';
   const asTerm = build(wb.splitAtTerm('davor ' + badTerm + ' danach', badTerm));
-  check('Der Aufbau steht: der Begriff selbst ist der Angriffstext',
-    asTerm.querySelector('mark')?.textContent === badTerm,
-    asTerm.querySelector('mark')?.textContent);
+  const badMarks = [...asTerm.querySelectorAll('mark')].map(m => m.textContent).join(' ');
+  check('Der Aufbau steht: jedes Wort des Angriffstexts ist markiert', badMarks === badTerm, badMarks);
   check('Auch ein Suchbegriff aus Markup wird in der Marke niemals Markup',
     !asTerm.querySelector('img, b, i, script, iframe, style'),
     asTerm.querySelector('mark')?.innerHTML);
@@ -2605,7 +2598,7 @@ async function run() {
     !bd.sent.some(g => /\/focus$/.test(g.url)), JSON.stringify(bd.sent.map(g => g.url)));
 
   /* ---- Die fuenf Gesten am Ausschnitt ---- */
-  group('Die fuenf Gesten am Ausschnitt — 0.22.1');
+  group('Die fuenf Gesten am Ausschnitt');
 
   /* Zuerst cropGesture() allein, ohne Zeiger. */
   check('Die Gestenentscheidung steht als eigene Funktion da',
@@ -2864,7 +2857,7 @@ async function run() {
   wb.document.querySelectorAll('.lightbox, .backdrop').forEach(e => e.remove());
 
   /* ---- Die Ansicht kann fort sein ---- */
-  group('Die Ansicht kann fort sein — 0.19.6');
+  group('Die Ansicht kann fort sein');
   {
     const awayDom = buildDom(JSDOM, { hash: '#/item/1' });
     const wf = awayDom.w;
@@ -2931,7 +2924,7 @@ async function run() {
   }
 
   /* ---- Stapelordnung ---- */
-  group('Die Stapelordnung — 0.19.1');
+  group('Die Stapelordnung');
 
   {
     const zRaw = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
@@ -3514,7 +3507,7 @@ group('Kriterion zeichnet wie die Spezifikation oder gar nicht');
   check('Und die beiden Stellen, die nur Text koennen, rufen ihn',
     /markupPlain\(item\.description/.test(
       fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8'))
-    && /markupPlain\(r\['f_' \+ first\.key\]\)/.test(
+    && /markupPlain\(text\), words\[at\], text/.test(
       fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8')),
     'eine der beiden Stellen ruft den Entferner nicht');
 
@@ -3689,7 +3682,7 @@ group('Die Beschreibung wird gelesen und geschrieben');
   /* Ein verstecktes Feld verliert im Browser den Fokus, und `focusout` speicherte
      dann das Verworfene; jsdom tut das nicht, deshalb die Pruefung am Quelltext. */
   check('Und zwar bevor er das Feld versteckt',
-    /descEl\.value = item\.description;\s*\n\s*descWrite\(false\);/.test(
+    /descFill\(item\.description\);\s*\n\s*descTrack\(\);[^}]*descWrite\(false\);/.test(
       fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8')),
     'Escape versteckt das Feld, bevor er den Text zuruecknimmt');
   dv.onclick({ target: dv });

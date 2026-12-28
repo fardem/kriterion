@@ -176,6 +176,9 @@ async function createFirstUser(name, password) {
   return { id: r.lastInsertRowid, username: String(name).trim() };
 }
 
+// Offene Einladungs- und Ruecksetzlinks; eingeloeste bleiben als Spur.
+const delOpenTokens = lateStatement('DELETE FROM tokens WHERE user_id = ? AND used_at IS NULL');
+
 /* Nur fuer den angemeldeten Benutzer selbst: ein Admin koennte sonst die
    Ruecksetzmail eines anderen auf sein eigenes Postfach lenken. */
 async function changeUser(userId, oldPassword, newName, newPassword, newAddress) {
@@ -204,6 +207,7 @@ async function changeUser(userId, oldPassword, newName, newPassword, newAddress)
         .get(address, u.id))
     throw new Message('login.emailTaken');
   db.prepare('UPDATE users SET username = ?, password_hash = ? WHERE id = ?').run(name, hash, u.id);
+  if (changes) delOpenTokens().run(u.id);
   if (addressMeant)
     db.prepare('UPDATE users SET email = ? WHERE id = ?').run(address || null, u.id);
   // Nur tatsaechliche Aenderungen; 'both' steht fuer mehr als eine.
@@ -277,6 +281,7 @@ async function setNewPassword(userId, newPassword, actor) {
   const hash = await hashPassword(newPassword);
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, u.id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(u.id);
+  delOpenTokens().run(u.id);
   log('user.password', { actor: acting, target: u.id });
   return { id: u.id, username: u.username };
 }
@@ -369,6 +374,8 @@ function removeUser(userId, options = {}, actor) {
     db.prepare('DELETE FROM user_settings WHERE user_id = ?').run(u.id);
     db.prepare('DELETE FROM two_factor WHERE user_id = ?').run(u.id);
     db.prepare('DELETE FROM two_factor_codes WHERE user_id = ?').run(u.id);
+    db.prepare('DELETE FROM folder_open WHERE user_id = ?').run(u.id);
+    db.prepare('DELETE FROM video_positions WHERE user_id = ?').run(u.id);
     db.prepare("UPDATE users SET username = ?, password_hash = '', role = 'user', " +
                "status = 'deleted', email = NULL WHERE id = ?")
       .run(tombstoneName(u.id), u.id);
@@ -494,10 +501,11 @@ function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-async function checkLogin(name, password) {
+async function checkLogin(typed, password) {
+  const name = String(typed || '').trim();
   const u = getUserByName(name);
   // Auch ohne Zugang rechnen, sonst verraet die Antwortzeit, ob der Name existiert.
-  const nameMatches = u ? safeEqual(name || '', u.username) : false;
+  const nameMatches = u ? safeEqual(name, u.username) : false;
   const passwordMatches = await checkPassword(password || '',
     (u && u.password_hash) ? u.password_hash : DUMMY_VALUE);
   if (nameMatches && passwordMatches) return u;
@@ -654,7 +662,7 @@ async function redeemToken(plain, newPassword) {
       "UPDATE tokens SET used_at = datetime('now') WHERE hash = ? AND used_at IS NULL"
     ).run(token.hash);
     if (!taken.changes) throw new Message('server.linkExpired');
-    db.prepare('DELETE FROM tokens WHERE user_id = ? AND used_at IS NULL').run(token.id);
+    delOpenTokens().run(token.id);
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, token.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(token.id);
   })();
@@ -675,6 +683,15 @@ const REQUEST_MAIL_MAX = 254;
 const qRequestCount = db.prepare('SELECT COUNT(*) n FROM requests');
 const countRequests = () => qRequestCount.get().n;
 
+/* Zeitpunkte abgewiesener Anfragen (dropRequest). Sie zaehlen REQUEST_HOURS lang wie offene, sonst
+   loeste ein Fremder bei kaputtem Mailzugang beliebig viele Anmeldeversuche am Mailserver aus. */
+let dropped = [];
+function requestsFull() {
+  dropped = dropped.filter(at => at > Date.now() - REQUEST_HOURS * 3600000);
+  return countRequests() + dropped.length >= REQUEST_CAP;
+}
+const forgetDropped = () => { dropped = []; };
+
 const delRequestsOld = db.prepare(
   "DELETE FROM requests WHERE confirmed_at IS NULL AND created_at < datetime('now', ?)");
 function cleanupRequests() {
@@ -694,9 +711,9 @@ function createRequest(name, address) {
   if (clean.length > REQUEST_NAME_MAX || post.length > REQUEST_MAIL_MAX) return null;
   try { checkName(clean); } catch { return null; }
   if (!mail.isAddress(post)) return null;
-  // Erst raeumen, dann zaehlen: REQUEST_CAP gilt fuer offene Anfragen.
+  // Erst raeumen, dann zaehlen: REQUEST_CAP gilt fuer offene und abgewiesene Anfragen.
   cleanupRequests();
-  if (countRequests() >= REQUEST_CAP) return null;
+  if (requestsFull()) return null;
   if (db.prepare('SELECT 1 FROM users WHERE username = ? COLLATE NOCASE').get(clean)) return null;
   if (qUserMail.get(post)) return null;
   if (qRequestName.get(clean)) return null;
@@ -706,6 +723,13 @@ function createRequest(name, address) {
     .run(tokenHash(plain), clean, post);
   // Keine Protokollzeile, weil ein Fremder sie ausloesen koennte.
   return plain;
+}
+
+function dropRequest(plain) {
+  const gone = db.prepare('DELETE FROM requests WHERE hash = ? AND confirmed_at IS NULL')
+    .run(tokenHash(plain)).changes > 0;
+  if (gone) dropped.push(Date.now());
+  return gone;
 }
 
 // Liefert nur true oder false, ohne Grund der Absage.
@@ -1047,41 +1071,55 @@ function turnTwoFactorOff(userId, actor) {
 }
 
 /* ---- Ticket zwischen Passwort und zweitem Faktor ---- */
-const LOGIN_TICKET_MS = RELEASE_MS;
+const LOGIN_TICKET_MS = 5 * 60 * 1000;
+// So lange bleibt ein abgelaufenes Ticket als abgelaufen erkennbar.
+const TICKET_TRACE_MS = 3600 * 1000;
 const tickets = new Map(); // key -> { id, until }
 
 function createLoginTicket(userId) {
   const id = Number(userId);
   if (!Number.isInteger(id) || id <= 0) throw new Error('Ein Ausweis braucht einen Zugang.');
-  // Abgelaufene Tickets fallen hier; einen Timer gibt es nicht.
+  // Alte Tickets fallen hier; einen Timer gibt es nicht.
   const now = Date.now();
-  for (const [k, a] of tickets) if (a.until <= now) tickets.delete(k);
+  for (const [k, a] of tickets) if (a.until + TICKET_TRACE_MS <= now) tickets.delete(k);
   const key = crypto.randomBytes(32).toString('hex');
   tickets.set(key, { id, until: now + LOGIN_TICKET_MS });
   return { ticket: key, seconds: LOGIN_TICKET_MS / 1000 };
 }
 
-// Prueft und verbraucht in einem Schritt, wie useRelease().
+/* Prueft und verbraucht in einem Schritt, wie useRelease(). Liefert die id,
+   0 nach Ablauf und null fuer ein unbekanntes Ticket. */
 function useLoginTicket(key) {
   const k = String(key || '');
   if (!k) return null;
   const a = tickets.get(k);
   if (a === undefined) return null;
   tickets.delete(k);
-  return Date.now() <= a.until ? a.id : null;
+  return Date.now() <= a.until ? a.id : 0;
 }
 
-// Liefert den Benutzer oder null und setzt last_seen neu.
+const SEEN_MINUTES = 5;
+let seenAgainAt = 0;
+/* Liefert den Benutzer oder null. last_seen wird hoechstens alle SEEN_MINUTES geschrieben;
+   scheitert das (volle Platte, Schreibsperre), geht Lesen weiter.
+   `renew`: zuletzt an einem frueheren Tag (UTC). */
 function sessionUser(token) {
   if (!token) return null;
-  const b = db.prepare(
-    `SELECT u.id, u.username, u.role, u.status
+  const row = db.prepare(
+    `SELECT u.id, u.username, u.role, u.status, s.last_seen < date('now') AS renew,
+            s.last_seen < datetime('now', '-${SEEN_MINUTES} minutes') AS stale
        FROM sessions s JOIN users u ON u.id = s.user_id
       WHERE s.token = ? AND s.last_seen >= datetime('now', '-${SESSION_DAYS} days')`
   ).get(token);
-  if (!b) return null;
-  db.prepare(`UPDATE sessions SET last_seen = datetime('now') WHERE token = ?`).run(token);
-  return b;
+  if (!row) return null;
+  const { stale, ...user } = row;
+  if (stale && Date.now() >= seenAgainAt) try {
+    db.prepare(`UPDATE sessions SET last_seen = datetime('now') WHERE token = ?`).run(token);
+  } catch (e) {
+    seenAgainAt = Date.now() + 60000;
+    logFail(`Session: last_seen not written: ${e.message}`);
+  }
+  return user;
 }
 
 /* Aus dem Sitzungstoken abgeleitet: keine eigene Zeile, uebersteht Neustarts,
@@ -1127,7 +1165,7 @@ const csrfCookieValue = (req) => parseCookies(req)[csrfName(req)];
 const csrfOk = (req, token) =>
   safeEqual(String(req.headers[CSRF_HEADER] || ''), csrfToken(token));
 
-// Setzt req.user auf { id, username, role, status }.
+// Setzt req.user auf { id, username, role, status } und erneuert die Cookies einmal am Tag.
 function requireAuth(req, res, next) {
   const token = sessionToken(req);
   const user = sessionUser(token);
@@ -1141,7 +1179,9 @@ function requireAuth(req, res, next) {
         ? 'server.accountGone' : 'login.accountLocked')
     });
   }
-  req.user = user;
+  const { renew, ...account } = user;
+  if (renew) res.append('Set-Cookie', sessionCookie(req, token));
+  req.user = account;
   next();
 }
 
@@ -1160,8 +1200,8 @@ module.exports = {
   TOKEN_DAYS, TOKEN_DEADLINE_MINUTES, tokenHash,
   cleanupTokens, createToken, checkToken, redeemToken, startTokenDeadline,
   REQUEST_HOURS, REQUEST_CAP, REQUEST_NAME_MAX, REQUEST_MAIL_MAX,
-  countRequests, cleanupRequests,
-  createRequest, confirmRequest, listRequests, getRequest, removeRequest, approveRequest,
+  countRequests, requestsFull, forgetDropped, cleanupRequests,
+  createRequest, dropRequest, confirmRequest, listRequests, getRequest, removeRequest, approveRequest,
   EVENTS, DETAILS, LOG_LIMIT, LOG_GROUPS, FROM_HOST,
   log, cleanupLog, readLog,
   CONFIRM_PURPOSES, RELEASE_MS, createRelease, useRelease,

@@ -335,7 +335,7 @@ async function run() {
     for (let i = 0; i < 11; i++) tries.push(await put());
     const start = await rPost('/api/two-factor/start', { password: 'falsch-falsch-falsch' }, '203.0.113.9', login.cookie);
     check('Das alte Passwort am eigenen Account und das Passwort des zweiten Faktors zaehlen wie eine Anmeldung',
-      dora.status === 200 && login.status === 200 && tries.slice(0, 10).every(s => s === 400) && tries[10] === 429 &&
+      dora.status === 200 && login.status === 200 && tries.slice(0, 10).every(s => s === 403) && tries[10] === 429 &&
       start.status === 429, `${tries.join(' ')} · ${start.status}`);
     await rPost('/api/signup', { name: 'emil', address: 'emil@beispiel.de' });
     await until2(() => letterTo(E, 'emil@beispiel.de'), 8000);
@@ -1704,11 +1704,12 @@ async function run() {
       focusRules.filter(r => /var\(--accent\)/.test(r)).join(' | ').slice(0, 160));
     const edge = [token(dark, 'input-edge'), token(light, 'input-edge')];
     const fields = ['.input', '.ta', '.select'].map(sel => (flat.match(new RegExp(`\\n${sel.replace('.', '\\.')} \\{[^}]*\\}`)) || [''])[0]);
-    check('Eingabefelder haben einen eigenen Rand mit mindestens 3 : 1 gegen die Karte, in beiden Schemata',
-      ratio(edge[0], token(dark, 'surface')) >= 3 && ratio(edge[1], token(light, 'surface')) >= 3 &&
+    // Am Telefon liegen Karten ohne Flaeche direkt auf --bg.
+    check('Eingabefelder haben einen eigenen Rand mit mindestens 3 : 1 gegen Karte und Seitengrund, in beiden Schemata',
+      ['surface', 'bg'].every(s => ratio(edge[0], token(dark, s)) >= 3 && ratio(edge[1], token(light, s)) >= 3) &&
       fields.every(r => /border: 1px solid var\(--input-edge\);/.test(r)) &&
       ['.input', '.ta', '.select'].every(sel => flat.includes(`${sel}:hover { border-color: var(--muted); }`)),
-      `${edge.join(' ')} ${ratio(edge[0], token(dark, 'surface'))} ${ratio(edge[1], token(light, 'surface'))}`);
+      `${edge.join(' ')} ${ratio(edge[0], token(dark, 'bg'))} ${ratio(edge[1], token(light, 'bg'))}`);
     const rule = (sel) => (flat.match(new RegExp(`(^|\\n)${sel.replace(/[.()[\]]/g, '\\$&')} \\{[^}]*\\}`)) || [''])[0];
     check('Auf Fotos: Pfeile und Werkzeuge beim Zeigen in --on-photo-strong, ▶ in --on-photo; die Farben gelten in beiden Schemata',
       /color: var\(--on-photo-strong\);/.test(rule('.vnav')) && /color: var\(--on-photo\);/.test(rule('.card-play')) &&
@@ -1741,12 +1742,12 @@ async function run() {
       /\[ -e data\/encryption\.key \] && \[ ! -r data\/encryption\.key \]/.test(ks), 'Stelle fehlt');
     check('keytool.sh und .env.example nennen die echte Logzeile und die richtige Karte',
       ks.includes('„Key loaded from ENCRYPTION_KEY.“') && read('keys.js').includes("logLine('Key loaded from ENCRYPTION_KEY.')") &&
-      read('.env.example').includes(`Karte "${DE['card.versionTitle'].replace('ü', 'ue')}"`), 'Text');
+      read('.env.example').includes(`"${JSON.parse(read('public/languages/en.json'))['card.versionTitle']}" card`), 'Text');
     check('backuptool nennt nach einem Abbruch das Backup mit der Zeit aus dem Namen, nicht die Nr.',
       /const again = `Zu Ende führen: \.\/backuptool\.sh restore \$\{nameTime\(chosen\.d\.name\)\}`;/.test(bt) &&
       !bt.includes('derselben Auswahl'), 'Stelle fehlt');
     check('Das Backup der .env vom Schluesselwechsel kommt weder ins Image noch ins Repository',
-      read('.dockerignore').split('\n').includes('.env.before-key-change-*') &&
+      H.dockerIgnored(read('.dockerignore'), '.env.before-key-change-2026-12-25T00-00-00Z') &&
       read('.gitignore').split('\n').includes('.env.before-key-change-*'), 'Zeile fehlt');
     const [de, en, tr] = ['de', 'en', 'tr'].map(l => JSON.parse(read(`public/languages/${l}.json`)));
     const app = read('public/app.js');
@@ -1807,7 +1808,7 @@ async function run() {
     const rests = Object.keys(langs[0]).filter(k => /^card\..+More$/.test(k));
     const bad = [];
     langs.forEach((L, i) => {
-      for (const k of visible) if (!L[k] || sentenceEnd.test(L[k].replace(/z\. B\.|e\.g\./g, ''))) bad.push(`${['de', 'en', 'tr'][i]} ${k}`);
+      for (const k of visible) if (!L[k] || sentenceEnd.test(L[k].replace(/z\.\sB\.|e\.g\./g, ''))) bad.push(`${['de', 'en', 'tr'][i]} ${k}`);
       for (const k of rests) if (!L[k]) bad.push(`${['de', 'en', 'tr'][i]} ${k}`);
     });
     check('31 Hinweise in drei Sprachen: sichtbar ein Satz; 30 Reste in einem Schluessel „…More“',
@@ -1819,9 +1820,9 @@ async function run() {
     const lum = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
     const ratio = (x, y) => { const [p, q] = [lum(x), lum(y)].sort((m, n) => n - m); return Math.round((p + 0.05) / (q + 0.05) * 100) / 100; };
-    const measured = [dark, light].flatMap(b => ['surface', 'surface-2'].map(s => ratio(token(b, 'faint'), token(b, s))));
-    check('Hinweistext (--faint) misst in beiden Schemata 4,5 : 1 oder mehr auf --surface und --surface-2',
-      equal(measured, [4.97, 4.56, 4.96, 4.58]), measured.join(' '));
+    const measured = [dark, light].flatMap(b => ['surface', 'surface-2', 'bg'].map(s => ratio(token(b, 'faint'), token(b, s))));
+    check('Hinweistext (--faint) misst in beiden Schemata 4,5 : 1 oder mehr auf --surface, --surface-2 und --bg',
+      measured.every(m => m >= 4.5) && equal(measured, [4.97, 4.56, 5.37, 5.33, 4.92, 4.54]), measured.join(' '));
     a.w.close();
   }
   /* ---- 0.56.8 ---- */
@@ -1885,6 +1886,10 @@ async function run() {
     check('Nach dem Senden und nach „Abbrechen" ist kein Entwurf mehr gespeichert',
       Object.keys(w.sessionStorage).filter(k => k.startsWith('kriterion-draft-')).length === 0,
       Object.keys(w.sessionStorage).join(' '));
+    typeInto(doc.getElementById('ctext'), 'doch nicht');
+    typeInto(doc.getElementById('ctext'), '');
+    check('Ein von Hand geleertes Feld laesst keinen Entwurf zurueck',
+      !Object.keys(w.sessionStorage).some(k => k.startsWith('kriterion-draft-')), Object.keys(w.sessionStorage).join(' '));
     typeInto(doc.getElementById('ctext'), 'noch einer');
     const asked = new w.Event('beforeunload', { cancelable: true });
     w.dispatchEvent(asked);
@@ -2226,12 +2231,12 @@ async function run() {
       const m = appSource.slice(i, i + 400).match(/(?:tH|tMarks|t)\('([\w.]+)'|esc\(([\w.() |]+?)\)|\$\{([\w.]+)\}/);
       boxes.push(m ? (m[1] || m[2] || m[3]) : '?');
     }
-    const DANGER = ['card.documentsOn', 'e.message', 'e.message', 'card.twoFactorStep1', 'card.yourRecoveryCodes',
-      'card.resetLinkFor', 'card.emailsDoubled', 'card.mailBrokenHint', 'card.withoutServerSetting', 'text',
+    const DANGER = ['card.documentsOn', 'entry.officeNoBrowser', 'e.message', 'card.twoFactorStep1', 'card.yourRecoveryCodes',
+      'card.resetLinkFor', 'card.emailsDoubled', 'card.mailBrokenHint', 'card.signupMailFailed', 'card.withoutServerSetting', 'text',
       'card.keyBesideHint', 'card.maintCheckBad', 'card.backupEncrypted', 'card.noBackupDir',
       'server.backupDirUnreachable', 'card.noBackupForKey', 'card.backupsBeforeChange', 'backupCopyError(copy',
       'card.backupAbsent', 'card.backupDirHint', 'card.noBackupDirCard', 'server.backupDirUnreachable'];
-    check('Rot steht nur an 22 Stellen mit Fehler oder Gefahr', equal(boxes, DANGER), JSON.stringify(boxes));
+    check('Rot steht nur an 23 Stellen mit Fehler oder Gefahr', equal(boxes, DANGER), JSON.stringify(boxes));
     check('Hinweise ohne Gefahr stehen im neutralen Kasten: Export, Wege, Import, Dokumente, Mail ohne Zugang',
       /<div class="plain-box"><strong>\$\{tH\('card\.whichWayHeading'\)/.test(appSource) &&
       /<div class="plain-box" style="margin:12px 0 0">\s*\$\{tH\('card\.exportOversizeHint'/.test(appSource) &&
@@ -2274,7 +2279,7 @@ async function run() {
     }
     const silent = opens.filter(b => !/'Escape'/.test(b) && !/card\.importRunning/.test(b));
     check('Jeder Dialog schliesst mit Escape, ausser dem Wartedialog des Imports',
-      opens.length === 8 && !silent.length, `${opens.length} ${silent.map(b => b.slice(0, 120)).join(' | ')}`);
+      opens.length === 2 && !silent.length, `${opens.length} ${silent.map(b => b.slice(0, 120)).join(' | ')}`);
     check('Im Import steht [Abbrechen] [Ersetzen] [Zusammenfuehren]; Zusammenfuehren ist orange',
       /data-cancel>[^]*?<button class="btn btn-danger" data-replace>[^]*?<button class="btn btn-accent" data-merge>/.test(appSource), '');
     const d = buildDom(JSDOM, { settings: { filters: null, userCount: 1 } });

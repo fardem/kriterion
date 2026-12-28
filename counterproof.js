@@ -191,8 +191,8 @@ const REGRESSIONS = [
   {
     nr: '25', name: 'Jede Absage wirft den Schluessel wieder aus der Adresse',
     file: 'public/app.js',
-    search: "    if (res.status === 400) {",
-    replacement: "    if (!res.ok) {",
+    search: "    if (answer.status === 400)\n",
+    replacement: "    if (!answer.ok)\n",
     expected: 'Die Einladungsseite in der Oberflaeche'
   },
   {
@@ -260,14 +260,14 @@ const REGRESSIONS = [
   {
     nr: '34', name: 'Der Deckel faellt ganz weg',
     file: 'auth.js',
-    search: "  if (countRequests() >= REQUEST_CAP) return null;",
+    search: "  if (requestsFull()) return null;",
     replacement: "  if (false) return null;",
     expected: 'Die Selbstanmeldung: der Deckel'
   },
   {
     nr: '35', name: 'Der Deckel zaehlt nur die BESTAETIGTEN',
     file: 'auth.js',
-    search: "  if (countRequests() >= REQUEST_CAP) return null;",
+    search: "  if (requestsFull()) return null;",
     replacement: "  if (db.prepare('SELECT COUNT(*) n FROM requests WHERE confirmed_at IS NOT NULL').get().n >= REQUEST_CAP) return null;",
     expected: 'Die Selbstanmeldung: der Deckel'
   },
@@ -324,8 +324,8 @@ const REGRESSIONS = [
   {
     nr: '42', name: 'Die Anfrageroute raeumt nicht mehr vor der Deckelpruefung auf',
     file: 'auth.js',
-    search: "  cleanupRequests();\n  if (countRequests() >= REQUEST_CAP) return null;",
-    replacement: "  if (countRequests() >= REQUEST_CAP) return null;",
+    search: "  cleanupRequests();\n  if (requestsFull()) return null;",
+    replacement: "  if (requestsFull()) return null;",
     expected: 'Die Selbstanmeldung: das Verfallen und das Aufraeumen'
   },
   /* ---- Die Selbstanmeldung: der Schalter und seine Kopplung ---- */
@@ -448,8 +448,8 @@ const REGRESSIONS = [
   {
     nr: '60', name: 'Die Bremse fehlt an der Anfrageroute',
     file: 'server.js',
-    search: "app.post('/api/signup', async (req, res) => {\n  if (!await tokenThrottleFree(req, res)) return;",
-    replacement: "app.post('/api/signup', async (req, res) => {",
+    search: "app.post('/api/signup', textOnly('name', 'address'), async (req, res) => {\n  if (!await tokenThrottleFree(req, res)) return;",
+    replacement: "app.post('/api/signup', textOnly('name', 'address'), async (req, res) => {",
     expected: 'Die Selbstanmeldung: die Bremse greift an beiden Routen'
   },
   {
@@ -528,8 +528,8 @@ const REGRESSIONS = [
   {
     nr: '65', name: 'Die Bestaetigungsseite meldet gleich an',
     file: 'public/app.js',
-    search: "  const best = (location.hash || '').match(/^#\\/confirm\\/([0-9a-f]{16,128})$/);\n  if (best) return showConfirm(best[1]);",
-    replacement: "  const best = (location.hash || '').match(/^#\\/confirm\\/([0-9a-f]{16,128})$/);\n  if (best) return showInvite(best[1]);",
+    search: "  if (link[1] === 'invite') showInvite(link[2]); else showConfirm(link[2]);",
+    replacement: "  if (link[1] === 'invite') showInvite(link[2]); else { showConfirm(link[2]); document.body.classList.remove('login'); }",
     expected: 'Die Bestaetigungsseite in der Oberflaeche'
   },
   /* ---- Die Marke der Instanz ---- */
@@ -687,17 +687,17 @@ const REGRESSIONS = [
   {
     nr: '94', name: 'Der Ausweis wird nicht verbraucht',
     file: 'auth.js',
-    search: "  tickets.delete(k);\n  return Date.now() <= a.until ? a.id : null;",
-    replacement: "  return Date.now() <= a.until ? a.id : null;",
+    search: "  tickets.delete(k);\n  return Date.now() <= a.until ? a.id : 0;",
+    replacement: "  return Date.now() <= a.until ? a.id : 0;",
     expected: 'Der zweite Faktor: ohne Code kommt niemand herein'
   },
   {
     /* Die Frist selbst ist im Prueflauf nicht messbar: jeder Lauf wartete zwei
        Minuten. */
-    nr: '95', name: 'Der Ausweis bekommt eine eigene, laengere Frist',
+    nr: '95', name: 'Der Ausweis gilt eine Stunde',
     file: 'auth.js',
-    search: 'const LOGIN_TICKET_MS = RELEASE_MS;',
-    replacement: 'const LOGIN_TICKET_MS = 3600 * 1000;',
+    search: "const LOGIN_TICKET_MS = 5 * 60 * 1000;",
+    replacement: "const LOGIN_TICKET_MS = 3600 * 1000;",
     expected: 'Der zweite Faktor: der Rundlauf'
   },
   {
@@ -718,8 +718,8 @@ const REGRESSIONS = [
   {
     nr: '123', name: 'Die Bremse steht wieder HINTER dem Ausweis',
     file: 'server.js',
-    search: "  const throttle = auth.checkThrottle(ip, null);\n  if (throttle.blocked) {\n    return throttled(req, res, throttle);\n  }\n  if (throttle.delayMs) await new Promise(r => setTimeout(r, throttle.delayMs));\n  const id = auth.useLoginTicket(ticket);\n  if (!id) {\n    auth.noteFailure(ip, null);\n    return res.status(401).json({ error: t(localeOf(req), 'server.sessionExpired')});\n  }",
-    replacement: "  const id = auth.useLoginTicket(ticket);\n  if (!id) {\n    auth.noteFailure(ip, null);\n    return res.status(401).json({ error: t(localeOf(req), 'server.sessionExpired')});\n  }\n  const throttle = auth.checkThrottle(ip, null);\n  if (throttle.blocked) {\n    return throttled(req, res, throttle);\n  }\n  if (throttle.delayMs) await new Promise(r => setTimeout(r, throttle.delayMs));",
+    search: "  const throttle = auth.checkThrottle(ip, null);\n  if (throttle.blocked) {\n    return throttled(req, res, throttle);\n  }\n  if (throttle.delayMs) await new Promise(r => setTimeout(r, throttle.delayMs));\n  const id = auth.useLoginTicket(ticket);\n  if (!id) {\n    // Ein abgelaufenes Ticket war echt und zaehlt nicht als Fehlversuch.\n    if (id === null) auth.noteFailure(ip, null);\n    return res.status(401).json({ error: t(localeOf(req), 'server.sessionExpired')});\n  }",
+    replacement: "  const id = auth.useLoginTicket(ticket);\n  if (!id) {\n    // Ein abgelaufenes Ticket war echt und zaehlt nicht als Fehlversuch.\n    if (id === null) auth.noteFailure(ip, null);\n    return res.status(401).json({ error: t(localeOf(req), 'server.sessionExpired')});\n  }\n  const throttle = auth.checkThrottle(ip, null);\n  if (throttle.blocked) {\n    return throttled(req, res, throttle);\n  }\n  if (throttle.delayMs) await new Promise(r => setTimeout(r, throttle.delayMs));",
     expected: 'Der zweite Faktor: die Anmeldebremse greift am zweiten Schritt'
   },
   {
@@ -799,7 +799,7 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (auth.twoFactorOn(result.id)) {\n    return res.json({\n      ok: true, username: result.username, twoFactor: true,\n      ...auth.createLoginTicket(result.id)\n    });\n  }",
     replacement: "",
-    expected: 'Der zweite Faktor: der Tokenweg aus 0.8.80 fragt ebenfalls'
+    expected: 'Der zweite Faktor: der Tokenweg fragt ebenfalls'
   },
   {
     nr: '108', name: 'Ein fremdes Passwort zu setzen raeumt den zweiten Faktor mit weg',
@@ -843,8 +843,8 @@ const REGRESSIONS = [
   {
     nr: '113', name: 'Das Bestaetigungsfenster zeigt sein Codefeld immer',
     file: 'public/app.js',
-    search: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR);",
-    replacement: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), true);",
+    search: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR, send);",
+    replacement: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), true, send);",
     expected: 'Die Karte „Zugang“: der zweite Faktor'
   },
   {
@@ -895,14 +895,14 @@ const REGRESSIONS = [
   {
     nr: '119', name: 'Das Bestaetigungsfenster zeigt das Codefeld nie',
     file: 'public/app.js',
-    search: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR);",
-    replacement: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), false);",
+    search: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR, send);",
+    replacement: "  confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), false, send);",
     expected: 'Die Karte „Zugang“: der zweite Faktor'
   },
   {
     nr: '120', name: 'Die Anmeldeseite geht ueber den zweiten Schritt hinweg',
     file: 'public/app.js',
-    search: "      if (j.twoFactor) return showSecondFactor(j.ticket);",
+    search: "      if (j.twoFactor) return showSecondFactor(j.ticket, u.value);",
     replacement: "",
     expected: 'Die Anmeldeseite: der zweite Schritt'
   },
@@ -917,8 +917,8 @@ const REGRESSIONS = [
   {
     nr: '124', name: 'Der Parameter q wird nicht mehr gelesen',
     file: 'server.js',
-    search: "  const term = fulltextTerm(req.query.q);",
-    replacement: "  const term = '';",
+    search: "  const words = typeof req.query.q === 'string' ? searchWords(req.query.q) : [];",
+    replacement: "  const words = [];",
     expected: 'Die Volltextsuche'
   },
   {
@@ -994,16 +994,16 @@ const REGRESSIONS = [
   {
     nr: '734', name: 'Die Nadel faltet wieder mit der Sprache des Lesers',
     file: 'server.js',
-    search: "const fulltextTerm = (raw) => (typeof raw === 'string' ? searchFold(raw.trim()) : '');",
-    replacement: "const fulltextTerm = (raw, locale = languageDefault()) => (typeof raw === 'string' ? raw.trim().toLocaleLowerCase(localeTag(locale)) : '');",
-    expected: 'Die Befunde der Runde 0.24.4'
+    search: "  return [...new Set(words.map(searchFold))]",
+    replacement: "  return [...new Set(words.map(w => w.toLocaleLowerCase(localeTag(languageDefault()))))]",
+    expected: 'Sprachen und Vokabular am laufenden Server'
   },
   {
     nr: '736', name: 'Der Sprachwechsel nimmt das Vokabular nicht mit',
     file: 'public/app.js',
     search: "        takeVocabulary((await api('PUT', '/api/settings', { language: code })));",
     replacement: "        await api('PUT', '/api/settings', { language: code });",
-    expected: 'Die Kacheln und der Leser — 0.24.4'
+    expected: 'Die Kacheln und der Leser'
   },
   {
     /* Die Faltung von `ß` bleibt, nur der Schritt fuer `İ` und `ı` faellt
@@ -1012,7 +1012,7 @@ const REGRESSIONS = [
     file: 'db.js',
     search: "  : String(s).toLowerCase().replace(/\\u0307/g, '').replace(/\\u0131/g, 'i')\n      .replace(/\\u00df/g, 'ss'));",
     replacement: "  : String(s).toLowerCase().replace(/\\u00df/g, 'ss'));",
-    expected: 'Die Befunde der Runde 0.24.4'
+    expected: 'Sprachen und Vokabular am laufenden Server'
   },
   {
     nr: '134', name: 'Der Titel wird wieder ueber LIKE gesucht -- Wildcards wirken',
@@ -1025,7 +1025,7 @@ const REGRESSIONS = [
     nr: '135', name: 'Die Liste ohne Begriff verschweigt die abgelehnten Eintraege',
     file: 'server.js',
     search: "  let rows = qAllItems.all();",
-    replacement: "  let rows = qAllItems.all();\n  if (!fulltextTerm(req.query.q)) rows = rows.filter(r => !r.rejected);",
+    replacement: "  let rows = qAllItems.all();\n  if (!req.query.q) rows = rows.filter(r => !r.rejected);",
     expected: 'Die Volltextsuche'
   },
   /* ---- testDays und die Zeitleiste ---- */
@@ -1068,8 +1068,8 @@ const REGRESSIONS = [
   {
     nr: '141', name: 'Die Zaehlzeile nennt die Trefferzahl als Bestand',
     file: 'public/app.js',
-    search: "    let z = `${state.inventory} ${vThing(state.inventory)}`",
-    replacement: "    let z = `${state.items.length} ${vSache(state.items.length)}`",
+    search: "    el.textContent = `${state.inventory} ${vThing(state.inventory)}`",
+    replacement: "    el.textContent = `${state.items.length} ${vThing(state.items.length)}`",
     expected: 'Die Suche fragt den Server'
   },
   {
@@ -1313,7 +1313,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '  content-visibility: auto;\n  contain-intrinsic-size: auto 400px;',
     replacement: '  contain-intrinsic-size: auto 400px;',
-    expected: 'Die Anzeige zieht nach — 0.12.3'
+    expected: 'Die Anzeige zieht nach'
   },
   {
     /* Ohne `auto` springt der Rollbalken bei jeder Kachel, die anders hoch ist
@@ -1322,21 +1322,21 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '  contain-intrinsic-size: auto 400px;',
     replacement: '  contain-intrinsic-size: 400px;',
-    expected: 'Die Anzeige zieht nach — 0.12.3'
+    expected: 'Die Anzeige zieht nach'
   },
   {
     nr: '178', name: 'Der angepinnte Bericht traegt wieder zwei Farben',
     file: 'public/style.css',
     search: '.cmt.pinned.report {\n  border-top-color: var(--accent);',
     replacement: '.cmt.pinned.bericht {\n  border-top-color: var(--gold-line);',
-    expected: 'Die Anzeige zieht nach — 0.12.3'
+    expected: 'Die Anzeige zieht nach'
   },
   {
     nr: '179', name: 'Der Verweis rutscht wieder VOR die Wolke',
     file: 'public/app.js',
     search: '  if (right.childElementCount) r3.appendChild(right);',
     replacement: '  if (rechts.childElementCount) r3.insertBefore(rechts, g3);',
-    expected: 'Die Anzeige zieht nach — 0.12.3'
+    expected: 'Die Anzeige zieht nach'
   },
   {
     nr: '180', name: 'Die Klammer nennt die Gesamtzahl statt der offenen',
@@ -1348,8 +1348,8 @@ const REGRESSIONS = [
   {
     nr: '181', name: 'Das Codefeld fragt wieder nach der App statt nach dem Verfahren',
     file: 'public/app.js',
-    search: "<label>${tH('dialog.twoFactorCode')}</label>\n        <input class=\"input\" id=\"confirm-code\"",
-    replacement: "<label>Code aus deiner App</label>\n        <input class=\"input\" id=\"confirm-code\"",
+    search: "<label for=\"confirm-code\">${tH('dialog.twoFactorCode')}</label>",
+    replacement: "<label for=\"confirm-code\">Code aus deiner App</label>",
     expected: 'Die Karte „Zugang“: der zweite Faktor'
   },
   {
@@ -1422,8 +1422,8 @@ const REGRESSIONS = [
   {
     nr: '191', name: 'Die Oberflaeche fragt wieder je Teil statt einmal fuer alle',
     file: 'public/app.js',
-    search: "  try { await api('POST', '/api/confirm', { ...input, purpose, targets }); }\n  catch (e) { toast(e.message, true); return false; }\n  return true;",
-    replacement: "  for (const ziel of ziele) {\n    try { await api('POST', '/api/confirm', { ...eingabe, zweck, ziel }); }\n    catch (e) { toast(e.message, true); return false; }\n  }\n  return true;",
+    search: "    (input) => api('POST', '/api/confirm', { ...input, purpose, targets })) !== null;",
+    replacement: "    async (input) => { for (const target of targets) await api('POST', '/api/confirm', { ...input, purpose, target }); return true; }) !== null;",
     expected: 'Der Teilexport mit zweitem Faktor'
   },
   {
@@ -1467,21 +1467,21 @@ const REGRESSIONS = [
     file: 'auth.js',
     search: "const cookieName = (req) => viaProxy(req) ? COOKIE_SECURE : COOKIE_NAME;",
     replacement: "const cookieName = (req) => COOKIE_NAME;",
-    expected: 'Zwei Netze, ein Zugang — 0.13.0'
+    expected: 'Zwei Netze, ein Zugang'
   },
   {
     nr: '198', name: 'Auch der Heimnetzcookie traegt Secure',
     file: 'auth.js',
     search: "  `${viaProxy(req) ? '; Secure' : ''}; Max-Age=${SESSION_DAYS * 86400}`;",
     replacement: "  `; Secure; Max-Age=${SESSION_DAYS * 86400}`;",
-    expected: 'Zwei Netze, ein Zugang — 0.13.0'
+    expected: 'Zwei Netze, ein Zugang'
   },
   {
     nr: '199', name: 'HSTS geht wieder auf jedem Weg mit',
     file: 'server.js',
     search: "  if (auth.viaProxy(req)) res.set('Strict-Transport-Security', 'max-age=31536000');",
     replacement: "  if (auth.BEHIND_PROXY) res.set('Strict-Transport-Security', 'max-age=31536000');",
-    expected: 'Zwei Netze, ein Zugang — 0.13.0'
+    expected: 'Zwei Netze, ein Zugang'
   },
   /* ---- Der Filter am Sicherheitsprotokoll ---- */
   {
@@ -1533,21 +1533,21 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '.frow-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }',
     replacement: '.frow-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }',
-    expected: 'Die Anzeige zieht nach — 0.12.3'
+    expected: 'Die Anzeige zieht nach'
   },
   {
     nr: '207', name: 'Sortieren und Ansichten bekommen wieder je eine Zeile',
     file: 'public/app.js',
     search: "  const r5 = r4;\n  const viewsGroup = secondLabel(r5, t('list.views')).parentNode;",
     replacement: "  const r5 = row(t('list.views'));\n  const viewsGroup = r5;",
-    expected: 'Die Filterleiste wird kuerzer — 0.13.0'
+    expected: 'Die Filterleiste wird kuerzer'
   },
   {
     nr: '208', name: 'Eine Pille mit null Treffern wird nicht mehr gedaempft',
     file: 'public/app.js',
-    search: "    b.className = 'pill pill-tag' + (chosen ? ' on' : '') + (idle.has(tag.id) ? ' blank' : '');",
-    replacement: "    b.className = 'pill pill-tag' + (gewaehlt ? ' on' : '');",
-    expected: 'Die Filterleiste wird kuerzer — 0.13.0'
+    search: "      b.className = 'pill pill-tag' + (idle.has(tag.id) ? ' blank' : '');",
+    replacement: "      b.className = 'pill pill-tag';",
+    expected: 'Die Filterleiste wird kuerzer'
   },
   /* ---- Die Kategoriezeile ---- */
   {
@@ -1555,14 +1555,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  if (!Array.isArray(f.categoryIds))\n    f.categoryIds = f.categoryId != null ? [f.categoryId] : [];",
     replacement: "  if (!Array.isArray(f.categoryIds))\n    f.categoryIds = [];",
-    expected: 'Die Kategoriezeile lernt die Mehrzahl — 0.13.0'
+    expected: 'Die Kategoriezeile lernt die Mehrzahl'
   },
   {
     nr: '210', name: 'Aus der Vereinigung wird ein Schnitt',
     file: 'public/app.js',
     search: "  if (f.categoryIds.length) out = out.filter(i =>\n    f.categoryIds.includes(i.category ? i.category.id : CATEGORY_NONE));",
     replacement: "  if (f.categoryIds.length) out = out.filter(i =>\n    f.categoryIds.every(v => v === (i.category ? i.category.id : CATEGORY_NONE)));",
-    expected: 'Die Kategoriezeile lernt die Mehrzahl — 0.13.0'
+    expected: 'Die Kategoriezeile lernt die Mehrzahl'
   },
   {
     /* "Ohne" ist kein Kategoriewert; eine Klemme, die nur Nummern durchlaesst,
@@ -1571,14 +1571,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    v === CATEGORY_NONE || state.categories.some(c => c.id === v));",
     replacement: "    state.categories.some(c => c.id === v));",
-    expected: 'Die Kategoriezeile lernt die Mehrzahl — 0.13.0'
+    expected: 'Die Kategoriezeile lernt die Mehrzahl'
   },
   {
     nr: '212', name: 'Die Pille "Ohne" wird gar nicht erst gezeichnet',
     file: 'public/app.js',
     search: "  if (withoutNumber || f.categoryIds.includes(CATEGORY_NONE)) {",
     replacement: "  if (false) {",
-    expected: 'Die Kategoriezeile lernt die Mehrzahl — 0.13.0'
+    expected: 'Die Kategoriezeile lernt die Mehrzahl'
   },
   /* ---- Die Beschriftungen stehen oben ---- */
   {
@@ -1586,14 +1586,14 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '.frow { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }',
     replacement: '.frow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }',
-    expected: 'Die Beschriftungen stehen oben — 0.13.1'
+    expected: 'Die Beschriftungen stehen oben'
   },
   {
     nr: '214', name: 'Die Beschriftung schert aus der Grundlinie aus',
     file: 'public/style.css',
     search: '.frow > .eyebrow { min-width: 7.25em; flex-shrink: 0; }',
     replacement: '.frow > .eyebrow { min-width: 7.25em; flex-shrink: 0; align-self: center; }',
-    expected: 'Die Beschriftungen stehen oben — 0.13.1'
+    expected: 'Die Beschriftungen stehen oben'
   },
   /* ---- Der angepinnte Rahmen schliesst ---- */
   {
@@ -1602,7 +1602,7 @@ const REGRESSIONS = [
     search: '.cmt.pinned { border-color: var(--gold-line); }',
     replacement: '.cmt.pinned {\n  border-top-color: var(--gold-line);\n' +
       '  border-right-color: var(--gold-line);\n  border-bottom-color: var(--gold-line);\n}',
-    expected: 'Der angepinnte Rahmen schliesst — 0.13.2'
+    expected: 'Der angepinnte Rahmen schliesst'
   },
   {
     /* Ohne die Wiederholung gilt die spaetere Regel der Anpinnung: eine
@@ -1611,7 +1611,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '  border-bottom-color: var(--accent);\n  border-left-color: var(--accent);\n}',
     replacement: '  border-bottom-color: var(--accent);\n}',
-    expected: 'Der angepinnte Rahmen schliesst — 0.13.2'
+    expected: 'Der angepinnte Rahmen schliesst'
   },
   /* ---- Der kaputte Cookiewert ---- */
   {
@@ -1620,14 +1620,14 @@ const REGRESSIONS = [
     search: "    let value;\n    try { value = decodeURIComponent(part.slice(i + 1).trim()); }\n" +
       "    catch { continue; }\n    out[part.slice(0, i).trim()] = value;",
     replacement: "    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());",
-    expected: 'Der kaputte Cookiewert — 0.14.0'
+    expected: 'Der kaputte Cookiewert'
   },
   {
     nr: '218', name: 'Ein kaputter Wert nimmt den ganzen Cookiekopf mit',
     file: 'auth.js',
     search: "    catch { continue; }",
     replacement: "    catch { return {}; }",
-    expected: 'Der kaputte Cookiewert — 0.14.0'
+    expected: 'Der kaputte Cookiewert'
   },
   /* ---- Die drei Spalten und der Migrationsblock ---- */
   {
@@ -1635,7 +1635,7 @@ const REGRESSIONS = [
     file: 'schema.js',
     search: "  rejected_at TEXT,\n  rejected_reason TEXT,",
     replacement: "",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   /* ---- Die Klemme an der Begruendung ---- */
   {
@@ -1643,85 +1643,85 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "      it.rejected_by != null && !selfOnly(req, it.rejected_by))",
     replacement: "      it.rejected_von != null && !mayChange(req, it.rejected_von))",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '226', name: 'Die Begruendung faellt aus den Verfasserfeldern heraus',
     file: 'server.js',
     search: "const AUTHOR_ONLY_FIELDS = ['title', 'description', 'rejected', 'rejectedReason',\n                              'tested', 'productCategoryId'];",
     replacement: "const AUTHOR_ONLY_FIELDS = ['title', 'description', 'rejected',\n                              'tested', 'productCategoryId'];",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '227', name: 'Eine Ablehnung ohne Verfasser laesst sich nicht mehr begruenden',
     file: 'server.js',
     search: "  if (b.rejectedReason !== undefined && !turnsOn && !removedReason &&\n      it.rejected_by != null && !selfOnly(req, it.rejected_by))",
     replacement: "  if (b.rejectedGrund !== undefined && !turnsOn && !removedReason &&\n      !selfOnly(req, it.rejected_von))",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '228', name: 'Ein neues Ablehnen uebernimmt den fremden Satz',
     file: 'server.js',
     search: "    put('rejected_by', req.user.id);\n    put('rejected_reason', reasonText(b.rejectedReason));",
     replacement: "    put('rejected_von', req.user.id);",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '229', name: 'Das Ablehnungsdatum kommt aus dem Rumpf statt vom Server',
     file: 'server.js',
     search: "    sets.push(`rejected_at = datetime('now')`);",
     replacement: "    put('rejected_at', b.rejectedAt || new Date().toISOString().slice(0, 19).replace('T', ' '));",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '230', name: 'Der Ablehnende geht als nackte Nummer hinaus',
     file: 'server.js',
     search: "  it.rejectedAuthor = authorFrom(card, it.rejected_by);\n  delete it.rejected_by;",
     replacement: "",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '231', name: 'Die Uebersicht schickt Grund und Nummer mit hinaus',
     file: 'server.js',
     search: "    delete it.rejected_at; delete it.rejected_reason; delete it.rejected_by;",
     replacement: "",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '232', name: 'Die Begruendung wird weder eingeebnet noch gekappt',
     file: 'server.js',
     search: "const reasonText = (v) =>\n  typeof v === 'string' ? v.replace(/\\s+/g, ' ').trim().slice(0, REASON_LENGTH) : '';",
     replacement: "const reasonText = (v) => (typeof v === 'string' ? v : '');",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   /* ---- Das Austauschformat ---- */
   {
     nr: '233', name: 'Die Formatnummer bleibt auf 15',
     file: 'server.js',
-    search: "const EXCHANGE_FORMAT = 23;",
+    search: "const EXCHANGE_FORMAT = 24;",
     replacement: "const EXCHANGE_FORMAT = 15;",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '234', name: 'Der Ablehnende wandert als Nummer statt als Name hinaus',
     file: 'server.js',
     search: "    rejected_author: authorName(it.rejected_by),",
     replacement: "    rejected_author: it.rejected_von,",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '235', name: 'Die drei Angaben gehen gar nicht erst in die Datei',
     file: 'server.js',
     search: "    rejected_at: it.rejected_at, rejected_reason: it.rejected_reason,\n    rejected_author: authorName(it.rejected_by),",
     replacement: "",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   {
     nr: '236', name: 'Ein fehlender Ablehnender faellt an den Einspielenden',
     file: 'server.js',
     search: "      const rejectedBy = String(it.rejected_author == null ? '' : it.rejected_author).trim()\n        ? authorId(it.rejected_author) : null;",
     replacement: "      const rejectedBy = verfasser(it.rejected_author);",
-    expected: 'Die Entscheidung wird mitgeschrieben — 0.14.0'
+    expected: 'Die Entscheidung wird mitgeschrieben'
   },
   /* ---- Die Sternreihe der Kriterienliste ---- */
   {
@@ -1731,35 +1731,35 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  white-space: nowrap; padding-left: 9px;\n  min-width: calc(4.34rem + 9px);\n  display: flex; align-items: center; justify-content: flex-end;",
     replacement: "  white-space: nowrap; padding-left: 9px;\n  min-width: 52px; text-align: right;",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
   {
     nr: '238', name: 'Aus dem Raster wird wieder ein gewoehnlicher Kasten',
     file: 'public/style.css',
     search: ".rlist { display: grid; grid-template-columns: 1fr auto auto auto; }",
     replacement: ".rlist { display: block; }",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
   {
     nr: '239', name: 'Die Kriterienliste bekommt ihre Rasterklasse nicht',
     file: 'public/app.js',
     search: "    box.className = 'rlist' + (withAverage ? '' : ' no-average');",
     replacement: "",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
   {
     nr: '240', name: 'Die Zahl steckt wieder in den Sternen statt im Raster',
     file: 'public/app.js',
     search: "        row.append(a);",
     replacement: "        acts.append(a);",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
   {
     nr: '241', name: 'Die Trennlinie wird wieder an der Zeile gezogen',
     file: 'public/style.css',
     search: ".rrow > * { padding: 9px 0; border-bottom: 1px solid var(--line-2); }\n.rrow:last-of-type > * { border-bottom: none; }",
     replacement: ".rrow { padding: 9px 0; border-bottom: 1px solid var(--line-2); }\n.rrow:last-of-type { border-bottom: none; }",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
   /* ---- Die Oberflaeche an der Marke ---- */
   {
@@ -1767,35 +1767,35 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    drawRejection();\n  }",
     replacement: "  }",
-    expected: 'Die Aussage an der Marke — 0.14.0'
+    expected: 'Die Aussage an der Marke'
   },
   {
     nr: '243', name: 'Die Aussage verliert ihren Verfasser',
     file: 'public/app.js',
     search: "    const who = item.rejectedAuthor && multipleUsers() ? authorName(item.rejectedAuthor) : '';",
     replacement: "    const who = '';",
-    expected: 'Die Aussage an der Marke — 0.14.0'
+    expected: 'Die Aussage an der Marke'
   },
   {
     nr: '247', name: 'Der Name steht auch bei einem einzigen Zugang da',
     file: 'public/app.js',
     search: "    const who = item.rejectedAuthor && multipleUsers() ?",
     replacement: "    const who = item.rejectedAuthor ?",
-    expected: 'Die Aussage an der Marke — 0.14.0'
+    expected: 'Die Aussage an der Marke'
   },
   {
     nr: '244', name: 'Der Vorschlag zum Ueberschreiben geht verloren',
     file: 'public/app.js',
     search: "      : { rejected: true, rejectedReason: item.rejected_reason || '' };",
     replacement: "      : { rejected: true };",
-    expected: 'Die Aussage an der Marke — 0.14.0'
+    expected: 'Die Aussage an der Marke'
   },
   {
     nr: '245', name: 'Das Feld fuer den Grund erscheint nicht',
     file: 'public/app.js',
     search: "    row.hidden = !open;",
     replacement: "    zeile.hidden = true;",
-    expected: 'Das Feld steht nur, wo etwas fehlt — 0.15.1'
+    expected: 'Das Feld steht nur, wo etwas fehlt'
   },
   {
     /* Ohne Angaben sagt die Zeile nur "Abgelehnt", wie der Schalter
@@ -1804,7 +1804,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    mark.hidden = !item.rejected || open || (!head && !reason && !showPen);",
     replacement: "    marke.hidden = !item.rejected;",
-    expected: 'Die Aussage an der Marke — 0.14.0'
+    expected: 'Die Aussage an der Marke'
   },
 
   /* ---- Der Filter und der Stift ---- */
@@ -1813,28 +1813,28 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  if (f.rejected === 'ja') out = out.filter(i => i.rejected);",
     replacement: "  if (false) out = out.filter(i => i.rejected);",
-    expected: 'Der Filter „abgelehnt" — 0.15.0'
+    expected: 'Der Filter „abgelehnt"'
   },
   {
     nr: '251', name: 'Die Gegenrichtung des Filters faellt weg',
     file: 'public/app.js',
     search: "  else if (f.rejected === 'nein') out = out.filter(i => !i.rejected);",
     replacement: "  else if (false) out = out.filter(i => !i.rejected);",
-    expected: 'Der Filter „abgelehnt" — 0.15.0'
+    expected: 'Der Filter „abgelehnt"'
   },
   {
     nr: '252', name: 'Der neue Filter fehlt in der Vorgabe',
     file: 'public/app.js',
     search: "                         rejected: 'all', favorite: false,",
     replacement: "                         favorite: false,",
-    expected: 'Der Filter „abgelehnt" — 0.15.0'
+    expected: 'Der Filter „abgelehnt"'
   },
   {
     nr: '253', name: 'Der Ablehnungsfilter zaehlt nicht mit',
     file: 'public/app.js',
     search: "  if (f.rejected !== v.rejected) n++;",
     replacement: "  if (false) n++;",
-    expected: 'Der Filter „abgelehnt" — 0.15.0'
+    expected: 'Der Filter „abgelehnt"'
   },
   {
     /* Ohne eigene Beschriftung liest sich die Gruppe als Fortsetzung der Reihe
@@ -1843,14 +1843,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  secondLabel(r1, t('list.rejection')).parentNode.appendChild(",
     replacement: "  r1.appendChild(",
-    expected: 'Der Filter „abgelehnt" — 0.15.0'
+    expected: 'Der Filter „abgelehnt"'
   },
   {
     nr: '255', name: 'rejectedMine geht nicht mehr hinaus',
     file: 'server.js',
     search: "  it.rejectedMine = it.rejected_by != null && it.rejected_by === userId;",
     replacement: "  it.rejectedMine = false;",
-    expected: 'Entfernen darf auch der Admin — 0.15.0'
+    expected: 'Entfernen darf auch der Admin'
   },
   {
     /* Ohne `mine` fehlt der Papierkorb auch beim Eigentuemer des Eintrags. */
@@ -1858,7 +1858,7 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  it.mine = it.user_id === userId;",
     replacement: "  it.mine = false;",
-    expected: 'Entfernen darf auch der Admin — 0.15.0'
+    expected: 'Entfernen darf auch der Admin'
   },
   {
     /* Dann kann ein Admin eine fremde Begruendung weder umschreiben noch
@@ -1867,35 +1867,35 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  const removedReason = b.rejectedReason !== undefined && !reasonText(b.rejectedReason);",
     replacement: "  const removedReason = false;",
-    expected: 'Entfernen darf auch der Admin — 0.15.0'
+    expected: 'Entfernen darf auch der Admin'
   },
   {
     nr: '258', name: 'Auch das Umschreiben kommt durch',
     file: 'server.js',
     search: "  if (b.rejectedReason !== undefined && !turnsOn && !removedReason &&",
     replacement: "  if (false &&",
-    expected: 'Entfernen darf auch der Admin — 0.15.0'
+    expected: 'Entfernen darf auch der Admin'
   },
   {
     nr: '259', name: 'Wer entfernt, wird Verfasser',
     file: 'server.js',
     search: "    if (it.rejected_by == null && !removedReason) put('rejected_by', req.user.id);",
     replacement: "    if (it.rejected_von == null) put('rejected_von', req.user.id);",
-    expected: 'Entfernen darf auch der Admin — 0.15.0'
+    expected: 'Entfernen darf auch der Admin'
   },
   {
     nr: '260', name: 'Das Feld bleibt nach dem Speichern offen',
     file: 'public/app.js',
     search: "      reasonOpen = false;\n      drawSwitches();\n    };\n    field.onblur = save;",
     replacement: "      drawSwitches();\n    };\n    feld.onblur = speichere;",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '261', name: 'Beim Einschalten bleibt das Feld zu',
     file: 'public/app.js',
     search: "    const open = item.rejected && mine && (!reason || reasonOpen);",
     replacement: "    const open = item.rejected && mine && reasonOpen;",
-    expected: 'Das Feld steht nur, wo etwas fehlt — 0.15.1'
+    expected: 'Das Feld steht nur, wo etwas fehlt'
   },
   {
     /* Das Feld oeffnet sich, und der Server weist den Inhalt mit 403 ab. */
@@ -1903,42 +1903,42 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    const showPen = item.rejected && mine;",
     replacement: "    const showPen = item.rejected;",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '263', name: 'Der Papierkorb steht jedem da',
     file: 'public/app.js',
     search: "    const showPath = item.rejected && manage && !!reason;",
     replacement: "    const showPath = item.rejected && !!grund;",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '264', name: 'Der Papierkorb fragt nicht mehr nach',
     file: 'public/app.js',
     search: "    if (!await confirmBox(t('entry.reasonDeleteAsk'),",
     replacement: "    if (false && !await confirmBox(t('entry.reasonDeleteAsk'),",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '265', name: 'Escape verwirft nicht mehr, sondern speichert',
     file: 'public/app.js',
-    search: "        field.value = item.rejected_reason || '';\n        reasonOpen = false;\n        drawRejection();",
-    replacement: "        reasonOpen = false;\n        drawAblehnung();",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    search: "        field.value = item.rejected_reason || '';\n        delete field.dataset.changed;\n        reasonOpen = false;\n        drawRejection();",
+    replacement: "        reasonOpen = false;\n        drawRejection();",
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '266', name: 'An der herrenlosen Ablehnung fehlt der Weg hinein',
     file: 'public/app.js',
     search: "    const mine = may && (item.rejectedMine === true || !item.rejectedAuthor);",
     replacement: "    const meins = darf && item.rejectedMine === true;",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '267', name: 'Die Hervorhebung des Grundes faellt weg',
     file: 'public/style.css',
-    search: ".rej-note .rej-why { color: var(--red); font-weight: 500; }",
-    replacement: ".rej-note .rej-why { font-weight: 500; }",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    search: ".rej-note .rej-why { color: var(--red); font-weight: 500; overflow-wrap: anywhere; }",
+    replacement: ".rej-note .rej-why { font-weight: 500; overflow-wrap: anywhere; }",
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   /* ---- Das Attribut hidden ---- */
   {
@@ -1948,28 +1948,28 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "[hidden] { display: none !important; }",
     replacement: "[hidden] { display: none; }",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '269', name: 'Die Regel fuer hidden fehlt ganz',
     file: 'public/style.css',
     search: "[hidden] { display: none !important; }\n",
     replacement: "",
-    expected: 'Die Begruendung kommt zur Ruhe — 0.15.0'
+    expected: 'Die Begruendung kommt zur Ruhe'
   },
   {
     nr: '270', name: 'Aussage und Feld stehen wieder zugleich da',
     file: 'public/app.js',
     search: "    mark.hidden = !item.rejected || open || (!head && !reason && !showPen);",
     replacement: "    marke.hidden = !item.rejected || (!kopf && !grund && !showPen);",
-    expected: 'Das Feld steht nur, wo etwas fehlt — 0.15.1'
+    expected: 'Das Feld steht nur, wo etwas fehlt'
   },
   {
     nr: '271', name: 'Das Feld steht auch dem offen, der nicht schreiben darf',
     file: 'public/app.js',
     search: "    const open = item.rejected && mine && (!reason || reasonOpen);",
     replacement: "    const open = item.rejected && (!reason || reasonOpen);",
-    expected: 'Das Feld steht nur, wo etwas fehlt — 0.15.1'
+    expected: 'Das Feld steht nur, wo etwas fehlt'
   },
 
   /* ---- Abschnitte, Glocke und Auskunft ---- */
@@ -2195,14 +2195,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    box.className = 'rlist' + (withAverage ? '' : ' no-average');",
     replacement: "    box.className = 'rlist';",
-    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen — 0.17.0'
+    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen'
   },
   {
     nr: '302', name: 'Die Regel fuer den einen Zugang faellt aus dem Stilblatt',
     file: 'public/style.css',
     search: ".rlist.no-average { grid-template-columns: 1fr auto auto; }",
     replacement: "",
-    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen — 0.17.0'
+    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen'
   },
 
   /* ---- Zwei Masse vom echten Geraet ---- */
@@ -2213,7 +2213,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "body.login { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }",
     replacement: "body.login { display: flex; flex-direction: column; min-height: 100vh; }",
-    expected: 'Zwei Masse vom echten Geraet — 0.17.0'
+    expected: 'Zwei Masse vom echten Geraet'
   },
   {
     /* Steht 100vh hinten, gilt es auch in Browsern, die dvh kennen. */
@@ -2221,7 +2221,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  min-height: 100vh; min-height: 100dvh;",
     replacement: "  min-height: 100dvh; min-height: 100vh;",
-    expected: 'Zwei Masse vom echten Geraet — 0.17.0'
+    expected: 'Zwei Masse vom echten Geraet'
   },
   {
     nr: '305', name: 'Die Anmeldezeile darf wieder breiter werden als ihr Kasten',
@@ -2231,7 +2231,7 @@ const REGRESSIONS = [
     search: `.mrow.session { display: grid; grid-template-columns: minmax(0, 1fr) auto;
   align-items: center; column-gap: 9px; row-gap: 2px; }`,
     replacement: ".mrow.sitz { display: grid; grid-template-columns: max-content auto; }",
-    expected: 'Zwei Masse vom echten Geraet — 0.17.0'
+    expected: 'Zwei Masse vom echten Geraet'
   },
   {
     nr: '306', name: 'Die Karte „Mailversand" verliert ihre Breite wieder',
@@ -2247,7 +2247,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".rrow { display: contents; }",
     replacement: ".rrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }",
-    expected: 'Die Sternreihe steht auf einer Linie — 0.14.0'
+    expected: 'Die Sternreihe steht auf einer Linie'
   },
 
   /* ---- Die Vergleichszahl ohne Gewichte ---- */
@@ -2360,7 +2360,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  delete f.fresh;\n  return f;",
     replacement: "  return f;",
-    expected: 'Die gestrichene Pille „Neu seit …" — 0.17.0'
+    expected: 'Die gestrichene Pille „Neu seit …"'
   },
   {
     /* Dann setzt schon ein Blick in einen Eintrag die Tafel zurueck. */
@@ -2408,7 +2408,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "      if (withAverage) {",
     replacement: "      if (true) {",
-    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen — 0.17.0'
+    expected: 'Das Raster der Kriterienliste zaehlt seine Zellen'
   },
   {
     /* Der Suchtext nimmt den ganzen Ruf mit, damit die Datei ladbar bleibt;
@@ -2445,23 +2445,23 @@ const REGRESSIONS = [
   {
     nr: '334', name: 'Die Marke am Adressfeld behauptet wieder immer „freiwillig"',
     file: 'public/app.js',
-    search: "        <div class=\"field\"><label>${tH('login.email')} <span class=\"hint\">${\n          SIGNUP ? t('card.required') : t('card.optional')}</span></label>",
-    replacement: "        <div class=\"field\"><label>${tH('login.email')} <span class=\"hint\">${t('card.optional')}</span></label>",
-    expected: 'Der Zugangstext sagt, was gilt — 0.17.1'
+    search: "        <div class=\"field\"><label for=\"acc-mail\">${tH('login.email')} <span class=\"hint\">${\n          SIGNUP ? t('card.required') : t('card.optional')}</span></label>",
+    replacement: "        <div class=\"field\"><label for=\"acc-mail\">${tH('login.email')} <span class=\"hint\">${t('card.optional')}</span></label>",
+    expected: 'Der Zugangstext sagt, was gilt'
   },
   {
     nr: '335', name: 'Der Absatz richtet sich nicht mehr nach der Selbstanmeldung',
     file: 'public/app.js',
     search: "        ${setting('', tH('card.resetMailHint'), SIGNUP ?",
     replacement: "        ${setting('', tH('card.resetMailHint'), false ?",
-    expected: 'Der Zugangstext sagt, was gilt — 0.17.1'
+    expected: 'Der Zugangstext sagt, was gilt'
   },
   {
     nr: '336', name: 'Der Merker der Selbstanmeldung bleibt beim Umlegen stehen',
     file: 'public/app.js',
     search: "      SIGNUP = !!d.an;\n",
     replacement: "",
-    expected: 'Der Zugangstext sagt, was gilt — 0.17.1'
+    expected: 'Der Zugangstext sagt, was gilt'
   },
   {
     nr: '337', name: 'Der Wirtsbefehl steht wieder bei jedem',
@@ -2473,9 +2473,9 @@ const REGRESSIONS = [
   {
     nr: '338', name: 'Die Laengenvorgabe faellt vom Passwortfeld weg',
     file: 'public/app.js',
-    search: "        <div class=\"field\"><label>${tH('dialog.newPassword')}\n          <span class=\"hint\">${tH('card.minCharsHint', { minPassword: MIN_PASSWORD })}</span></label>",
-    replacement: "        <div class=\"field\"><label>${tH('dialog.newPassword')}</label>",
-    expected: 'Der Zugangstext sagt, was gilt — 0.17.1'
+    search: "        <div class=\"field\"><label for=\"acc-new\">${tH('dialog.newPassword')}\n          <span class=\"hint\">${tH('card.minCharsHint', { minPassword: MIN_PASSWORD })}</span></label>",
+    replacement: "        <div class=\"field\"><label for=\"acc-new\">${tH('dialog.newPassword')}</label>",
+    expected: 'Der Zugangstext sagt, was gilt'
   },
   {
     nr: '339', name: 'Die Liste bekommt ihre feste Hoehe zurueck',
@@ -2483,49 +2483,49 @@ const REGRESSIONS = [
     search: `.manage-list { flex: 0 1 auto; min-height: 0; max-height: 27.95rem;
   overflow-y: auto; margin: 0 -4px; padding: 0 4px; }`,
     replacement: ".manage-list { max-height: 280px; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '340', name: 'Die Liste verliert die Zeile, an der es sonst scheitert',
     file: 'public/style.css',
     search: ".log-list { flex: 0 1 auto; min-height: 0; max-height: 35rem;",
     replacement: ".log-list { flex: 0 1 auto; max-height: 35rem;",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '341', name: 'Die Kachel ist wieder keine Spalte',
     file: 'public/style.css',
     search: "padding: 18px 20px 20px;\n  display: flex; flex-direction: column; }",
     replacement: "padding: 18px 20px 20px; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '342', name: 'Der Knopf in der Kachel wird wieder ueber die volle Breite gezogen',
     file: 'public/style.css',
     search: ".sys-card > .btn { align-self: flex-start; }",
     replacement: "",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '347', name: 'Der fuenfte Abschnitt heisst wieder „Anlage"',
     file: 'public/app.js',
     search: "  { key: 'installation', name: () => t('card.installation') }",
     replacement: "  { schluessel: 'installation', name: () => 'Anlage' }",
-    expected: 'Der fuenfte Abschnitt heisst „Installation" — 0.17.1, 0.19.1 und 0.19.2'
+    expected: 'Der fuenfte Abschnitt heisst „Installation"'
   },
   {
     nr: '348', name: 'Die Zeitangaben stehen wieder linksbuendig',
     file: 'public/style.css',
     search: ".mrow.session .session-time { grid-column: 1 / -1; justify-self: end; text-align: right; }",
     replacement: ".mrow.sitz .session-time { grid-column: 1 / -1; }",
-    expected: 'Die Zeitangaben stehen untereinander — 0.17.1'
+    expected: 'Die Zeitangaben stehen untereinander'
   },
   {
     nr: '349', name: 'Der Name teilt seine Reihe wieder mit den Zeiten',
     file: 'public/style.css',
     search: ".mrow.session .mname { grid-column: 1; grid-row: 1; }",
     replacement: ".mrow.sitz .mname { grid-column: 1; grid-row: 1 / span 3; }",
-    expected: 'Die Zeitangaben stehen untereinander — 0.17.1'
+    expected: 'Die Zeitangaben stehen untereinander'
   },
   {
     nr: '350', name: 'Das Vollbild uebernimmt den inneren Abspieler nicht mehr',
@@ -2533,28 +2533,28 @@ const REGRESSIONS = [
     search: "      handover = { source, position: el.currentTime || 0, wasPlaying: !el.paused, open: true };\n" +
            "      el.pause();\n      el.removeAttribute('src');\n      el.load();",
     replacement: "      el.pause();",
-    expected: 'Genau ein Abspieler laeuft — 0.17.1'
+    expected: 'Genau ein Abspieler laeuft'
   },
   {
     nr: '351', name: 'Die uebernommene Stelle wird nicht gesetzt',
     file: 'public/app.js',
     search: "        videoPlayer.currentTime = handover.position;\n",
     replacement: "",
-    expected: 'Genau ein Abspieler laeuft — 0.17.1'
+    expected: 'Genau ein Abspieler laeuft'
   },
   {
     nr: '352', name: 'Der Rueckweg beim Schliessen faellt weg',
     file: 'public/app.js',
     search: "    hold();\n    restore();\n    shown?.(null);\n    lightboxOpen = false;",
     replacement: "    halteAn();\n    shown?.(null);\n    lightboxOpen = false;",
-    expected: 'Genau ein Abspieler laeuft — 0.17.1'
+    expected: 'Genau ein Abspieler laeuft'
   },
   {
     nr: '353', name: 'Die geloeschte Quelle wandert wieder zurueck',
     file: 'public/app.js',
     search: "    if (handover && imageSource(removed, '') === handover.source) handover = null;\n",
     replacement: "",
-    expected: 'Genau ein Abspieler laeuft — 0.17.1'
+    expected: 'Genau ein Abspieler laeuft'
   },
 
   /* ---- Der Deckel, die Reihen, die Klammer und die Glocke ---- */
@@ -2563,21 +2563,21 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".mrow.session { display: grid; grid-template-columns: minmax(0, 1fr) auto;",
     replacement: ".mrow.sitz { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;",
-    expected: 'Die Zeitangaben stehen untereinander — 0.17.1'
+    expected: 'Die Zeitangaben stehen untereinander'
   },
   {
     nr: '355', name: 'Die Liste fordert wieder so viele Zeilen, wie sie hat',
     file: 'public/style.css',
     search: ".manage-list { flex: 0 1 auto; min-height: 0; max-height: 27.95rem;",
     replacement: ".manage-list { flex: 0 1 auto; min-height: 0; max-height: none;",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '356', name: 'Das Sicherheitsprotokoll fordert wieder alle seine Zeilen',
     file: 'public/style.css',
     search: ".log-list { flex: 0 1 auto; min-height: 0; max-height: 35rem;\n",
     replacement: ".log-list { flex: 0 1 auto; min-height: 0; max-height: none;\n",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '357', name: 'Auf dem Telefon deckelt nichts mehr am Fenster',
@@ -2585,7 +2585,7 @@ const REGRESSIONS = [
     search: "  .manage-list, .log-list, .test-scroll, .atext, #ex-part-list {\n" +
            "    flex: 0 1 auto; max-height: 62vh; max-height: 62dvh; }",
     replacement: "",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '363', name: 'Die Begruendung zum fehlenden Adressfeld steht wieder in der Karte',
@@ -2599,7 +2599,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "          a.textContent = r.count > 1 ? `⌀ ${average} (${r.count})` : `⌀ ${average}`;",
     replacement: "          a.textContent = `⌀ ${schnitt} (${r.count})`;",
-    expected: 'Die Klammer steht erst ab zwei Stimmen — 0.17.2'
+    expected: 'Die Klammer steht erst ab zwei Stimmen'
   },
   {
     nr: '365', name: 'Die Glocke meldet wieder die eigenen Kommentare',
@@ -2636,21 +2636,21 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "grid-auto-flow: dense; gap: 18px; margin-top: 6px; }",
     replacement: "grid-auto-flow: dense; gap: 18px; margin-top: 6px; align-items: start; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '370', name: 'Die Liste fordert wieder zwoelf Zeilen',
     file: 'public/style.css',
     search: ".manage-list { flex: 0 1 auto; min-height: 0; max-height: 27.95rem;\n",
     replacement: ".manage-list { flex: 0 1 auto; min-height: 0; max-height: 33.5rem;\n",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '371', name: 'Das Sicherheitsprotokoll deckelt wieder bei zehn Zeilen',
     file: 'public/style.css',
     search: ".log-list { flex: 0 1 auto; min-height: 0; max-height: 35rem;",
     replacement: ".log-list { flex: 0 1 auto; min-height: 0; max-height: 23.3rem;",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '372', name: 'Die Karte bekommt ihre Passwortzeile zurueck',
@@ -2669,8 +2669,8 @@ const REGRESSIONS = [
   {
     nr: '374', name: 'Der Knopf heisst wieder „Mailzugang speichern"',
     file: 'public/app.js',
-    search: "id=\"mail-setup\">${tH('card.mailAccount')} ${\n            mailStatus.configured ? tH('card.change') : tH('card.setUp')}</button>",
-    replacement: "id=\"mail-setup\">${tH('card.mailAccount')} speichern</button>",
+    search: "id=\"mail-setup\">${\n            mailStatus.configured ? tH('card.mailChange') : tH('card.mailSetUp')}</button>",
+    replacement: "id=\"mail-setup\">Mailzugang speichern</button>",
     expected: 'Die Karte „Mailversand“'
   },
   {
@@ -2678,21 +2678,21 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "      hint.textContent = v && v.hint ? v.hint : '';",
     replacement: "      hinweis.textContent = mailstand.hinweis || '';",
-    expected: 'Der Dialog „Mailzugang einrichten“ — 0.17.3'
+    expected: 'Der Dialog „Mailzugang einrichten“'
   },
   {
     nr: '376', name: 'Die gelesene Zeile steht auch bei „Eigener Server"',
     file: 'public/app.js',
     search: "      fixedField.hidden = !v || own;",
     replacement: "      fixedField.hidden = !v;",
-    expected: 'Der Dialog „Mailzugang einrichten“ — 0.17.3'
+    expected: 'Der Dialog „Mailzugang einrichten“'
   },
   {
     nr: '377', name: 'Der Dialog kuerzt die zweite Bestaetigung ab',
     file: 'public/app.js',
     search: "      if (!await secondConfirm('mail', null, t('card.saveMailAccount'),\n        t('card.mailServerHint'))) return;\n",
     replacement: "",
-    expected: 'Der Dialog „Mailzugang einrichten“ — 0.17.3'
+    expected: 'Der Dialog „Mailzugang einrichten“'
   },
   {
     nr: '378', name: 'Die Anbieterliste kommt wieder ohne Hinweise und feste Werte',
@@ -2706,14 +2706,14 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".mail-hint { margin: -7px 0 0; }",
     replacement: ".mail-hint { margin: 0; }",
-    expected: 'Der Dialog „Mailzugang einrichten“ — 0.17.3'
+    expected: 'Der Dialog „Mailzugang einrichten“'
   },
   {
     nr: '380', name: 'Die Felder im Dialog tragen wieder ihren zweiten Abstand',
     file: 'public/style.css',
     search: ".mail-dialog .field { margin-bottom: 0; }",
     replacement: ".mail-dialog .field { margin-bottom: 14px; }",
-    expected: 'Der Dialog „Mailzugang einrichten“ — 0.17.3'
+    expected: 'Der Dialog „Mailzugang einrichten“'
   },
   {
     nr: '381', name: 'Die Zeilen der Rechnung ruecken wieder auseinander',
@@ -2741,36 +2741,35 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  const filtersSet = filterNumber();\n  if (filtersSet) {",
     replacement: "  const filtersSet = filterNumber();\n  if (true) {",
-    expected: 'Der Ruecksetzer fuer die Filterleiste — 0.17.3'
+    expected: 'Der Ruecksetzer fuer die Filterleiste'
   },
   {
     nr: '385', name: 'Der Filterruecksetzer nennt seine Zahl nicht mehr',
     file: 'public/app.js',
     search: "    bBack.textContent = t('list.resetFilters', { filtersSet: filtersSet });",
     replacement: "    bZurueck.textContent = 'Filter zurücksetzen';",
-    expected: 'Der Ruecksetzer fuer die Filterleiste — 0.17.3'
+    expected: 'Der Ruecksetzer fuer die Filterleiste'
   },
   {
     nr: '386', name: 'Der Filterruecksetzer raeumt die Sortierung mit',
     file: 'public/app.js',
-    search: "      state.filters = filterNormal({ sort: state.filters.sort });",
-    replacement: "      state.filters = filterNormal({});",
-    expected: 'Der Ruecksetzer fuer die Filterleiste — 0.17.3'
+    search: "  state.filters = filterNormal({ sort: state.filters.sort });",
+    replacement: "  state.filters = filterNormal({});",
+    expected: 'Der Ruecksetzer fuer die Filterleiste'
   },
   {
     nr: '387', name: 'Der Filterruecksetzer raeumt die Suche mit',
     file: 'public/app.js',
-    search: "      redraw();\n    };\n    right5.appendChild(bBack);",
-    replacement: "      const qf = document.getElementById('q'); if (qf) qf.value = '';\n" +
-            "      redraw();\n    };\n    rechts5.appendChild(bZurueck);",
-    expected: 'Der Ruecksetzer fuer die Filterleiste — 0.17.3'
+    search: "  state.filters = filterNormal({ sort: state.filters.sort });\n",
+    replacement: "  state.filters = filterNormal({ sort: state.filters.sort });\n  const qf = document.getElementById('q'); if (qf) qf.value = '';\n",
+    expected: 'Der Ruecksetzer fuer die Filterleiste'
   },
   {
     nr: '388', name: 'Der Filterruecksetzer steht nicht mehr am rechten Rand',
     file: 'public/style.css',
     search: ".frow-right-wide { margin-left: auto; }",
     replacement: ".frow-right-wide { margin-right: 0; }",
-    expected: 'Der Ruecksetzer fuer die Filterleiste — 0.17.3'
+    expected: 'Der Ruecksetzer fuer die Filterleiste'
   },
 
   /* ---- Fordern und nutzen ---- */
@@ -2779,35 +2778,35 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".manage-list > .hint { min-height: 5.59rem; padding: 0 9px; }",
     replacement: ".manage-list > .hint { min-height: 2.795rem; padding: 0 9px; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '392', name: 'Das leere Protokoll wird wieder eine Zeile hoch',
     file: 'public/style.css',
     search: ".log-list > .hint { min-height: 4.666rem; padding: 0 2px; grid-column: 1 / -1; }",
     replacement: ".log-list > .hint { min-height: 2.333rem; padding: 0 2px; grid-column: 1 / -1; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '393', name: 'Die leere Meldung traegt die Vorgabemarge wieder mit',
     file: 'public/style.css',
     search: "  display: flex; align-items: center; margin: 0; }\n.manage-list > .hint {",
     replacement: "  display: flex; align-items: center; }\n.manage-list > .hint {",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '390', name: 'Die Liste im Fenster bekommt den Deckel wieder',
     file: 'public/style.css',
     search: ".modal .manage-list { max-height: none; }",
     replacement: ".modal .manage-list { max-height: 27.95rem; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '391', name: 'Die Liste haengt wieder am Schluesselwort',
     file: 'public/style.css',
     search: ".manage-list { flex: 0 1 auto; min-height: 0; max-height: 27.95rem;",
     replacement: ".manage-list { flex: 1 1 27.95rem; min-height: 0; max-height: max-content;",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
 
   /* ---- Die Hoehe ohne Schluesselwort, das Raster der Liste ---- */
@@ -2816,43 +2815,43 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  display: grid; grid-template-columns: 128px 1fr 1fr auto auto; align-content: start; }",
     replacement: "  grid-template-columns: 128px 1fr 1fr auto auto; align-content: start; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '395', name: 'Die Zeile wird wieder ein eigener Kasten',
     file: 'public/style.css',
     search: ".log-row { display: contents; }",
     replacement: ".log-row { display: block; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '396', name: 'Die Felder richten sich wieder an der Schriftlinie aus',
     file: 'public/style.css',
-    search: "  font-size: .86rem; align-self: end; }",
-    replacement: "  font-size: .86rem; align-self: baseline; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    search: "  font-size: .86rem; align-self: stretch; display: flex; align-items: center; }",
+    replacement: "  font-size: .86rem; align-self: baseline; display: flex; align-items: center; }",
+    expected: 'So hoch wie der Inhalt'
   },
   {
     nr: '397', name: 'Auf dem Telefon bleibt die Liste ein Raster',
     file: 'public/style.css',
     search: "  .log-list { display: block; }\n  .log-row { display: grid;",
     replacement: "  .log-row { display: grid;",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
 
   /* ---- Die Suche wird nachvollziehbar ---- */
   {
     nr: '398', name: 'Der Trefferkontext faellt ganz aus der Antwort',
     file: 'server.js',
-    search: "    if (term) it.foundAt = hits.get(it.id);",
-    replacement: "    if (false) it.fundstelle = fundstellen.get(it.id);",
+    search: "    if (hits) it.foundAt = hits.get(it.id);",
+    replacement: "",
     expected: 'Der Trefferkontext an der Antwort'
   },
   {
     nr: '399', name: 'Der Trefferkontext steht auch ohne Suche in der Antwort',
     file: 'server.js',
-    search: "    if (term) it.foundAt = hits.get(it.id);",
-    replacement: "    it.fundstelle = fundstellen.get(it.id) || null;",
+    search: "    if (hits) it.foundAt = hits.get(it.id);",
+    replacement: "    it.foundAt = hits?.get(it.id) || null;",
     expected: 'Der Trefferkontext an der Antwort'
   },
   {
@@ -2888,16 +2887,16 @@ const REGRESSIONS = [
   {
     nr: '404', name: 'Die Zahl der weiteren Stellen ist immer null',
     file: 'server.js',
-    search: "    others: hit.length - 1",
-    replacement: "    weitere: 0",
+    search: "      others: new Set(list.flatMap(sourcesOf)).size - 1",
+    replacement: "      others: 0",
     expected: 'Der Trefferkontext an der Antwort'
   },
   {
     /* Dann steht der Titel zuerst, den die Kachel ohnehin zeigt. */
     nr: '405', name: 'Die Folge der Quellen kehrt sich um',
     file: 'server.js',
-    search: "  const hit = FULLTEXT_SOURCES.filter(q => r['f_' + q.key] != null);",
-    replacement: "  const getroffen = [...FULLTEXT_SOURCES].reverse().filter(q => r['f_' + q.schluessel] != null);",
+    search: "  const sourcesOf = (r) => FULLTEXT_SOURCES.filter(",
+    replacement: "  const sourcesOf = (r) => [...FULLTEXT_SOURCES].reverse().filter(",
     expected: 'Der Trefferkontext an der Antwort'
   },
   {
@@ -2975,8 +2974,8 @@ const REGRESSIONS = [
     /* Als Muster gelesen findet ein eingegebener Punkt jedes Zeichen. */
     nr: '416', name: 'Der Begriff wird als Muster gelesen',
     file: 'public/app.js',
-    search: "    const i = flat.indexOf(b, at);",
-    replacement: "    const i = flat.slice(at).search(new RegExp(b, 'i')) < 0 ? -1 : at + flat.slice(at).search(new RegExp(b, 'i'));",
+    search: "      const k = flat.indexOf(word, at);",
+    replacement: "      const m = flat.slice(at).search(new RegExp(word, 'i')), k = m < 0 ? -1 : at + m;",
     expected: 'Die Hervorhebung in der Uebersicht'
   },
   {
@@ -3079,7 +3078,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "#msessions { max-height: 48.37rem; }",
     replacement: "#msessions-ohne-deckel { max-height: 27.95rem; }",
-    expected: 'So hoch wie der Inhalt — 0.17.5'
+    expected: 'So hoch wie der Inhalt'
   },
 
   /* ---- Die Bildablage ---- */
@@ -3195,8 +3194,8 @@ const REGRESSIONS = [
   {
     nr: '445', name: 'Der Ausschnitt geht nicht in die Exportdatei',
     file: 'server.js',
-    search: "        const z = { mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,\n                    zoom: p.zoom, kind: p.kind };",
-    replacement: "        const z = { mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,\n                    art: p.art };",
+    search: "        const z = { id: p.id, mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,\n                    zoom: p.zoom, kind: p.kind };",
+    replacement: "        const z = { id: p.id, mime_type: p.mime_type, focus_x: p.focus_x, focus_y: p.focus_y,\n                    art: p.art };",
     expected: 'Fokuspunkt der Vorschau'
   },
   {
@@ -3210,18 +3209,18 @@ const REGRESSIONS = [
     /* Derselbe Suchtext wie 233; geprueft wird hier die Exportdatei. */
     nr: '448', name: 'Die Formatnummer bleibt bei 15, obwohl das Faelligkeitsdatum mitgeht',
     file: 'server.js',
-    search: "const EXCHANGE_FORMAT = 23;",
+    search: "const EXCHANGE_FORMAT = 24;",
     replacement: "const EXCHANGE_FORMAT = 15;",
-    expected: 'Die Exportdatei'
+    expected: 'Der Rueckfall der Namen'
   },
 
   /* ---- Die Bildablage in der Oberflaeche ---- */
   {
-    nr: '449', name: 'Der Zoom kommt nicht in den Zuschnitt (bis 0.19.4: nicht an die Kachel)',
+    nr: '449', name: 'Der Zoom kommt nicht in den Zuschnitt',
     file: 'batchrun.js',
     search: "                               zoom: Number(z.zoom) });",
     replacement: "                               zoom: 100 });",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '450', name: 'Der Schieber fuer die Weite steht nicht mehr im Betrachter',
@@ -3249,7 +3248,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".card:hover .card-img img { transform: scale(1.02); }",
     replacement: ".card:hover .card-img img { transform: scale(calc(var(--zoom, 1) * 1.02)); }",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '454', name: 'Der Knopf der Umstellung fragt kein Passwort',
@@ -3318,39 +3317,39 @@ const REGRESSIONS = [
     expected: 'Die Bildablage: PNG kommt herein, WebP geht in die Tabelle'
   },
   {
-    nr: '464', name: 'Der Zuschnitt verliert eine seiner beiden Achsen (bis 0.19.4: transform-origin)',
+    nr: '464', name: 'Der Zuschnitt verliert eine seiner beiden Achsen',
     file: 'images.js',
     search: "  return { links: fx / 100 * (width - tight), top: fy / 100 * (height - tight), edge: tight };",
     replacement: "  return { links: fx / 100 * (breite - eng), top: 0, kante: eng };",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '465', name: 'Der Zuschnitt sitzt in der Mitte statt auf dem Fokuspunkt',
     file: 'images.js',
     search: "  const k = cropSpecBox(width, height, cropSpec.fx, cropSpec.fy, cropSpec.zoom);",
     replacement: "  const k = cropSpecBox(breite, hoehe, 50, 50, zuschnitt.zoom);",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '466', name: 'Der Dialog liegt wieder unter dem Vollbild',
     file: 'public/style.css',
     search: "  --z-dialog: 100;",
     replacement: "  --z-dialog: 60;",
-    expected: 'Die Stapelordnung — 0.19.1'
+    expected: 'Die Stapelordnung'
   },
   {
     nr: '467', name: 'Der Dialog traegt seine Stufe wieder als Zahl in der Regel',
     file: 'public/style.css',
     search: "padding: 22px; z-index: var(--z-dialog);",
     replacement: "padding: 22px; z-index: 60;",
-    expected: 'Die Stapelordnung — 0.19.1'
+    expected: 'Die Stapelordnung'
   },
   {
     nr: '468', name: 'Die Meldung liegt unter dem Dialog',
     file: 'public/style.css',
     search: "  --z-toast: 120;",
     replacement: "  --z-toast: 95;",
-    expected: 'Die Stapelordnung — 0.19.1'
+    expected: 'Die Stapelordnung'
   },
   {
     nr: '469', name: 'Die Bildablage faellt aus der Kartentabelle',
@@ -3394,14 +3393,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "sharp.concurrency(Math.max(1, Math.floor(os.cpus().length / 2)));",
     replacement: "",
-    expected: 'Die Threadzahl von sharp — 0.19.1'
+    expected: 'Die Threadzahl von sharp'
   },
   {
     nr: '475', name: 'Die Threadzahl von sharp ist die volle Kernzahl',
     file: 'server.js',
     search: "Math.max(1, Math.floor(os.cpus().length / 2))",
     replacement: "os.cpus().length",
-    expected: 'Die Threadzahl von sharp — 0.19.1'
+    expected: 'Die Threadzahl von sharp'
   },
   {
     nr: '477', name: 'Die docker-compose.yml steht nicht mehr in der .gitignore',
@@ -3413,8 +3412,8 @@ const REGRESSIONS = [
   {
     nr: '478', name: 'Die README nennt den Pflichtschritt zur Compose-Datei nicht mehr',
     file: 'README-de.md',
-    search: "**Der Schritt `cp docker-compose.example.yml docker-compose.yml` ist Pflicht.**",
-    replacement: "",
+    search: "cp docker-compose.example.yml docker-compose.yml && cp .env.example .env",
+    replacement: "cp .env.example .env",
     expected: 'Die Compose-Datei wird nicht ueberschrieben'
   },
   {
@@ -3483,9 +3482,9 @@ const REGRESSIONS = [
   {
     nr: '487', name: 'Die Uebersetzung der alten Abschnittsadressen kommt zurueck',
     file: 'public/app.js',
-    search: "  const desired = fromAddress;",
-    replacement: "  const gewuenscht = { anlage: 'installation', instanz: 'installation' }[ausDerAdresse] || ausDerAdresse;",
-    expected: 'Der fuenfte Abschnitt heisst „Installation" — 0.17.1, 0.19.1 und 0.19.2'
+    search: "  const desired = (SYS_PATTERN.exec(location.hash || '') || [])[1] || '';",
+    replacement: "  const raw = (SYS_PATTERN.exec(location.hash || '') || [])[1] || '', desired = { anlage: 'installation', instanz: 'installation' }[raw] || raw;",
+    expected: 'Der fuenfte Abschnitt heisst „Installation"'
   },
 
   {
@@ -3520,7 +3519,7 @@ const REGRESSIONS = [
        auch in der dritten Schleife. */
     search: "    status.done++;\n    report(status);\n    await new Promise(r => setTimeout(r, 30));",
     replacement: "    stand.done++;\n    await new Promise(r => setTimeout(r, 30));",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '492', name: 'Der Haupt-Thread hoert die Meldungen des Threads nicht mehr',
@@ -3534,21 +3533,21 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  const w = new Worker(BATCHRUN, { workerData: { task, rows, store } });",
     replacement: "  const w = new Worker(BESTANDSLAUF, { workerData: { aufgabe, zeilen, schluessel: keyHex } });",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '494', name: 'SIGTERM kuerzt die WAL, waehrend der Thread noch schreibt',
     file: 'server.js',
     search: "    for (const w of batchThreads) { try { w.terminate(); } catch {} }",
     replacement: "    // die Threads laufen weiter",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '495', name: 'Ein Fehler im Thread laesst den Lauf auf „laeuft" stehen',
     file: 'server.js',
     search: "    if (batchStates[task]) batchStates[task].running = false;",
     replacement: "    if (false) batchStates[aufgabe].laeuft = false;",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '496', name: 'Der Fingerprint kennt die Datei des Threads nicht',
@@ -3562,14 +3561,14 @@ const REGRESSIONS = [
     file: 'batchrun.js',
     search: "sharp.concurrency(Math.max(1, Math.floor(os.cpus().length / 2)));",
     replacement: "// sharp nimmt sich, was es will",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '498', name: 'Der Schluesselhinweis wiederholt sich in jedem Thread',
     file: 'keys.js',
     search: "function warnKeyBesideData() {\n  if (!isMainThread) return;",
     replacement: "function warnKeyBesideData() {",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
 
   /* ---- Die Uebersicht fragt einmal und holt nur, was sie zeigt ---- */
@@ -3578,28 +3577,28 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  JOIN item_tags it ON it.tag_id = t.id ORDER BY it.item_id, t.name COLLATE NOCASE`);",
     replacement: "  JOIN item_tags it ON it.tag_id = t.id ORDER BY it.item_id`);",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
   {
     nr: '500', name: 'Die gebuendelten Testtage verlieren ihre zweite Ordnung',
     file: 'server.js',
     search: "  'SELECT item_id, id, day, rating, user_id FROM test_days ORDER BY item_id, day DESC, id DESC');",
     replacement: "  'SELECT item_id, id, day, rating, user_id FROM test_days ORDER BY item_id');",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
   {
     nr: '501', name: 'Die Linkzahl fehlt ganz, wo kein Link ist',
     file: 'server.js',
     search: "    it.linkCount = linkCountPer.get(it.id) || 0;",
     replacement: "    it.linkCount = linkCountPer.get(it.id);",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
   {
     nr: '502', name: 'Die gebuendelte Schlagwortabfrage liest eine Spalte mehr',
     file: 'server.js',
     search: "const qAllTags = db.prepare(`SELECT it.item_id, ${TAG_COLUMNS} FROM tags t",
     replacement: "const qAllTags = db.prepare(`SELECT it.item_id, t.id, t.name, t.created_at FROM tags t",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
   {
     /* Bei 400 Eintraegen sind das 1200 Einzelabfragen. */
@@ -3607,14 +3606,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "    if (timeline) it.testDays = testDaysPer.get(it.id) || [];",
     replacement: "    if (timeline) it.testDays = qTestDays(it.id, req.user.id, karte);",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
   {
     nr: '504', name: 'Die Schlagwortabfrage liest wieder alle Spalten',
     file: 'server.js',
     search: "const TAG_COLUMNS = 't.id, t.name';",
     replacement: "const TAG_COLUMNS = 't.*';",
-    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe — 0.19.3'
+    expected: 'Die Uebersicht fragt einmal — und Kachel und Eintrag sagen dasselbe'
   },
 
   /* ---- Das Wort „Instanz" im Bildschirmtext ---- */
@@ -3623,7 +3622,7 @@ const REGRESSIONS = [
     file: 'public/languages/de.json',
     search: "\"card.emailOptionalMore\": \"Ohne Mailzugang zeigt Kriterion",
     replacement: "\"card.emailOptionalMore\": \"Ohne Mailzugang zeigt die Instanz",
-    expected: '„Instanz" steht in keinem Bildschirmtext mehr — 0.19.1 und 0.19.3'
+    expected: '„Instanz" steht in keinem Bildschirmtext mehr'
   },
 
   /* ---- Die Ableitung folgt der Anzeige ---- */
@@ -3635,63 +3634,63 @@ const REGRESSIONS = [
     file: 'images.js',
     search: "  thumb:  { short: 512,  long: 1280, q: 82, crops: true  },",
     replacement: "  thumb:  { kurz: 400,  lang: 1280, q: 82, schneidet: true  },",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '507', name: 'Der Deckel auf der langen Kante faellt weg',
     file: 'images.js',
     search: "long: 1280, q: 82, crops: true  }",
     replacement: "lang: 99999, q: 82, schneidet: true  }",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '508', name: 'medium bekommt dieselbe Kiste wie thumb',
     file: 'images.js',
     search: "  medium: { short: 1600, long: 1600, q: 78, crops: false }",
     replacement: "  medium: { kurz: 512, lang: 1280, q: 78, schneidet: false }",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '509', name: 'Der EXIF-Vermerk zaehlt bei der Kante nicht mehr mit',
     file: 'images.js',
     search: "  const rotated = m && m.orientation >= 5;",
     replacement: "  const gedreht = false;",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '510', name: 'Der Kopf wird nicht gelesen -- die Kiste liegt immer quer',
     file: 'images.js',
     search: "  const landscape = size ? isLandscape(size) : true;",
     replacement: "  const quer = true;",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '511', name: 'Die Faelligkeit wird wieder an der Zielkante erkannt',
     file: 'images.js',
     search: "  return size.width !== size.height;",
     replacement: "  return masse.width !== masse.height || masse.width !== VARIANTS.thumb.kurz;",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '512', name: 'Ein unlesbarer thumb bleibt liegen',
     file: 'images.js',
     search: "  catch { return true; }",
     replacement: "  catch { return false; }",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '513', name: 'Der Lauf erneuert jede Zeile, nicht nur die faelligen',
     file: 'batchrun.js',
     search: "        if (await isUncropped(z.thumb)) {",
     replacement: "        if (true) {",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '514', name: 'Der Lauf schreibt auch, wenn die Ableitung leer zurueckkommt',
     file: 'batchrun.js',
     search: "  if (!v.thumb) return null;",
     replacement: "  if (!v.thumb) v.thumb = null;",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     /* Wie 491, eine Schleife weiter. */
@@ -3699,7 +3698,7 @@ const REGRESSIONS = [
     file: 'batchrun.js',
     search: "    status.done++;\n    report(status);\n    // 30 ms Pause je Zeile",
     replacement: "    status.done++;\n    // 30 ms Pause je Zeile",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '516', name: 'Das Nachziehen gibt seine Seiten nicht frei',
@@ -3713,14 +3712,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (!open.length) return refreshTiles();",
     replacement: "  if (!open.length) return maintainStorage();",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '518', name: 'Die Auswahl der faelligen Zeilen verengt sich auf ein Wort',
     file: 'server.js',
     search: "const qTileRows = db.prepare('SELECT id FROM photos');",
     replacement: "const qTileRows = db.prepare(\"SELECT id FROM photos WHERE kind IS 'image'\");",
-    expected: 'Der Bestandslauf faehrt in einem eigenen Thread — 0.19.3'
+    expected: 'Der Bestandslauf faehrt in einem eigenen Thread'
   },
   {
     nr: '519', name: 'Die Fortschrittszeile des Nachziehens faellt aus der Karte',
@@ -3741,7 +3740,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  { field: 'geometry', id: 'thumbs-running',",
     replacement: "  { feld: 'gibtsnicht', id: 'gibtsnicht',",
-    expected: 'Die Ableitung folgt der Anzeige — 0.19.4'
+    expected: 'Die Ableitung folgt der Anzeige'
   },
   {
     nr: '522', name: 'Die Karte nennt wieder 400 px, ohne die Kante zu sagen',
@@ -3757,28 +3756,28 @@ const REGRESSIONS = [
     file: 'images.js',
     search: "  thumb:  { short: 512,  long: 1280, q: 82, crops: true  },",
     replacement: "  thumb:  { kurz: 512,  lang: 1280, q: 82, schneidet: false },",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '524', name: 'medium wird mitgeschnitten',
     file: 'images.js',
     search: "  medium: { short: 1600, long: 1600, q: 78, crops: false }",
     replacement: "  medium: { kurz: 1600, lang: 1600, q: 78, schneidet: true }",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '525', name: 'Der Zuschnitt rechnet in den gespeicherten statt in den gedrehten Massen',
     file: 'images.js',
     search: "  const { width, height } = rotatedSize(size);",
     replacement: "  const breite = masse.width, hoehe = masse.height;",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '526', name: 'Die Zuschnittkiste wird nicht gegen den Rand geklammert',
     file: 'images.js',
     search: "  return { left:  Math.max(0, Math.min(width - edge, Math.round(k.links))),\n           top:   Math.max(0, Math.min(height  - edge, Math.round(k.top))),",
     replacement: "  return { left:  Math.round(k.links) + 1,\n           top:   Math.round(k.top) + 1,",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     /* Ohne `withoutEnlargement` wird ein Ausschnitt unter der Zielkante auf
@@ -3787,91 +3786,91 @@ const REGRESSIONS = [
     file: 'images.js',
     search: "withoutEnlargement: true })",
     replacement: "withoutEnlargement: false })",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '528', name: 'Beim Hochladen wird die Kachel nicht zugeschnitten',
     file: 'server.js',
     search: "      const v = await makeVariants(f.buffer, DEFAULT_CROP);",
     replacement: "      const v = await makeVariants(f.buffer);",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '529', name: 'Beim Einspielen wird die Kachel nicht zugeschnitten',
     file: 'server.js',
     search: "      const v = template ? await makeVariants(template, crop) : { thumb: null, medium: null };",
     replacement: "      const v = vorlage ? await makeVariants(vorlage) : { thumb: null, medium: null };",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '530', name: 'Der Bestandslauf erneuert ohne Zuschnitt',
     file: 'batchrun.js',
     search: "  const v = await makeVariants(source, cropFrom(z));",
     replacement: "  const v = await makeVariants(vorlage);",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '531', name: 'Die Videozeile erzeugt aus der Videodatei statt aus ihrem Standbild',
     file: 'batchrun.js',
     search: "const sourceFrom = (z) => (isPlayedRow(z) ? z.medium : z.data);",
     replacement: "const sourceFrom = (z) => z.data;",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '532', name: 'Der Thread kennt die Aufgabe zuschnitt nicht',
     file: 'batchrun.js',
     search: "  else if (workerData.task === 'crop') await refreshOneTile(workerData.rows);\n",
     replacement: "",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '533', name: 'Das Ergebnis der einzelnen Zeile wird nicht gemeldet',
     file: 'batchrun.js',
     search: "  parentPort.postMessage({ kind: 'refreshed', id, ok });",
     replacement: "",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '534', name: 'Das Speichern des Ausschnitts erzeugt die Kachel nicht neu',
     file: 'server.js',
     search: "  refreshTile(req.params.id, () => res.json(detail(p.item_id, req.user.id, localeOf(req))));",
     replacement: "  res.json(detail(p.item_id, req.user.id, localeOf(req)));",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '535', name: 'Die Antwort kommt, bevor die Kachel steht',
     file: 'server.js',
     search: "  const clock = setTimeout(once, REFRESH_MS);",
     replacement: "  const uhr = setTimeout(einmal, 0);",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '536', name: 'Die Fassung faellt aus der Fotoabfrage',
     file: 'server.js',
     search: "const PHOTO_VERSION = 'length(thumb) AS thumbLength';",
     replacement: "const PHOTO_VERSION = 'NULL AS thumbLength';",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '537', name: 'Die Bildadresse traegt die Fassung nicht mehr',
     file: 'public/app.js',
     search: "  const version = filesize === 'thumb' && Number.isFinite(f) ? `&v=${f}` : '';",
     replacement: "  const fassung = '';",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '538', name: 'Der Zuschnitt im Browser kommt zurueck -- es wird zweimal geschnitten',
     file: 'public/style.css',
     search: ".thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }",
     replacement: ".thumb img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; transform: scale(var(--zoom, 1)); }",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '539', name: 'Die Rechnung im Browser laeuft der im Server davon',
     file: 'public/app.js',
     search: "  const eng = side * 100 / zoom;          // was sie beim eingestellten Zoom zeigt",
     replacement: "  const eng = side;                       // was sie beim eingestellten Zoom zeigt",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '540', name: 'Die Fortschrittszeile kennt nur eine Richtung',
@@ -3887,21 +3886,21 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    // Nach einem await kann die Ansicht schon gewechselt haben.\n    if (!box || !here()) return;\n",
     replacement: "    // Nach einem await kann die Ansicht schon gewechselt haben.\n",
-    expected: 'Die Ansicht kann fort sein — 0.19.6'
+    expected: 'Die Ansicht kann fort sein'
   },
   {
     nr: '542', name: 'Der Betrachter fragt nicht, ob seine Ansicht noch steht',
     file: 'public/app.js',
     search: "    if (!v || !here()) return;\n    // #viewer bleibt dasselbe Element; die Handler des Ausschnittmodus loeschen.",
     replacement: "    // #viewer bleibt dasselbe Element; die Handler des Ausschnittmodus loeschen.",
-    expected: 'Die Ansicht kann fort sein — 0.19.6'
+    expected: 'Die Ansicht kann fort sein'
   },
   {
     nr: '543', name: 'Der Bilderstreifen zeichnet ueberhaupt keine Kacheln mehr',
     file: 'public/app.js',
     search: "    drawPhotoPick();\n    item.photos.forEach((p, i) => {",
     replacement: "    drawPhotoPick();\n    [].forEach((p, i) => {",
-    expected: 'Die Ansicht kann fort sein — 0.19.6'
+    expected: 'Die Ansicht kann fort sein'
   },
 
   /* ---- Alte Sicherungen aufraeumen ---- */
@@ -4007,18 +4006,15 @@ const REGRESSIONS = [
   {
     nr: '557', name: 'Das Aufraeumen laeuft ohne zweite Bestaetigung',
     file: 'server.js',
-    search: "app.post('/api/backup/cleanup', ownerOnly,\n" +
-           "         secondConfirmNeeded('backup'), (req, res) => {",
-    replacement: "app.post('/api/backup/cleanup', ownerOnly, (req, res) => {",
+    search: "app.post('/api/backup/cleanup', ownerOnly,\n         secondConfirmNeeded('backup'), async (req, res, next) => {",
+    replacement: "app.post('/api/backup/cleanup', ownerOnly, async (req, res, next) => {",
     expected: 'Alte Sicherungen aufraeumen: der echte Ordner'
   },
   {
     nr: '558', name: 'Ein gewoehnlicher Admin darf alte Sicherungen entfernen',
     file: 'server.js',
-    search: "app.post('/api/backup/cleanup', ownerOnly,\n" +
-           "         secondConfirmNeeded('backup'), (req, res) => {",
-    replacement: "app.post('/api/backup/cleanup', adminOnly,\n" +
-            "         secondConfirmNeeded('backup'), (req, res) => {",
+    search: "app.post('/api/backup/cleanup', ownerOnly,\n         secondConfirmNeeded('backup'), async (req, res, next) => {",
+    replacement: "app.post('/api/backup/cleanup', adminOnly,\n         secondConfirmNeeded('backup'), async (req, res, next) => {",
     expected: 'Alte Sicherungen aufraeumen: der echte Ordner'
   },
   {
@@ -4106,35 +4102,35 @@ const REGRESSIONS = [
     file: 'server.js',
     search: '   GROUP BY r.item_id, r.criterion_id, c.weight, c.phase`);',
     replacement: '   GROUP BY r.item_id, r.criterion_id, c.weight`);',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '571', name: 'Der Gesamtschnitt des Eintrags kennt die Phase nicht mehr',
     file: 'server.js',
     search: '   GROUP BY r.criterion_id, c.weight, c.phase`);',
     replacement: '   GROUP BY r.criterion_id, c.weight`);',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '572', name: 'potenzialRating faellt aus der Uebersicht',
     file: 'server.js',
     search: '    it.potentialRating = totalAverage(boxes.before);',
     replacement: '    it.potenzialRating = null;',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '573', name: 'Der Rechenweg des Potenzials faellt aus der Antwort',
     file: 'server.js',
     search: '  it.potentialCalc = { ...potentialCalc, result: it.potentialRating };',
     replacement: '  void potenzialRechenweg;',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '574', name: 'Die Sternzeilen des Details tragen ihre Phase nicht mehr',
     file: 'server.js',
     search: '    SELECT c.id AS criterion_id, c.name, c.weight, c.phase, COALESCE(r.value, 0) AS value',
     replacement: '    SELECT c.id AS criterion_id, c.name, c.weight, COALESCE(r.value, 0) AS value',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     /* Ein Kriterium mit ungueltiger Phase steht in keinem Kasten, und seine
@@ -4143,42 +4139,42 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (!PHASES.includes(phase))",
     replacement: "  if (false)",
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '576', name: 'PUT /api/criteria/:id uebergeht die Phase stillschweigend',
     file: 'server.js',
     search: "  if (req.body.phase !== undefined)",
     replacement: "  if (false)",
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '577', name: 'Der Export nennt die Kaesten nicht mehr',
     file: 'server.js',
     search: "  for (const c of critRows) if (c.phase !== 'after') criteriaPhase[c.name] = c.phase;",
     replacement: '  void criteriaPhase;',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '578', name: 'Der Import spielt ueber die Kaesten hinweg ein',
     file: 'server.js',
     search: '  if (conflicts.length) {',
     replacement: '  if (false) {',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '579', name: 'GET /api/criteria liefert die Phase nicht mehr',
     file: 'server.js',
     search: '  SELECT c.id, c.name, c.language, c.sort_order, c.weight, c.phase, c.created_at,',
     replacement: '  SELECT c.id, c.name, c.language, c.sort_order, c.weight, c.created_at,',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '582', name: 'Die Sternkaesten speichern ihren Einklappzustand wieder',
     file: 'server.js',
     search: "const CLOSED_BLOCKS = ALL_BLOCKS.filter(k => !BLOCKS_ALWAYS_OPEN.includes(k));",
     replacement: "const CLOSED_BLOCKS = ALL_BLOCKS;",
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
 
   /* ---- Die Sternzeile ---- */
@@ -4187,29 +4183,29 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  z.className = 'rreset' + (value > 0 ? '' : ' blank');",
     replacement: "  z.className = 'rzurueck'; if (!(value > 0)) z.hidden = true;",
-    expected: "Die Sternzeile — 0.22.0"
+    expected: "Die Sternzeile"
   },
   {
     /* Sternreihen ohne Ruecksetzer: die Testtage und jede Lesestelle. */
     nr: '584', name: 'Das × steht auch an einer Sternreihe ohne Ruecksetzer',
     file: 'public/app.js',
-    search: "  w.addEventListener('click', e => { if (e.target.dataset.v) onPick(+e.target.dataset.v); });\n  return w;\n}",
-    replacement: "  w.addEventListener('click', e => { if (e.target.dataset.v) onPick(+e.target.dataset.v); });\n  w.appendChild(zuruecksetzKnopf(value, () => onPick(0)));\n  return w;\n}",
-    expected: "Die Sternzeile — 0.22.0"
+    search: "    if (next >= 1 && next <= 5 && next !== at) onPick(at = next);\n  });\n  return w;\n}",
+    replacement: "    if (next >= 1 && next <= 5 && next !== at) onPick(at = next);\n  });\n  if (label === t('entry.grade')) w.appendChild(resetButton(value, () => onPick(0)));\n  return w;\n}",
+    expected: "Die Sternzeile"
   },
   {
     nr: '585', name: 'Die leere Durchschnittszelle zeigt wieder gar nichts',
     file: 'public/app.js',
     search: "          a.textContent = '–';\n          a.title = t('entry.notRatedYet');",
     replacement: "          a.textContent = '';",
-    expected: 'Die Sternzeile — 0.21.0'
+    expected: 'Die Sternzeile: Ruecksetzer'
   },
   {
     nr: '586', name: 'Die Durchschnittsspalte verliert ihre Mindestbreite wieder',
     file: 'public/style.css',
     search: '  min-width: calc(4.34rem + 9px);\n  display: flex; align-items: center; justify-content: flex-end;',
     replacement: '  display: flex; align-items: center; justify-content: flex-end;',
-    expected: 'Die Sternzeile — 0.21.0'
+    expected: 'Die Sternzeile: Ruecksetzer'
   },
 
   /* ---- Die Oberflaeche der beiden Kaesten ---- */
@@ -4218,70 +4214,70 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  side: ['potenzial', 'bewertung', 'kategorie', 'tags'],",
     replacement: "  side: ['bewertung', 'potenzial', 'kategorie', 'tags'],",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '588', name: 'Der Zeichner zeigt in beiden Kaesten alle Zeilen',
     file: 'public/app.js',
     search: '    const rows = item.ratings.filter(r => r.phase === boxId.phase);',
     replacement: '    const zeilen = item.ratings;',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '589', name: 'Die Sternkaesten folgen wieder der gespeicherten Einstellung',
     file: 'public/app.js',
     search: '    const afterState = BLOCKS_ALWAYS_OPEN.includes(name);',
     replacement: '    const afterState = false;',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '590', name: 'Bewertungssterne an einem ungetesteten Eintrag bleiben zugeklappt',
     file: 'public/app.js',
     search: "  return !item.tested && !hasStars(item, 'after');",
     replacement: '  return !item.tested;',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '591', name: 'Ein Klick auf den Kastenkopf speichert wieder',
     file: 'public/app.js',
     search: '        if (GLANCE.has(name)) GLANCE.delete(name); else GLANCE.add(name);',
     replacement: "        BLOECKE.zu = zu ? BLOECKE.zu.filter(k => k !== name) : [...BLOECKE.zu, name];\n        saveBlocks();",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '592', name: 'Der Schalter „Getestet" leert den Blick nicht mehr',
     file: 'public/app.js',
     search: '      GLANCE.clear();\n      drawSwitches(); drawTestDays(); drawRatings();',
     replacement: '      drawSwitches(); drawTestDays(); drawRatings();',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '593', name: 'Der Blick ueberlebt den Wechsel des Eintrags',
     file: 'public/app.js',
     search: "  GLANCE.clear();\n  JUMPED.clear();\n  /* Suchbegriff aus der Adresse oder aus state.search; danach sind beide gleich. */",
     replacement: "  JUMPED.clear();\n  /* Suchbegriff aus der Adresse oder aus state.search; danach sind beide gleich. */",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '594', name: 'Die Kachel zeigt an einer Idee wieder die Bewertung',
     file: 'public/app.js',
     search: "  const value = potential ? it.potentialRating : it.avgRating;",
     replacement: '  const wert = it.avgRating;',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '595', name: 'Das Potenzial traegt auf der Kachel wieder den Stern',
     file: 'public/app.js',
     search: "  const char = potential ? '◆' : '★';",
     replacement: "  const zeichen = '★';",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '596', name: 'Eintraege ohne Potenzialzahl stehen in einer Richtung vorn',
     file: 'public/app.js',
     search: "      case 'potential_asc':  return (a.potentialRating ?? 99) - (b.potentialRating ?? 99);",
     replacement: "      case 'potential_asc':  return (a.potenzialRating ?? 0) - (b.potenzialRating ?? 0);",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '597', name: 'Die zweite Kriterienkarte filtert nicht nach Phase',
@@ -4290,28 +4286,28 @@ const REGRESSIONS = [
       "  return namesFrom(fetched, 'crits').filter(c => c.phase === phase);\n}",
     replacement: "function critRows(fetched, phase) {\n" +
       "  return namesFrom(fetched, 'crits');\n}",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '598', name: 'Die zweite Kriterienkarte legt im falschen Kasten an',
     file: 'public/app.js',
     search: "      try { await api('POST', '/api/criteria', { name, phase }); critField.value = '';",
     replacement: "      try { await api('POST', '/api/criteria', { name }); critField.value = '';",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '599', name: 'Der eigene Schnitt im Vergleich mischt die Kaesten',
     file: 'public/app.js',
     search: "      if (r.phase !== phase) continue;",
     replacement: "      if (false) continue;",
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
   {
     nr: '600', name: 'Der Blockkopf traegt das Wort aus dem Quelltext',
     file: 'public/app.js',
     search: "<div class=\"block-head\"><span class=\"label\">${esc(V.potential)}</span>",
     replacement: '<div class="block-head"><span class="label">Potenzial</span>',
-    expected: 'Zwei Kaesten in der Oberflaeche — 0.21.0'
+    expected: 'Zwei Kaesten in der Oberflaeche'
   },
 
   {
@@ -4329,7 +4325,7 @@ const REGRESSIONS = [
            '         c.weight, c.phase\n',
     replacement: '  SELECT r.item_id, r.criterion_id, AVG(r.value * 1.0) AS average, COUNT(*) AS count,\n' +
             '         c.weight\n',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     nr: '603', name: 'Die Abfrage des Eintrags waehlt die Phase nicht mehr aus',
@@ -4338,7 +4334,7 @@ const REGRESSIONS = [
            '         c.weight, c.phase\n',
     replacement: '  SELECT r.criterion_id, AVG(r.value * 1.0) AS average, COUNT(*) AS count,\n' +
             '         c.weight\n',
-    expected: 'Zwei Kaesten, zwei Durchschnitte — 0.21.0'
+    expected: 'Zwei Kaesten, zwei Durchschnitte'
   },
   {
     /* Beide Blicke fallen weg: ueber die Befehlszeile und ueber die Ports. */
@@ -4354,7 +4350,7 @@ const REGRESSIONS = [
     file: 'counterproof.js',
     search: "    const script = parts.find(t => /(^|\\/)(server\\.js|testbench\\.js|test\\/[a-z0-9_]+\\.js)$/.test(t));",
     replacement: "    const script = parts.find(t => /(^|\\/)(server|pruefung)\\.js$/.test(t));",
-    expected: 'Der Waechter erkennt den Prueflauf — 0.30.0'
+    expected: 'Der Waechter erkennt den Prueflauf'
   },
 
   /* ---- Die Sortierung gibt den Status vor ---- */
@@ -4363,7 +4359,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  const status = statusEffective(f);",
     replacement: "  const status = f.tested;",
-    expected: 'Die Sortierung gibt den Status vor — 0.21.1'
+    expected: 'Die Sortierung gibt den Status vor'
   },
   {
     nr: '613', name: 'Die Ableitung wird mitgespeichert',
@@ -4371,14 +4367,14 @@ const REGRESSIONS = [
     search: "  const applySort = () => { f.sort = picked.base.key + (picked.asc ? '_asc' : '_desc'); redraw(); };",
     replacement: "  const applySort = () => { f.sort = picked.base.key + (picked.asc ? '_asc' : '_desc');\n" +
             "    f.tested = statusOutSort(f.sort) || f.tested; redraw(); };",
-    expected: 'Die Sortierung gibt den Status vor — 0.21.1'
+    expected: 'Die Sortierung gibt den Status vor'
   },
   {
     nr: '614', name: 'Der Wechsel der Sortierung zeichnet nur noch die Liste',
     file: 'public/app.js',
     search: "  const applySort = () => { f.sort = picked.base.key + (picked.asc ? '_asc' : '_desc'); redraw(); };",
     replacement: "  const applySort = () => { f.sort = picked.base.key + (picked.asc ? '_asc' : '_desc'); saveFilters(); drawBody(); };",
-    expected: 'Die Sortierung gibt den Status vor — 0.21.1'
+    expected: 'Die Sortierung gibt den Status vor'
   },
 
   /* ---- Der Pruefstand ueber sich selbst ---- */
@@ -4402,42 +4398,42 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: ".masthead.scrolled { box-shadow: var(--sh-sm); }",
     replacement: ".masthead.scrolled { box-shadow: var(--sh-sm); backdrop-filter: blur(10px); }",
-    expected: 'Kein Milchglas im Stilblatt — 0.22.0'
+    expected: 'Kein Milchglas im Stilblatt'
   },
   {
     nr: '625', name: 'Die Glocke sagt wieder „Blick"',
     file: 'public/app.js',
     search: "    : t('list.noNews'));",
     replacement: "    : 'Nichts Neues seit deinem letzten Blick');",
-    expected: 'Der Bildschirmtext-Waechter — 0.22.0'
+    expected: 'Der Bildschirmtext-Waechter'
   },
   {
     nr: '626', name: 'Die Servermeldung zur Phase eines Kriteriums sagt wieder „Kasten"',
     file: 'public/languages/de.json',
     search: "\"server.criterionEitherOr\": \"Ein Kriterium gehört entweder zu „{potential}“ oder zu „{ratingOne}“.\",",
     replacement: "\"server.criterionEitherOr\": \"Der Kasten muss „{potential}“ oder „{ratingOne}“ sein.\",",
-    expected: 'Der Bildschirmtext-Waechter — 0.22.0'
+    expected: 'Der Bildschirmtext-Waechter'
   },
   {
     nr: '627', name: 'Das Beenden der anderen Sitzungen fragt wieder ueber confirm()',
     file: 'public/app.js',
     search: "      if (!await confirmBox(t('card.endSessionsAsk'), t('card.thisSessionStays'), t('card.end'), 'accent')) return;",
     replacement: "      if (!confirm(t('card.endSessionsAsk'))) return;",
-    expected: 'Keine Browserfenster mehr — 0.22.0'
+    expected: 'Keine Browserfenster mehr'
   },
   {
     nr: '628', name: 'Ein Server-Befehl steht wieder im Fliesstext der Karte Mein Konto',
     file: 'public/languages/de.json',
     search: "\"card.forgotPasswordHint\": \"Das Passwort eines Benutzers auf dem Server zurücksetzen:\",",
     replacement: "\"card.forgotPasswordHint\": \"Das Passwort eines Benutzers mit docker compose exec kriterion node usertool.js password <name> zurücksetzen.\",",
-    expected: 'Server-Befehle nur im Kasten — 0.22.0'
+    expected: 'Server-Befehle nur im Kasten'
   },
   {
     nr: '629', name: 'Ein fuenfter Kasten „Auf dem Server" kommt an die Karte Sicherung',
     file: 'public/app.js',
     search: "        <div id=\"backup-box\"></div>\n      </div>`;",
     replacement: "        <div id=\"backup-box\"></div>\n        ${serverKasten('Die Sicherung von Hand:', 'docker compose exec kriterion node sicherung.js')}\n      </div>`;",
-    expected: 'Server-Befehle nur im Kasten — 0.22.0'
+    expected: 'Server-Befehle nur im Kasten'
   },
   {
     // Mit prompt() stuende das fremde Passwort im Klartext.
@@ -4445,14 +4441,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "          const fresh = await newPasswordDialog(t('card.setPasswordFor', { username: z.username }),",
     replacement: "          const neu = prompt(t('card.setPasswordFor', { username: z.username }),",
-    expected: 'Keine Browserfenster mehr — 0.22.0'
+    expected: 'Keine Browserfenster mehr'
   },
   {
     nr: '631', name: 'Der Bildstreifen laesst eine ungueltige Stufe durch',
     file: 'server.js',
     search: "  strip:       { list: STRIP_LEVELS,       cast: Number, fallback: 80,",
     replacement: "  strip:       { list: [...STRIP_LEVELS, 90], cast: Number, fallback: 80,",
-    expected: 'Die Einstellung streifen — 0.22.0'
+    expected: 'Die Einstellung streifen'
   },
   {
     // Dreizehn statt vierzehn Woerter in der Vorgabe.
@@ -4467,56 +4463,56 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "      const zz = document.createElement('span');\n      zz.className = 'rreset-cell';\n      zz.appendChild(back);\n      row.append(zz);",
     replacement: "      acts.appendChild(zurueck);",
-    expected: 'Die Sternzeile — 0.22.0'
+    expected: 'Die Sternzeile'
   },
   {
     nr: '634', name: 'Rueckgaengig schreibt die Null statt des alten Werts',
     file: 'public/app.js',
     search: "        toast(t('entry.starsRemoved', { name: r.name }), false, { text: t('entry.undo'), tu: () => set(old) });",
     replacement: "        toast(t('entry.starsRemoved', { name: r.name }), false, { text: t('entry.undo'), tu: () => set(0) });",
-    expected: 'Die Sternzeile — 0.22.0'
+    expected: 'Die Sternzeile'
   },
   {
     nr: '635', name: 'Die Zelle des Ruecksetzknopfs verliert ihren Abstand',
     file: 'public/style.css',
     search: ".rrow .rreset-cell { display: flex; align-items: center; justify-content: flex-end; padding-left: 12px; }",
     replacement: ".rrow .rzz { display: flex; align-items: center; justify-content: flex-end; padding-left: 4px; }",
-    expected: 'Die Sternzeile — 0.22.0'
+    expected: 'Die Sternzeile'
   },
   {
     nr: '636', name: 'Die Tagzeile bleibt bei greifendem Tagfilter zugeklappt',
     file: 'public/app.js',
     search: "  const tagsOpen = tagsPossible;",
     replacement: "  const tagsOpen = tagsPossible && f.tagIds.length === 0;",
-    expected: 'Die Tagzeile steht offen — 0.30.0'
+    expected: 'Die Tagzeile steht offen'
   },
   {
     nr: '637', name: 'filterNumber() zaehlt die Tags hinter dem Umschalter nicht mehr',
     file: 'public/app.js',
     search: "  n += f.tagIds.length;",
     replacement: "  n += 0;",
-    expected: 'Der Umschalter der Tagzeile — 0.24.0'
+    expected: 'Der Umschalter der Tagzeile'
   },
   {
     nr: '658', name: 'Die Tagzeile sagt dem Raster nicht mehr, dass sie die Tagzeile ist',
     file: 'public/app.js',
     search: "    r3.classList.add('frow-tags');",
     replacement: "    r3.classList.add('frow-tagzeile');",
-    expected: 'Die Tagzeile steht offen — 0.30.0'
+    expected: 'Die Tagzeile steht offen'
   },
   {
     nr: '659', name: 'Die Tagzeile wird zugeklappt gebaut statt weggelassen',
     file: 'public/app.js',
     search: "  if (tagsOpen) {\n    const r3 = row(t('list.tags'));",
     replacement: "  if (true) {\n    const r3 = row(t('list.tags'));",
-    expected: 'Der Umschalter der Tagzeile — 0.24.0'
+    expected: 'Der Umschalter der Tagzeile'
   },
   {
     nr: '660', name: 'Der Umschalter steht auch da, wenn kein Tag dahinter ist',
     file: 'public/app.js',
     search: "  const tagsPossible = filterTags.length > 0 || f.tagIds.length > 0;",
     replacement: "  const tagsMoeglich = true;",
-    expected: 'Der Umschalter der Tagzeile — 0.24.0'
+    expected: 'Der Umschalter der Tagzeile'
   },
   {
     nr: '675', name: 'Eine Servermeldung steht wieder als Satz im Quelltext',
@@ -4544,105 +4540,105 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "mail.setTranslator(t);",
     replacement: "void mail.setTranslator;",
-    expected: 'Die Serverseite spricht aus der Datei — 0.24.0'
+    expected: 'Die Serverseite spricht aus der Datei'
   },
   {
     nr: '681', name: 'auth.js bekommt den Uebersetzer nicht mehr gereicht',
     file: 'server.js',
     search: "auth.setTranslator((req, key, values) => t(localeOf(req), key, values));",
     replacement: "void auth.setTranslator;",
-    expected: 'Die Serverseite spricht aus der Datei — 0.24.0'
+    expected: 'Die Serverseite spricht aus der Datei'
   },
   {
     nr: '682', name: 'Die Vokabelvorgaben stehen wieder im Quelltext',
     file: 'server.js',
     search: "const vocabularyDefault = (locale) => Object.fromEntries(\n  Object.entries(textsOf(locale || languageDefault()))",
     replacement: "const VOKABULAR_VORGABE = { sacheEinzahl: 'Eintrag' };\nconst vocabularyDefault = (locale) => Object.fromEntries(\n  Object.entries(textsOf(locale || languageDefault()))",
-    expected: 'Die Serverseite spricht aus der Datei — 0.24.0'
+    expected: 'Die Serverseite spricht aus der Datei'
   },
   {
     nr: '683', name: 'Der Betreff eines Briefes verliert seinen Platzhalter',
     file: 'public/languages/de.json',
     search: "  \"mail.invite.subject\": \"Dein Account für „{instanceTitle}“\",",
     replacement: "  \"mail.invite.subject\": \"Dein Account\",",
-    expected: 'Die Serverseite spricht aus der Datei — 0.24.0'
+    expected: 'Die Serverseite spricht aus der Datei'
   },
   {
     nr: '684', name: 'Die Testmail traegt ploetzlich einen Link',
     file: 'public/languages/de.json',
     search: "das ist die Testmail aus „{instanceTitle}“.",
     replacement: 'das ist die Testmail aus „{instanceTitle}“: {link}',
-    expected: 'Die Serverseite spricht aus der Datei — 0.24.0'
+    expected: 'Die Serverseite spricht aus der Datei'
   },
   {
     nr: '665', name: 'Die Sprachdatei verliert ihren Kopf _locale',
     file: 'public/languages/de.json',
     search: '  "_locale": "de-DE",',
     replacement: '  "_hinweis": "de-DE",',
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '666', name: 'Ein Wert der Sprachdatei traegt eine spitze Klammer',
     file: 'public/languages/de.json',
     search: "\"server.errorUnknown\": \"Unbekannter Fehler.\"",
     replacement: "\"server.errorUnknown\": \"<b>Unbekannter Fehler.</b>\"",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '667', name: 'tH() maskiert die eingesetzten Werte nicht mehr',
     file: 'public/app.js',
     search: "    return mask ? esc(value) : value;",
     replacement: "    return value;",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '668', name: 'Ein unbekannter Platzhalter verschwindet still',
     file: 'public/app.js',
     search: "    if (value === undefined) return whole;",
     replacement: "    if (wert === undefined) return '';",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '669', name: 'Die Mehrzahl waehlt wieder ueber n === 1',
     file: 'public/app.js',
     search: "  return PLURAL.select(values.n) === 'one' ? raw.one : raw.other;",
     replacement: "  return werte.n === 1 ? roh.one : roh.other;",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '670', name: 'Der Rueckfall auf Deutsch faellt weg',
     file: 'public/app.js',
     search: "  const raw = TEXTS[key] !== undefined ? TEXTS[key] : TEXTS_FALLBACK[key];",
     replacement: "  const raw = TEXTS[key];",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '671', name: 'boot() haelt bei fehlender Sprachdatei nicht an',
     file: 'public/app.js',
     search: "    app.textContent = 'Die Sprachdatei fehlt.';\n    return;",
     replacement: "    app.textContent = 'Die Sprachdatei fehlt.';",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '672', name: 'Der Server stirbt wieder an einer fehlenden Pflichtdatei',
     file: 'server.js',
     search: "if (!LANGUAGES[LANGUAGE_FALLBACK]) console.error(",
     replacement: "if (!LANGUAGES[LANGUAGE_FALLBACK]) throw new Error('Pflichtdatei fehlt'); if (false) console.error(",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '673', name: 'api() traegt seinen Rueckfallsatz wieder im Quelltext',
     file: 'public/app.js',
-    search: "    let m = t('error.serverStatus', { status: res.status });",
-    replacement: "    let m = `Der Server meldet einen Fehler (${res.status}).`;",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    search: "proxyAnswer(status) || t('error.serverStatus', { status });",
+    replacement: "proxyAnswer(status) || `Der Server meldet einen Fehler (${status}).`;",
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '674', name: 'Der Fehler-Handler traegt seinen Satz wieder im Quelltext',
     file: 'server.js',
     search: "  if (rank >= 500) return res.status(500).json({ error: t(locale, 'server.error') });",
     replacement: "  if (rang >= 500) return res.status(500).json({ error: 'Auf dem Server ist ein Fehler aufgetreten.' });",
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     /* Allgemeine Randfarbe: 1,02 : 1 gegen den hellen Grund. */
@@ -4650,7 +4646,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  --timeline-line: var(--line-hover);",
     replacement: "  --timeline-line: var(--line-2);",
-    expected: 'Die Zeitleiste im hellen Schema — 0.24.0'
+    expected: 'Die Zeitleiste im hellen Schema'
   },
   {
     /* --faint: 3,46 : 1 bei 0,63 rem Festbreite; --faint ist nie tragender Text. */
@@ -4658,49 +4654,49 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  --timeline-year: var(--muted);",
     replacement: "  --timeline-year: var(--faint);",
-    expected: 'Die Zeitleiste im hellen Schema — 0.24.0'
+    expected: 'Die Zeitleiste im hellen Schema'
   },
   {
     nr: '663', name: 'Das dunkle Schema bekommt einen anderen Wert fuer die Zeitleiste',
     file: 'public/style.css',
     search: "  --timeline-mid: var(--line);\n  --timeline-year: var(--faint);",
     replacement: "  --timeline-mid: var(--line-hover);\n  --timeline-year: var(--faint);",
-    expected: 'Die Zeitleiste im hellen Schema — 0.24.0'
+    expected: 'Die Zeitleiste im hellen Schema'
   },
   {
     nr: '664', name: 'Die Hilfslinie liest die allgemeine Randfarbe statt ihrer eigenen',
     file: 'public/style.css',
     search: ".timeline-line { position: absolute; left: 0; right: 0; height: 1px; background: var(--timeline-line); }",
     replacement: ".timeline-line { position: absolute; left: 0; right: 0; height: 1px; background: var(--line-2); }",
-    expected: 'Die Zeitleiste im hellen Schema — 0.24.0'
+    expected: 'Die Zeitleiste im hellen Schema'
   },
   {
     nr: '638', name: 'Der Knopf „Eintrag löschen" steht wieder fuer jede Rolle',
     file: 'public/app.js',
     search: "    ${item.mine === true || ADMIN\n      ? `<div class=\"danger-row\">",
     replacement: "    ${true\n      ? `<div class=\"danger-row\">",
-    expected: 'Die Rollenweichen — 0.22.0'
+    expected: 'Die Rollenweichen'
   },
   {
     nr: '639', name: 'Der Klartextschluessel steht wieder vor dem Admin',
     file: 'public/app.js',
     search: "          : (OWNER\n            ? `<div class=\"warn-box\" style=\"margin-top:14px\">${tH('card.keyBesideHint')}",
     replacement: "          : (ADMIN\n            ? `<div class=\"warn-box\" style=\"margin-top:14px\">${tH('card.keyBesideHint')}",
-    expected: 'Die Rollenweichen — 0.22.0'
+    expected: 'Die Rollenweichen'
   },
   {
     nr: '640', name: "Benutzer sehen die Karte „Kategorien“ wieder",
     file: 'public/app.js',
     search: "  { key: 'categories',   section: 'inventory', visible: () => ADMIN,",
     replacement: "  { key: 'categories',   section: 'inventory', visible: () => true,",
-    expected: 'Die Rollenweichen — 0.22.0'
+    expected: 'Die Rollenweichen'
   },
   {
     nr: '641', name: 'Abbrechen im Loeschfenster fuer einen Benutzer bricht nicht ab',
     file: 'public/app.js',
-    search: "    bd.querySelector('[data-no]').onclick = () => done(null);\n    bd.querySelector('[data-yes]').onclick = take;\n    bd.onclick = e => { if (fromBackdrop(e, bd)) done(null); };\n    const onKey = e => { if (e.key === 'Escape') done(null); };",
-    replacement: "    bd.querySelector('[data-no]').onclick = nimm;\n    bd.querySelector('[data-yes]').onclick = nimm;\n    bd.onclick = e => { if (fromBackdrop(e, bd)) done(null); };\n    const onKey = e => { if (e.key === 'Escape') done(null); };",
-    expected: 'Keine Browserfenster mehr — 0.22.0'
+    search: "    bd.querySelector('[data-no]').onclick = () => done(null);\n    bd.querySelector('[data-yes]').onclick = take;",
+    replacement: "    bd.querySelector('[data-no]').onclick = take;\n    bd.querySelector('[data-yes]').onclick = take;",
+    expected: 'Keine Browserfenster mehr'
   },
   /* ---- Gesten, Kopfzahl, Bewertungskasten ---- */
   {
@@ -4708,98 +4704,98 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "const HANDLE = 12;",
     replacement: "const GRIFF = 0;",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '643', name: 'Die Kante gewinnt wieder gegen die Ecke',
     file: 'public/app.js',
     search: "  if (n && w) return 'links-oben';",
     replacement: "  if (n) return 'oben';\n  if (n && w) return 'links-oben';",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '644', name: 'Die Greifzone wird am kleinen Rahmen nicht mehr gedeckelt',
     file: 'public/app.js',
     search: "  const g = Math.min(handle, edge / 4);",
     replacement: "  const g = griff;",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '645', name: 'Das Schieben aendert die Weite wieder mit',
     file: 'public/app.js',
     search: "      setState(user.crate.links + (p.x - user.p0.x), user.crate.top + (p.y - user.p0.y));",
     replacement: "      setBox(zug.kiste.kante * 0.9,\n        () => ({ l: zug.kiste.links + (p.x - zug.p0.x), o: zug.kiste.top + (p.y - zug.p0.y) }));",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '646', name: 'Die feste Ecke wandert wieder mit der Rastung',
     file: 'public/app.js',
     search: "      const { l, o } = situation(narrow);\n      setState(l, o);",
     replacement: "      const { l, o } = lage(k);\n      setState(l, o);",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '647', name: 'Die Kante verschiebt den Mittelpunkt wieder',
     file: 'public/app.js',
     search: "          (e) => ({ l: right - e, o: centerY - e / 2 }), Math.min(right, aroundCenter(centerY, f.height)));",
     replacement: "          (e) => ({ l: rechts - e, o: k.oben }), Math.min(rechts, umMitte(mitteY, f.hoehe)));",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '648', name: 'Ein Griff ohne Weg setzt wieder den Punkt',
     file: 'public/app.js',
     search: "      if (prev.gesture !== 'neu') return;\n      outPoint(e);",
     replacement: "      outPoint(e);",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '649', name: 'Der Zeiger sagt wieder nicht, was geschehen wird',
     file: 'public/app.js',
     search: "      const kl = HANDLE_CURSORS[gesture];\n      if (kl) v.classList.add(kl);",
     replacement: "      const kl = null;\n      if (kl) v.classList.add(kl);",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '650', name: 'Der Finger bekommt die acht Griffe doch',
     file: 'public/app.js',
     search: "      if (e.pointerType === 'touch' && gesture !== 'neu') gesture = 'schieben';",
     replacement: "      if (false && e.pointerType === 'touch' && geste !== 'neu') geste = 'schieben';",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: '651', name: 'Die Kopfzahl steht wieder zweimal da',
     file: 'public/app.js',
     search: "    case 'potenzial': return item.potentialRating ? '' : t('list.notEstimatedYet');",
     replacement: "    case 'potenzial': return item.potenzialRating\n      ? '⌀ ' + zahl(item.potenzialRating, 1) : t('list.notEstimatedYet');",
-    expected: 'Die beiden Sternkaesten — 0.21.0'
+    expected: 'Die beiden Sternkaesten'
   },
   {
     nr: '652', name: 'Der Bewertungskasten steht wieder an jeder Idee',
     file: 'public/app.js',
     search: "  return name === 'bewertung' && !item.tested && !hasStars(item, 'after');",
     replacement: "  return false && name === 'bewertung' && !item.tested && !hasStars(item, 'after');",
-    expected: 'Die beiden Sternkaesten — 0.21.0'
+    expected: 'Die beiden Sternkaesten'
   },
   {
     nr: '653', name: 'Der Server nimmt die Bewertung am ungetesteten Eintrag wieder an',
     file: 'server.js',
-    search: "    if (crit && crit.phase === 'after' && entry && !entry.tested)",
-    replacement: "    if (false && krit && krit.phase === 'after' && eintrag && !eintrag.tested)",
-    expected: 'Rechte und Sichtbarkeit'
+    search: "  if (v > 0 && crit.phase === 'after' && !entry.tested)",
+    replacement: "  if (false && crit.phase === 'after' && !entry.tested)",
+    expected: 'Rechte an Testtagen und Bewertungen'
   },
   {
     nr: '654', name: 'Die Kopfzahl sagt nicht mehr, wessen Zahl sie ist',
     file: 'public/app.js',
     search: "        b.title = t('entry.avgAllHint');",
     replacement: "        b.title = 'Wie diese Zahl zustande kommt';",
-    expected: 'Die beiden Sternkaesten — 0.21.0'
+    expected: 'Die beiden Sternkaesten'
   },
   {
     nr: '655', name: 'Die Rastung springt wieder ueber den Deckel',
     file: 'public/app.js',
     search: "      if (narrow > up + 1e-9 && zoom < 400) {",
     replacement: "      if (false && eng > hoch + 1e-9 && zoom < 400) {",
-    expected: 'Die fuenf Gesten am Ausschnitt — 0.22.1'
+    expected: 'Die fuenf Gesten am Ausschnitt'
   },
   {
     nr: 'W2', name: 'Eine Portbasis liegt wieder auf der gesperrten 4045',
@@ -4844,49 +4840,49 @@ const REGRESSIONS = [
     nr: '685', name: 'Eine zweite Sprachdatei traegt andere Schluessel',
     file: 'package.json',
     copy: 'public/languages/en.json',
-    expected: 'Die sieben Waechter der Sprachdatei — 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '686', name: 'Ein Schluessel der Sprachdatei heisst anders als im Code',
     file: 'public/languages/de.json',
     search: '"list.open": "\u00d6ffnen",',
     replacement: '"liste.oeffnen2": "\u00d6ffnen",',
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '687', name: 'Ein Platzhalter heisst beinahe wie ein Vokabelwort',
     file: 'public/languages/de.json',
     search: "\"list.foundIn\": \"Gefunden in: {source}\",",
     replacement: '"list.foundIn": "Gefunden in: {sache}",',
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '688', name: 'Einer Mehrzahlform fehlt die Einzahl',
     file: 'public/languages/de.json',
     search: "\"list.commentCount\": {\n    \"one\": \"{n} Kommentar\",\n    \"other\": \"{n} Kommentare\"\n  },",
     replacement: '"list.commentCount": {\n    "other": "{n} Kommentare"\n  },',
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '689', name: 'Eine Mehrzahl waehlt ihre Form wieder ueber `=== 1 ?`',
     file: 'public/app.js',
     search: "const vThing = (n) => counted(n, V.entryOne, V.entryMany);",
     replacement: 'const vThing = (n) => (n === 1 ? V.entryOne : V.entryMany);',
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '690', name: 'Ein deutscher Satz bleibt wieder in app.js stehen',
     file: 'public/app.js',
     search: "      button.textContent = t('entry.showLess');",
     replacement: "      knopf.textContent = 'Weniger anzeigen, bitte sehr';",
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '691', name: 'Die Sprachdatei nennt eine Locale, die Intl nicht kennt',
     file: 'public/languages/de.json',
     search: "\"_locale\": \"de-DE\",",
     replacement: "\"_locale\": \"xx-XX\",",
-    expected: 'Die sieben Waechter der Sprachdatei \u2014 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '692', name: 'Ein Schluessel der Liste fehlt und steht als \u27e6\u2026\u27e7 am Bildschirm',
@@ -4942,8 +4938,8 @@ const REGRESSIONS = [
   {
     nr: '699', name: 'Ein Schluessel bekommt eine angehaengte Ziffer',
     file: 'public/languages/de.json',
-    search: '"card.mailAccount":',
-    replacement: '"card.mailAccount2":',
+    search: '"card.mailChange":',
+    replacement: '"card.mailChange2":',
     expected: 'Der Quelltext spricht Englisch — die sechs Waechter'
   },
 
@@ -4953,14 +4949,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: 'idx = [...tile.parentElement.children].indexOf(tile);',
     replacement: 'idx = [...t.parentElement.children].indexOf(tile);',
-    expected: 'Der Sprachhelfer und die Ladung — 0.24.0'
+    expected: 'Der Sprachhelfer und die Ladung'
   },
   {
     nr: '701', name: 'Der zugeklappte Linkblock behaelt seine Stellung am Ende',
     file: 'public/app.js',
     search: '    box.scrollTop = 0;',
     replacement: '    box.scrollTop = 1;',
-    expected: 'Zugeklappt heisst: die ersten Zeilen — 0.24.1'
+    expected: 'Zugeklappt heisst: die ersten Zeilen'
   },
 
   /* ---- Gespeicherte Formen ---- */
@@ -4969,35 +4965,35 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "    } catch (e) {\n      languageSkip(file, `it cannot be read (${e.message})`);\n      continue;\n    }",
     replacement: "    } catch (e) { throw e; }",
-    expected: 'Die Fremddatei und der Dateiname — 0.24.3'
+    expected: 'Die Fremddatei und der Dateiname'
   },
   {
     nr: '711', name: 'Eine unbrauchbare _locale nimmt den Server wieder mit',
     file: 'server.js',
     search: "    try { new Intl.PluralRules(texts._locale); }\n    catch {\n      languageSkip(file, `Intl does not know the locale \"${texts._locale}\"`);\n      continue;\n    }",
     replacement: "    new Intl.PluralRules(texts._locale);",
-    expected: 'Die Fremddatei und der Dateiname — 0.24.3'
+    expected: 'Die Fremddatei und der Dateiname'
   },
   {
     nr: '712', name: 'Der Dateiname wird nicht mehr geprueft',
     file: 'server.js',
     search: "    if (!LANGUAGE_NAME.test(code)) {",
     replacement: "    if (false) {",
-    expected: 'Die Fremddatei und der Dateiname — 0.24.3'
+    expected: 'Die Fremddatei und der Dateiname'
   },
   {
     nr: '713', name: 'Die uebergangene Datei wird nicht mehr genannt',
     file: 'server.js',
     search: "const languageSkip = (file, why) => console.error(\n  `[languages] ${file} does not count as a language: ${why}`);",
     replacement: "const languageSkip = (file, why) => file && why;",
-    expected: 'Die Fremddatei und der Dateiname — 0.24.3'
+    expected: 'Die Fremddatei und der Dateiname'
   },
   {
     nr: '714', name: 'Ein Benutzer darf wieder jede Sprache setzen, auch eine gesperrte',
     file: 'server.js',
     search: "    if (!languagePool().includes(wanted))",
     replacement: "    if (!LANGUAGES[wanted])",
-    expected: 'Der Vorrat der Sprachen — 0.24.3'
+    expected: 'Der Vorrat der Sprachen'
   },
   {
     /* Die Klemme steht an zwei Stellen, daher zwei Rueckbauten. */
@@ -5005,35 +5001,35 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (!set.includes(std)) set.push(std);",
     replacement: "  if (false) set.push(std);",
-    expected: 'Der Vorrat der Sprachen — 0.24.3'
+    expected: 'Der Vorrat der Sprachen'
   },
   {
     nr: '733', name: 'Die Vorgabesprache faellt beim LESEN aus dem Vorrat',
     file: 'server.js',
     search: "  return pool.includes(std) ? pool : [std, ...pool];",
     replacement: "  return pool;",
-    expected: 'Der Vorrat der Sprachen — 0.24.3'
+    expected: 'Der Vorrat der Sprachen'
   },
   {
     nr: '716', name: 'Ohne Sprachangabe meint der Schreibweg wieder die Sprache des Lesers',
     file: 'server.js',
     search: "  if (wanted === undefined) return rowLanguage;",
     replacement: "  if (wanted === undefined) return localeOf(req);",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '717', name: 'Die Grundzeile haengt wieder an der Vorgabesprache',
     file: 'server.js',
     search: "  if (language === rowLanguage) return true;",
     replacement: "  if (language === languageDefault()) return true;",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '718', name: 'Die Namenstabelle haengt nicht mehr an ihrer Grundzeile',
     file: 'schema.js',
     search: "CREATE TABLE IF NOT EXISTS criterion_names (\n  criterion_id INTEGER NOT NULL REFERENCES rating_criteria(id) ON DELETE CASCADE,",
     replacement: "CREATE TABLE IF NOT EXISTS criterion_names (\n  criterion_id INTEGER NOT NULL,",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     /* Nicht die Tabelle entfernen: die Abfrage scheitert dann beim Vorbereiten,
@@ -5042,21 +5038,21 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "const categoryNames = (locale) => nameTable(qCategoryBase().all(), qCategoryNamesAll.all(), locale);",
     replacement: "const categoryNames = () => new Map();",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '731', name: 'Der Export nimmt die Sprachfassungen der Namen nicht mit',
     file: 'server.js',
     search: "           criteriaNames: exchangeCriterionNames(),\n           criteriaLanguages: exchangeCriterionLanguages(),\n           categoryNames: exchangeCategoryNames(),\n           categoryLanguages: exchangeCategoryLanguages(), items };",
     replacement: "           items };",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '732', name: 'Der Import legt die Sprachfassungen nicht wieder hinein',
     file: 'server.js',
     search: "      [iCritNameAdd, critByName, payload.criteriaNames],",
     replacement: "      [iCritNameAdd, critByName, null],",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   /* ---- Sprachpillen der Namenskarten ---- */
   {
@@ -5064,21 +5060,21 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  ...(isAdmin(req)\n    ? { categoryNames: categoryNamesAll(), criterionNames: criterionNamesAll() } : {}),\n",
     replacement: "",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '738', name: 'Die Namenstafeln gehen an jeden -- auch an den, der nicht umschalten kann',
     file: 'server.js',
     search: "  ...(isAdmin(req)\n    ? { categoryNames: categoryNamesAll(), criterionNames: criterionNamesAll() } : {}),",
     replacement: "  categoryNames: categoryNamesAll(), criterionNames: criterionNamesAll(),",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '739', name: 'Die Namenstafel behauptet, jede Zelle sei eingetragen',
     file: 'server.js',
     search: "      table[row.id] = { name: hit.name, from: hit.from };",
     replacement: "      table[row.id] = { name: hit.name, from: code };",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '740', name: 'Der Bauer der Kriterientafel nimmt wieder eine Sprache an',
@@ -5087,35 +5083,35 @@ const REGRESSIONS = [
     replacement: "const criterionNamesAll = () => {\n" +
       "  const all = namesAll(qCriterionBase.all(), qCriterionNamesAll.all());\n" +
       "  return { [languageDefault()]: all[languageDefault()] };\n};",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '741', name: 'Der Listenweg folgt nicht mehr dem Leser',
     file: 'server.js',
     search: "app.get('/api/criteria', (req, res) => res.json(criteriaFor(localeOf(req))));",
     replacement: "app.get('/api/criteria', (req, res) => res.json(criteriaFor(languageDefault())));",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '742', name: 'api() nimmt wieder eine fremde Sprache an',
     file: 'public/app.js',
     search: "async function api(method, url, body, isForm = false) {",
     replacement: "async function api(method, url, body, isForm = false, language = LANGUAGE) {",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '743', name: 'Der Kopf traegt wieder, was der Rufer verlangt',
     file: 'public/app.js',
-    search: "                 headers: { 'Accept-Language': LANGUAGE, ...csrfHeader() } };",
-    replacement: "                 headers: { 'Accept-Language': arguments[4] || LANGUAGE, ...csrfHeader() } };",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    search: "  headers: { 'Accept-Language': LANGUAGE, ...csrfHeader() } });",
+    replacement: "  headers: { 'Accept-Language': SETUP_LANGUAGE || LANGUAGE, ...csrfHeader() } });",
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '744', name: 'Die Karte liest die Namenstafel nicht mehr',
     file: 'public/app.js',
     search: "  const shown = (NAMES_ALL[key] || {})[code];",
     replacement: "  const shown = null;",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '745', name: 'Der Vermerk am Rueckfall faellt weg',
@@ -5123,7 +5119,7 @@ const REGRESSIONS = [
     search: "      const fallbackMark = entry.nameFallback === undefined ? ''\n" +
       "        : (entry.nameFallback === true",
     replacement: "      const fallbackMark = '' || (false",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '746', name: 'Das Umbenennfeld traegt wieder den Rueckfall als Wert',
@@ -5131,21 +5127,21 @@ const REGRESSIONS = [
     search: "        inp.value = entry.nameFallback ? '' : entry.name;\n" +
       "        if (entry.nameFallback) inp.placeholder = entry.name;",
     replacement: "        inp.value = entry.name;",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '747', name: 'drawAdmin liest wieder an namesFrom vorbei',
     file: 'public/app.js',
     search: "    manageList('mcats', namesFrom(fetched, 'cats'), 'cat', fetched);",
     replacement: "    manageList('mcats', fetched.cats, 'cat', fetched);",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   {
     nr: '748', name: 'adminNew zieht die Namenstafeln nicht nach',
     file: 'public/app.js',
-    search: "    takeNames(settings);\n    drawAdmin(fetched);",
-    replacement: "    drawAdmin(fetched);",
-    expected: 'Die Sprachpillen der Namenskarten — 0.24.5'
+    search: "    takeNames(settings);\n    // Solange",
+    replacement: "    // Solange",
+    expected: 'Die Sprachpillen der Namenskarten'
   },
   /* ---- Rueckfall sagt, was er zeigt ---- */
   {
@@ -5153,49 +5149,49 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  for (const code of [std, row.language]) {",
     replacement: "  for (const code of [std]) {",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '750', name: 'Der Vermerk nennt wieder die Vorgabesprache',
     file: 'public/app.js',
     search: "    return { ...z, name: hit.name, nameFallback: hit.from === null ? true : hit.from };",
     replacement: "    return { ...z, name: hit.name, nameFallback: baseNamesLanguage() };",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '751', name: 'Die Klammer behauptet wieder eine Sprache',
     file: 'server.js',
     search: "  return { name: row.name, from: null, fallback: true };",
     replacement: "  return { name: row.name, from: languageDefault(), fallback: true };",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '752', name: 'Die Kette laeuft in der umgekehrten Reihenfolge',
     file: 'server.js',
     search: "  for (const code of [std, row.language]) {",
     replacement: "  for (const code of [row.language, std]) {",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '754', name: 'Der rote Rahmen an der Kachel faellt weg',
     file: 'public/app.js',
     search: "  if (card) card.classList.toggle('gaps', namesMissing(key, shownCode, only) > 0);",
     replacement: "  if (card) card.classList.toggle('gaps', false);",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '755', name: 'Der rote Rahmen steht an jeder Kachel',
     file: 'public/app.js',
     search: "  if (card) card.classList.toggle('gaps', namesMissing(key, shownCode, only) > 0);",
     replacement: "  if (card) card.classList.toggle('gaps', true);",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '756', name: 'Der Wechsel der Vorgabesprache zieht die Tafeln nicht nach',
     file: 'public/app.js',
     search: "      takeNames(s);\n      drawLanguages();",
     replacement: "      drawLanguages();",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '757', name: 'Die Antwort des Wechsels traegt die Namenstafeln nicht',
@@ -5203,14 +5199,14 @@ const REGRESSIONS = [
     search: "                 ...(isAdmin(req) && languagesTouched\n" +
       "                   ? { categoryNames: categoryNamesAll(), criterionNames: criterionNamesAll() } : {}),",
     replacement: "",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '758', name: 'Jede Antwort des Schreibwegs traegt die Namenstafeln',
     file: 'server.js',
     search: "                 ...(isAdmin(req) && languagesTouched",
     replacement: "                 ...(isAdmin(req)",
-    expected: 'Die Namenstafeln je Sprache — 0.24.5'
+    expected: 'Die Namenstafeln je Sprache'
   },
   {
     nr: '759', name: 'Der Gewichtswechsel schickt den Namen ohne Sprache',
@@ -5221,7 +5217,7 @@ const REGRESSIONS = [
       "            : { name: entry.name, weight: g });",
     replacement: "          const now = await api('PUT', `${url}/${entry.id}`, " +
       "{ name: entry.name, weight: g });",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   /* ---- Sprache der Namen ---- */
   {
@@ -5230,7 +5226,7 @@ const REGRESSIONS = [
     search: "  const i = db.prepare('INSERT INTO product_categories (name, language) VALUES (?, ?)')\n" +
       "    .run(name, catNew);",
     replacement: "  const i = db.prepare('INSERT INTO product_categories (name) VALUES (?)').run(name);",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '764', name: 'Eine neue Zeile bekommt die Vorgabe statt der Sprache des Rufers',
@@ -5239,14 +5235,14 @@ const REGRESSIONS = [
       "  return typeof wanted === 'string' && LANGUAGES[wanted] ? wanted : null;",
     replacement: "  if (wanted === undefined) return languageDefault();\n" +
       "  return typeof wanted === 'string' && LANGUAGES[wanted] ? wanted : null;",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '765', name: 'Der eine Griff schreibt auch die Zeilen um, die ihre Sprache kennen',
     file: 'server.js',
     search: "  const categories = db.prepare('UPDATE product_categories SET language = ? WHERE language IS NULL')",
     replacement: "  const categories = db.prepare('UPDATE product_categories SET language = ?')",
-    expected: 'Die Kette am Server — 0.25.0'
+    expected: 'Die Kette am Server'
   },
   {
     nr: '766', name: 'Das ✕ raeumt auch den Originaltext',
@@ -5255,7 +5251,7 @@ const REGRESSIONS = [
       "    return res.status(400).json({ error: t(localeOf(req), 'server.nameOriginalStays')});",
     replacement: "  if (false)\n" +
       "    return res.status(400).json({ error: t(localeOf(req), 'server.nameOriginalStays')});",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '767', name: 'Der Export nimmt die Erstellungssprachen nicht mit',
@@ -5263,21 +5259,21 @@ const REGRESSIONS = [
     search: "           criteriaNames: exchangeCriterionNames(),\n" +
       "           criteriaLanguages: exchangeCriterionLanguages(),",
     replacement: "           criteriaNames: exchangeCriterionNames(),",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '768', name: 'Der Import uebergeht die Erstellungssprache der Kriterien',
     file: 'server.js',
     search: "    const critLanguages = fileLanguage(payload.criteriaLanguages);",
     replacement: "    const critLanguages = fileLanguage(null);",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '779', name: 'Der Import uebergeht die Erstellungssprache der Kategorien',
     file: 'server.js',
     search: "    const catLanguages = fileLanguage(payload.categoryLanguages);",
     replacement: "    const catLanguages = fileLanguage(null);",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '769', name: 'Die Pille traegt weder Punkt noch Zahl',
@@ -5287,7 +5283,7 @@ const REGRESSIONS = [
       "      : '<span class=\"dot\" aria-hidden=\"true\">●</span>');\n" +
       "    b.title = gaps ? t('card.languageMissing', { n: gaps }) : t('card.languageComplete');",
     replacement: "    b.textContent = a.name;",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '770', name: 'Die Zahl an der Pille zaehlt alle Zellen statt der fehlenden',
@@ -5296,7 +5292,7 @@ const REGRESSIONS = [
       "    (!only || only.has(Number(id))) && (!z || z.from !== code)).length;",
     replacement: "  return Object.entries(table).filter(([id]) =>\n" +
       "    !only || only.has(Number(id))).length;",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '771', name: 'Der geliehene Name wird nicht mehr gedaempft',
@@ -5304,7 +5300,7 @@ const REGRESSIONS = [
     search: "        <span class=\"mname${\n" +
       "          entry.nameFallback === undefined ? '' : ' back'}\">${esc(entry.name)}</span>",
     replacement: "        <span class=\"mname\">${esc(entry.name)}</span>",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '772', name: 'Das ✕ steht an jeder Zeile',
@@ -5312,7 +5308,7 @@ const REGRESSIONS = [
     search: "      const mayClear = may && spec.perLanguage && entry.nameFallback === undefined &&\n" +
       "        entry.language !== namesLanguage();",
     replacement: "      const mayClear = may && spec.perLanguage;",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '773', name: 'Das ✕ schickt einen leeren Namen statt des Raeumzeichens',
@@ -5321,14 +5317,14 @@ const REGRESSIONS = [
       "            { clearName: true, language: namesLanguage() });",
     replacement: "          await api('PUT', `${url}/${entry.id}`,\n" +
       "            { name: '', language: namesLanguage() });",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '774', name: 'Der Kasten fuer die unbekannte Sprache steht immer',
     file: 'public/app.js',
     search: "  box.hidden = open === 0;",
     replacement: "  box.hidden = false;",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '775', name: 'Die Vokabelpille traegt weder Punkt noch Zahl',
@@ -5338,7 +5334,7 @@ const REGRESSIONS = [
       "        : '<span class=\"dot\" aria-hidden=\"true\">●</span>');\n" +
       "      b.title = gaps ? t('card.wordsMissing', { n: gaps }) : t('card.languageComplete');",
     replacement: "      b.textContent = a.name;",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '776', name: 'Das leere Vokabelfeld wird nicht mehr markiert',
@@ -5346,49 +5342,49 @@ const REGRESSIONS = [
     search: "          ${VOCABULARY_FIELDS.map(([id, key, name]) => `<div class=\"field${\n" +
       "            vocabularyShown()[key] ? '' : ' gap'}\"><label for=\"${id}\">${esc(name())}",
     replacement: "          ${VOCABULARY_FIELDS.map(([id, key, name]) => `<div class=\"field\"><label for=\"${id}\">${esc(name())}",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '777', name: 'Die Ansage nach dem Umschalten faellt weg',
     file: 'public/app.js',
     search: "    if (gapCode && gaps.names + gaps.words > 0) {",
     replacement: "    if (false) {",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '778', name: 'Die Pillenreihen werden nach einem Umbenennen nicht nachgezogen',
     file: 'public/app.js',
     search: "    drawNameLanguages('ncatlang', 'cats');\n    drawNamesUnknown(fetched);",
     replacement: "    drawNamesUnknown(fetched);",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '780', name: 'Die Zahl an der Pille zaehlt wieder beide Kriterienkarten',
     file: 'public/app.js',
     search: "    const gaps = namesMissing(key, a.code, only);",
     replacement: "    const gaps = namesMissing(key, a.code);",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '781', name: 'Der rote Rahmen zaehlt wieder beide Kriterienkarten',
     file: 'public/app.js',
     search: "  if (card) card.classList.toggle('gaps', namesMissing(key, shownCode, only) > 0);",
     replacement: "  if (card) card.classList.toggle('gaps', namesMissing(key, shownCode) > 0);",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '782', name: 'Die erste Zeichnung reicht der Pillenreihe die Zeilen nicht',
     file: 'public/app.js',
     search: "  drawNameLanguages(`${k.list}-lang`, 'crits', rows);",
     replacement: "  drawNameLanguages(`${k.list}-lang`, 'crits');",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '783', name: 'Das Neuzeichnen reicht der Pillenreihe die Zeilen nicht',
     file: 'public/app.js',
     search: "      drawNameLanguages(`${CRIT_CARD[phase].list}-lang`, 'crits', rows);",
     replacement: "      drawNameLanguages(`${CRIT_CARD[phase].list}-lang`, 'crits');",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '784', name: 'Der Vermerk sitzt wieder im Namenskasten',
@@ -5397,49 +5393,49 @@ const REGRESSIONS = [
       "          entry.nameFallback === undefined ? '' : ' back'}\">${esc(entry.name)}</span>",
     replacement: "        <span class=\"mnamebox\"><span class=\"mname${\n" +
       "          entry.nameFallback === undefined ? '' : ' back'}\">${esc(entry.name)}</span>${fallbackMark}</span>",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '785', name: 'Die Zeile mit Vermerk bekommt den Umbruch nicht',
     file: 'public/app.js',
     search: "      if (entry.nameFallback !== undefined) row.classList.add('withback');",
     replacement: "      if (false) row.classList.add('withback');",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '786', name: 'Der Vermerk nennt die fehlende Sprache nicht',
     file: 'public/languages/de.json',
     search: "\"card.nameFallback\": \"(kein Eintrag in {missing} — gezeigt wird {language})\"",
     replacement: "\"card.nameFallback\": \"(nicht eingetragen — es steht {language})\"",
-    expected: 'Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1'
+    expected: 'Jede Kachel zaehlt ihre eigene Arbeit'
   },
   {
     nr: '787', name: 'Ein alleinstehendes „yedek" bleibt im Tuerkischen stehen',
     file: 'public/languages/tr.json',
     search: "\"card.lastBackup\": \"Son yedekleme\"",
     replacement: "\"card.lastBackup\": \"Son yedek\"",
-    expected: '„Backup" heisst auf Tuerkisch yedekleme — 0.25.1'
+    expected: '„Backup" heisst auf Tuerkisch yedekleme'
   },
   {
     nr: '788', name: 'Der Stempel des Servers reist wieder mit',
     file: 'public/app.js',
     search: "    if (hit.from === code) return { ...z, name: hit.name, nameFallback: undefined };",
     replacement: "    if (hit.from === code) return { ...z, name: hit.name };",
-    expected: 'Ein Leser, der anders liest — 0.25.2'
+    expected: 'Ein Leser, der anders liest'
   },
   {
     nr: '789', name: 'Die zweite Angabe steht wieder im Quelltext',
     file: 'public/app.js',
     search: "let NAMES_SHOWN = null;",
     replacement: "let NAMES_SHOWN = null;\nlet VOCABULARY_SHOWN = null;",
-    expected: 'Ein Leser, der anders liest — 0.25.2'
+    expected: 'Ein Leser, der anders liest'
   },
   {
     nr: '790', name: 'Der Vokabelumschalter liest wieder seine eigene Angabe',
     file: 'public/app.js',
-    search: "      b.className = 'pill' + (namesLanguage() === a.code ? ' on' : '');",
-    replacement: "      b.className = 'pill' + (LANGUAGE === a.code ? ' on' : '');",
-    expected: 'Ein Leser, der anders liest — 0.25.2'
+    search: "      setPressed(b, namesLanguage() === a.code);",
+    replacement: "      setPressed(b, LANGUAGE === a.code);",
+    expected: 'Ein Leser, der anders liest'
   },
   {
     nr: '791', name: 'Die Felder einer Vokabelzeile fliessen wieder von oben',
@@ -5447,21 +5443,21 @@ const REGRESSIONS = [
     search: ".vocabulary-grid .field { margin-bottom: 10px; display: flex; flex-direction: column; }\n" +
       ".vocabulary-grid .field .input { margin-top: auto; }",
     replacement: ".vocabulary-grid .field { margin-bottom: 10px; }",
-    expected: 'Zwei Felder in einer Zeile stehen auf einer Linie — 0.25.3'
+    expected: 'Zwei Felder in einer Zeile stehen auf einer Linie'
   },
   {
     nr: '793', name: 'Das Anfuehrungszeichen am Tagzeichen bleibt wieder offen',
     file: 'public/languages/tr.json',
     search: '"entry.tagQuote": "Etiket \u201c{name}\u201d",',
     replacement: '"entry.tagQuote": "Etiket \u201c{name}",',
-    expected: 'Ein Satz, den jede Sprache selbst schneidet — 0.25.4'
+    expected: 'Ein Satz, den jede Sprache selbst schneidet'
   },
   {
     nr: '794', name: 'Der Zaehlwert reist wieder unter einem fremden Namen',
     file: 'public/app.js',
     search: "tH('card.logKeepsHint', { n: log.days })",
     replacement: "tH('card.logKeepsHint', { days: log.days })",
-    expected: 'Ein Satz, den jede Sprache selbst schneidet — 0.25.4'
+    expected: 'Ein Satz, den jede Sprache selbst schneidet'
   },
 
   /* ---- Kleine Fehler ---- */
@@ -5470,42 +5466,42 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "<input type=\"file\" id=\"file\" accept=\"${MEDIA_ACCEPT}\" multiple><span\n          id=\"drop-text\">",
     replacement: "<input type=\"file\" id=\"file\" accept=\"${MEDIA_ACCEPT}\" multiple>\n          <span-ohne-kennung>",
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '796', name: 'Der Fortschritt schreibt wieder ins Label statt in den Traeger',
     file: 'public/app.js',
     search: "    const dropText = document.getElementById('drop-text');",
     replacement: "    const dropText = document.getElementById('drop');",
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '797', name: 'Die Fusszeile der Sitzungen haengt wieder in der Liste',
     file: 'public/app.js',
     search: "    if (!foot) return;\n    foot.innerHTML = other",
     replacement: "    if (!foot) return;\n    box.appendChild(foot);\n    foot.innerHTML = other",
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '798', name: 'Der Eintragstitel ist wieder ein einzeiliges Feld',
     file: 'public/app.js',
     search: '<textarea class="title-in" id="title" rows="1">${esc(item.title)}</textarea>',
     replacement: '<input class="title-in" id="title" value="${esc(item.title)}">',
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '799', name: 'Der Ausfuhrknopf traegt wieder drei Flexkinder',
     file: 'public/app.js',
     search: '<button class="btn btn-accent btn-sm" id="ex-yes"><span>${tMarks(\'card.withPhotos\',\n            { word: \'<span id="ex-gr-yes">…</span>\' })}</span></button>',
     replacement: '<button class="btn btn-accent btn-sm" id="ex-yes">${tMarks(\'card.withPhotos\',\n            { word: \'<span id="ex-gr-yes">…</span>\' })}</button>',
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '800', name: 'Der Satz am Ausfuhrknopf macht seine Klammer nicht mehr auf',
     file: 'public/languages/de.json',
     search: "\"card.withPhotos\": \"Mit Fotos (~{word})\",",
     replacement: '"card.withPhotos": "mit Fotos",',
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '801', name: "Benutzer sehen die Karte „Potenzial: Kriterien“ wieder",
@@ -5519,21 +5515,21 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: '.calc-last > span { border-bottom-color: var(--line); }',
     replacement: '.calc-sum:first-of-type > span { border-top: 1px solid var(--line); }',
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '803', name: 'Der Hinweis an der Zeitleiste laeuft wieder hinaus',
     file: 'public/style.css',
     search: '  width: max-content; max-width: min(14rem, 46%); overflow-wrap: anywhere;',
     replacement: '  white-space: nowrap;',
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
   {
     nr: '804', name: 'ß und ss sind wieder zwei verschiedene Dinge',
     file: 'db.js',
     search: "      .replace(/\\u00df/g, 'ss'));",
     replacement: "      );",
-    expected: 'Die kleinen Fehler fallen — 0.26.0'
+    expected: 'Die kleinen Fehler fallen'
   },
 
   /* ---- Potenzialmodus ---- */
@@ -5542,35 +5538,35 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: '        ${POTENTIAL_MODE ? `<div class="block" data-block="potenzial">',
     replacement: '        ${true ? `<div class="block" data-block="potenzial">',
-    expected: 'Der Potenzialmodus — 0.26.0'
+    expected: 'Der Potenzialmodus'
   },
   {
     nr: '806', name: 'Die Sortiergruppe des Potenzials steht wieder immer da',
     file: 'public/app.js',
     search: "      down: 'list.dirHighLow',  up: 'list.dirLowHigh', start: 'down',\n      only: () => POTENTIAL_MODE },",
     replacement: "      down: 'list.dirHighLow',  up: 'list.dirLowHigh', start: 'down',\n      only: () => true },",
-    expected: 'Der Potenzialmodus — 0.26.0'
+    expected: 'Der Potenzialmodus'
   },
   {
     nr: '808', name: 'Die Kopfzahl des Potenzials steht wieder in der Uebersicht',
     file: 'public/app.js',
     search: "  if (!POTENTIAL_MODE && potential) return '';",
     replacement: "  if (false && potential) return '';",
-    expected: 'Der Potenzialmodus — 0.26.0'
+    expected: 'Der Potenzialmodus'
   },
   {
     nr: '809', name: 'Der Potenzialmodus ist wieder gewoehnliche Adminsache',
     file: 'server.js',
     search: "                                'languageDefault', 'languageOn', 'potentialMode',\n",
     replacement: "                                'languageDefault', 'languageOn',\n",
-    expected: 'Der Potenzialmodus — 0.26.0'
+    expected: 'Der Potenzialmodus'
   },
   {
     nr: '810', name: 'Die Antwort verschweigt, wie der Schalter steht',
     file: 'server.js',
     search: "  potentialMode: potentialMode(),\n  partialShare: partialShare(),",
     replacement: "  partialShare: partialShare(),",
-    expected: 'Der Potenzialmodus — 0.26.0'
+    expected: 'Der Potenzialmodus'
   },
   {
     nr: '811', name: 'Der Bildschirm wird wieder geleert, bevor jemand gefragt hat',
@@ -5584,7 +5580,7 @@ const REGRESSIONS = [
     file: '.github/workflows/pruefstand.yml',
     search: "on:\n  push:\n  workflow_dispatch:",
     replacement: "on:\n  push:\n    branches:\n      - main\n  workflow_dispatch:",
-    expected: 'Der Beipack — 0.25.0'
+    expected: 'Der Beipack'
   },
 
   /* ---- Waehlbare Bildablage ---- */
@@ -5659,42 +5655,42 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "    ${subhead()}\n    <h1 class=\"page-title\">${tH('list.compare')}</h1>\n    <p class=\"hint page-hint${multipleUsers() ? ' above-pills' : ''}\" id=\"cmp-hint\"></p>\n    ${multipleUsers() ? `<div class=\"pills seg\" id=\"cmp-view\" style=\"margin:0 0 20px\"></div>` : ''}\n    <div class=\"cmp-grid\" id=\"cg\" style=\"grid-template-columns:repeat(auto-fit,minmax(240px,1fr))\"></div>\n  </div>`;\n  wireSubhead();",
     replacement: "    <a href=\"#/\" class=\"back\">${tH('list.backToList')}</a>\n    <h1 class=\"page-title\">${tH('list.compare')}</h1>\n    <p class=\"hint page-hint${multipleUsers() ? ' above-pills' : ''}\" id=\"cmp-hint\"></p>\n    ${multipleUsers() ? `<div class=\"pills seg\" id=\"cmp-view\" style=\"margin:0 0 20px\"></div>` : ''}\n    <div class=\"cmp-grid\" id=\"cg\" style=\"grid-template-columns:repeat(auto-fit,minmax(240px,1fr))\"></div>\n  </div>`;",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '826', name: 'Der Fehlerweg des Eintrags bleibt ohne Kopfzeile',
     file: 'public/app.js',
-    search: "    if (here() && e.message !== SESSION_GONE) viewFailed(loadFailed(e), {}, { term });",
+    search: "    if (here() && e.message !== SESSION_GONE) viewFailed(loadFailed(e), {}, { term }, e.status !== 404);",
     replacement: "    if (here() && e.message !== SESSION_GONE) app.innerHTML = `<div class=\"shell\"><a href=\"#/\" class=\"back\">${tH('list.backToList')}</a><p class=\"hint\">${loadFailed(e)}</p></div>`;",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '827', name: 'Die Glocke wandert in die Kopfzeile der Unteransicht',
     file: 'public/app.js',
     search: "    <div class=\"mast-rest\" id=\"mast-rest\">\n      <button class=\"icon-btn\" id=\"open\"",
     replacement: "    <div class=\"mast-rest\" id=\"mast-rest\">\n      <button class=\"icon-btn bell\" id=\"bell\">${ICON_BELL}</button>\n      <button class=\"icon-btn\" id=\"open\"",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '828', name: 'Die Kopfzeile der Unteransicht wird eine eigene',
     file: 'public/app.js',
     search: "  return `<div class=\"masthead subhead\">",
     replacement: "  return `<div class=\"subhead\">",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '829', name: 'Die Suche springt nicht mehr zur Uebersicht',
     file: 'public/app.js',
     search: "  const over = () => { SEARCH_HANDOFF = true; location.hash = '#/'; };",
     replacement: "  const over = () => { state.search = sq.value; };",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '830', name: 'Der Schreibstrich landet nach dem Sprung nirgends',
     file: 'public/app.js',
     search: "    atElement('q', el => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });",
     replacement: "    void 0;",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
 
   /* ---- Blaettern ---- */
@@ -5703,42 +5699,42 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  const list = shown.some(x => x.id === id) ? shown : (state.items || []);",
     replacement: "  const list = state.all || [];",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '832', name: 'Ohne Reihenfolge wird eine erfunden',
     file: 'public/app.js',
     search: "  if (at < 0) return { prev: null, next: null };",
     replacement: "  if (at < 0) return { prev: (list[0] || {}).id || null, next: (list[1] || {}).id || null };",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '833', name: 'Der gedaempfte Blaetterknopf verschwindet statt dazubleiben',
     file: 'public/style.css',
     search: ":is(.btn, .mact, .link-btn, .pill, .icon-btn, .sdefault):disabled { opacity: .42; cursor: not-allowed; }",
     replacement: ":is(.btn, .mact, .link-btn, .pill, .icon-btn, .sdefault):disabled { display: none; }",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '834', name: 'Die Reihenfolge wird im Browser abgelegt',
     file: 'public/app.js',
     search: "  const list = shown.some(x => x.id === id) ? shown : (state.items || []);",
     replacement: "  const list = shown.some(x => x.id === id) ? shown : (state.items || []); try { sessionStorage.setItem('reihe', JSON.stringify(list.map(x => x.id))); } catch {}",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '835', name: 'Bild auf und Bild ab blaettern doch den Eintrag',
     file: 'public/app.js',
     search: "  const wireNav = () => document.querySelectorAll('.entry-nav .step').forEach(b => {",
     replacement: "  document.addEventListener('keydown', e => { if (e.key === 'PageDown' || e.key === 'PageUp') e.preventDefault(); });\n  const wireNav = () => document.querySelectorAll('.entry-nav .step').forEach(b => {",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
   {
     nr: '836', name: 'Der Begriff faellt beim Blaettern aus der Adresse',
     file: 'public/app.js',
     search: "      if (to) location.hash = entryAddress(+to, term);",
     replacement: "      if (to) location.hash = entryAddress(+to, '');",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
 
   /* ---- Behaelterabfragen ---- */
@@ -5771,7 +5767,7 @@ const REGRESSIONS = [
     file: 'public/languages/en.json',
     search: "\"entry.addMediaHint\": \"Add photos, videos and audio — several at a time\",",
     replacement: "\"entry.addMediaHint\": \"Add photos, videos and audio — several at a time, or paste with Ctrl+V\",",
-    expected: 'Die gemeinsame Kopfzeile und das Blaettern — 0.28.0'
+    expected: 'Die gemeinsame Kopfzeile und das Blaettern'
   },
 
   /* ---- Meldung ---- */
@@ -5796,14 +5792,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  const name = getSetting('title_public', TITLE_DEFAULT);",
     replacement: "  const name = 'App';",
-    expected: 'Das Startbildzeichen — 0.28.0'
+    expected: 'Das Startbildzeichen'
   },
   {
     nr: '844', name: 'Das Manifest haengt hinter der Anmeldung',
     file: 'server.js',
     search: "app.get('/api/manifest.json', (req, res) => {",
     replacement: "app.get('/api/manifest.json', adminOnly, (req, res) => {",
-    expected: 'Das Startbildzeichen — 0.28.0'
+    expected: 'Das Startbildzeichen'
   },
   {
     /* Ein blosser Aufruf genuegt; ein laufender Zwischenspeicher ist nicht noetig. */
@@ -5811,14 +5807,14 @@ const REGRESSIONS = [
     file: 'public/theme.js',
     search: "  } catch (e) {\n    document.documentElement.dataset.theme = 'dark';\n  }",
     replacement: "  } catch (e) {\n    document.documentElement.dataset.theme = 'dark';\n  }\n  try { navigator.serviceWorker.register('/sw.js'); } catch (e) {}",
-    expected: 'Das Startbildzeichen — 0.28.0'
+    expected: 'Das Startbildzeichen'
   },
   {
     nr: '846', name: 'Die Seite verweist nicht mehr auf das Manifest',
     file: 'public/index.html',
     search: '<link rel="manifest" href="/api/manifest.json">',
     replacement: "",
-    expected: 'Das Startbildzeichen — 0.28.0'
+    expected: 'Das Startbildzeichen'
   },
 
   /* ---- Dichte am Finger ---- */
@@ -5847,8 +5843,8 @@ const REGRESSIONS = [
   {
     nr: '850', name: 'Die Auswahlfelder stehen wieder in der Zoomregel',
     file: 'public/style.css',
-    search: "  .input, .input-sm, .ta, .title-in,",
-    replacement: "  .input, .input-sm, .ta, .select, .select-sm, .title-in,",
+    search: "  .input, .input-sm, .ta,\n",
+    replacement: "  .input, .input-sm, .ta, .select, .select-sm,\n",
     expected: 'Handy und Tablett: die Staffel der Umbruchpunkte'
   },
   {
@@ -5880,21 +5876,21 @@ const REGRESSIONS = [
     replacement: "    ,{ key: 'favorite', group: GENERAL, word: () => t('list.sortTitle'),\n" +
             "      down: 'list.dirHighLow', up: 'list.dirLowHigh' }\n" +
             "  ].filter(b => !b.only || b.only());",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '855', name: 'Die Richtung steht wieder im Wort der Option',
     file: 'public/app.js',
     search: "word: () => t('list.sortChanged'),",
     replacement: "word: () => t('list.sortChanged') + ' (neu → alt)',",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '856', name: 'Der Richtungsumschalter haengt nicht in der Zeile',
     file: 'public/app.js',
     search: "  sortPair.appendChild(dirBar);",
     replacement: "",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     /* Umschalter und Wort bleiben; nur die gefahrene Liste zeigt, dass sie sich nicht dreht. */
@@ -5902,56 +5898,56 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  const applySort = () => { f.sort = picked.base.key + (picked.asc ? '_asc' : '_desc'); redraw(); };",
     replacement: "  const applySort = () => { f.sort = picked.base.key + '_desc'; redraw(); };",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '858', name: 'Der Wechsel der Grundlage nimmt die alte Richtung mit',
     file: 'public/app.js',
     search: "    picked = { base: b, asc: b.start === 'up' };",
     replacement: "    picked = { base: b, asc: picked.asc };",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '859', name: 'Der Stern faellt am Finger auf das Zeigermass',
     file: 'public/style.css',
     search: "  .star { font-size: 1.25rem; }",
     replacement: "  .star { font-size: 1.2rem; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '860', name: 'Der Stern behaelt sein altes Mass',
     file: 'public/style.css',
     search: "  .star { font-size: 1.25rem; }",
     replacement: "  .star { font-size: 1.45rem; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '861', name: 'Der Abschnittsschalter sagt nicht, welcher Abschnitt offen ist',
     file: 'public/app.js',
     search: "aria-controls=\"sys-tabs\">${tH('card.sections')}<span class=\"fcount\">${esc(open.name())}</span></button>",
     replacement: "aria-controls=\"sys-tabs\">${tH('card.sections')}</button>",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '862', name: 'Die Abschnittsliste klappt auf jedem Schirm ein',
     file: 'public/app.js',
     search: "    if (isNarrow()) tabs.classList.add('closed');",
     replacement: "    tabs.classList.add('closed');",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '863', name: 'Die Titelzeile dehnt sich am Telefon wieder nicht',
     file: 'public/style.css',
     search: "  .detail { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }",
     replacement: "  .detail { display: flex; flex-direction: column; gap: 16px; align-items: start; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '864', name: 'Die Dehnung wird global statt am Telefon gesetzt',
     file: 'public/style.css',
     search: ".detail { display: grid; grid-template-columns: minmax(300px, 46%) 1fr; gap: 28px; align-items: start; }",
     replacement: ".detail { display: grid; grid-template-columns: minmax(300px, 46%) 1fr; gap: 28px; align-items: stretch; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '865', name: 'Die tote Regel `.back` steht wieder im Telefonblock',
@@ -5959,28 +5955,28 @@ const REGRESSIONS = [
     search: "  .detail { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }",
     replacement: "  .back { margin-bottom: 14px; }\n" +
             "  .detail { display: flex; flex-direction: column; gap: 16px; align-items: stretch; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '866', name: 'Die Filterzeile wird am Telefon wieder eine Spalte',
     file: 'public/style.css',
     search: "  .frow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto;",
     replacement: "  .frow { display: flex; flex-direction: column;",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '867', name: 'Die Filterreihen brechen wieder um, statt quer zu rollen',
     file: 'public/style.css',
     search: "  :is(.frow, .fgroup) > .pills:not(.cloud) { flex-wrap: nowrap; overflow-x: auto;",
     replacement: "  :is(.frow, .fgroup) > .pills:not(.cloud) { flex-wrap: wrap;",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
   {
     nr: '868', name: 'Die Pillen schrumpfen mit',
     file: 'public/style.css',
     search: "  .pill { padding: 7px 13px; }",
     replacement: "  .pill { padding: 5px 11px; }",
-    expected: 'Die Sortierung trennt Grundlage und Richtung — 0.28.1'
+    expected: 'Die Sortierung trennt Grundlage und Richtung'
   },
 
   /* ---- Sicherungsprobe ---- */
@@ -5989,42 +5985,42 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  const full = path.join(target.filePath, file.name);",
     replacement: "  const full = DB_FILE;",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '870', name: 'Die Probe oeffnet die Sicherung schreibend',
     file: 'server.js',
     search: "    probe = new Database(full, { readonly: true });",
     replacement: "    probe = new Database(full);",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '871', name: 'Der fremde Schluessel wird fuer lesbar erklaert',
     file: 'server.js',
-    search: "    return res.json({ ok: false, reason: 'key', at: file.time, bytes: file.bytes, nr });",
-    replacement: "    return res.json({ ok: true, nr, at: file.time, bytes: file.bytes, itemCount: 0, photoCount: 0, userCount: 0, contentUntil: null });",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    search: "    return res.json({ ok: false, reason: 'key', at: file.time, bytes: file.bytes, file: file.name });",
+    replacement: "    return res.json({ ok: true, file: file.name, at: file.time, bytes: file.bytes, itemCount: 0, photoCount: 0, userCount: 0, contentUntil: null });",
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '872', name: 'Eine Nummer, die es nicht gibt, wird zur leeren Sicherung',
     file: 'server.js',
     search: "  if (!file) return res.status(404).json({ error: t(localeOf(req), 'server.backupGone') });",
     replacement: "  if (!file) return res.json({ ok: true, nr, at: 0, bytes: 0, itemCount: 0, photoCount: 0, userCount: 0, contentUntil: null });",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '873', name: 'Die Probe zaehlt in der laufenden Datenbank',
     file: 'server.js',
     search: "      itemCount: one('SELECT COUNT(*) AS n FROM items').n,",
     replacement: "      itemCount: db.prepare('SELECT COUNT(*) AS n FROM items').get().n,",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '874', name: 'Die Probe steht schon dem Admin offen',
     file: 'server.js',
     search: "app.post('/api/backup/check', ownerOnly, (req, res) => {",
     replacement: "app.post('/api/backup/check', adminOnly, (req, res) => {",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
 
   /* ---- Fingerprint nennt die Datei ---- */
@@ -6033,14 +6029,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "    files.push({ name: rel,\n      hash: crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 8) });",
     replacement: "    files.push({ name: rel, hash: crypto.createHash('sha256')\n      .update(fs.readFileSync(path.join(__dirname, rel))).digest('hex').slice(0, 8) });",
-    expected: 'Der Fingerprint nennt die Datei — 0.29.0'
+    expected: 'Der Fingerprint nennt die Datei'
   },
   {
     nr: '876', name: 'Die Dateiliste steht dauerhaft aufgeklappt da',
     file: 'public/app.js',
     search: '        <div class="fp-list" id="fp-list" hidden>',
     replacement: '        <div class="fp-list" id="fp-list">',
-    expected: 'Der Fingerprint nennt die Datei — 0.29.0'
+    expected: 'Der Fingerprint nennt die Datei'
   },
 
   /* ---- Faelligkeitsdatum ---- */
@@ -6049,63 +6045,63 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day)\n    return { error: 'server.dueInvalid' };",
     replacement: "  if (false) return { error: 'server.dueInvalid' };",
-    expected: 'Das Faelligkeitsdatum — 0.29.0'
+    expected: 'Das Faelligkeitsdatum'
   },
   {
     nr: '878', name: 'Die Aufgaben ohne Datum stehen wieder vorn',
     file: 'server.js',
     search: "   ORDER BY CASE WHEN c.due_date IS NULL THEN 1 ELSE 0 END,\n            c.due_date,",
     replacement: "   ORDER BY c.due_date,",
-    expected: 'Das Faelligkeitsdatum — 0.29.0'
+    expected: 'Das Faelligkeitsdatum'
   },
   {
     nr: '879', name: 'Die Zeilen zweier Eintraege mischen sich in „Offen"',
     file: 'server.js',
     search: "            i.updated_at DESC, c.item_id, c.id`);",
     replacement: "            i.updated_at DESC, c.id`);",
-    expected: 'Das Faelligkeitsdatum — 0.29.0'
+    expected: 'Das Faelligkeitsdatum'
   },
   {
     nr: '880', name: 'Das Faelligkeitsdatum geht nicht mit hinaus',
     file: 'server.js',
     search: "        ...(c.due_date ? { dueDate: c.due_date } : {}),\n",
     replacement: "",
-    expected: 'Das Faelligkeitsdatum — 0.29.0'
+    expected: 'Das Faelligkeitsdatum'
   },
   {
     nr: '881', name: 'Der Import schreibt das Datum ungeprueft',
     file: 'server.js',
     search: "                 cDue.error ? null : cDue.value);",
     replacement: "                 c.dueDate || null);",
-    expected: 'Das Faelligkeitsdatum — 0.29.0'
+    expected: 'Das Faelligkeitsdatum'
   },
   {
     nr: '884', name: 'Der Index laesst nur EINEN Zugang ohne Adresse zu',
     file: 'db.js',
     search: "             ON users(email COLLATE NOCASE) WHERE email IS NOT NULL`);",
     replacement: "             ON users(email COLLATE NOCASE)`);",
-    expected: 'Die Adresse ist eindeutig — 0.29.0'
+    expected: 'Die Adresse ist eindeutig'
   },
   {
     nr: '885', name: 'Der Index unterscheidet Gross- und Kleinschreibung',
     file: 'db.js',
     search: "    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email\n               ON users(email COLLATE NOCASE) WHERE email IS NOT NULL`);",
     replacement: "    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email\n               ON users(email) WHERE email IS NOT NULL`);",
-    expected: 'Die Adresse ist eindeutig — 0.29.0'
+    expected: 'Die Adresse ist eindeutig'
   },
   {
     nr: '886', name: 'Der fehlgeschlagene Index wird verschwiegen',
     file: 'db.js',
     search: "    logLine('The address stays without a lock: ' +\n      db.prepare(qDoubleEmails).all().map(z => `${z.address} (${z.n})`).join(', ') +\n      ' -- used more than once. The \"Users\" card names them.');",
     replacement: "",
-    expected: 'Die Adresse ist eindeutig — 0.29.0'
+    expected: 'Die Adresse ist eindeutig'
   },
   {
     nr: '887', name: 'Die Karte „Benutzer" meldet keine doppelten Adressen',
     file: 'db.js',
     search: "  return present ? [] : db.prepare(qDoubleEmails).all();",
     replacement: "  return [];",
-    expected: 'Die Adresse ist eindeutig — 0.29.0'
+    expected: 'Die Adresse ist eindeutig'
   },
 
   /* ---- Zwei Befunde am Bildschirm ---- */
@@ -6114,28 +6110,28 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "  .frow > .frow-right-end { grid-column: 3; }",
     replacement: "  .frow > .frow-right { grid-column: 3; }",
-    expected: 'Die Filterzeile und der Kategoriekasten — 0.29.0'
+    expected: 'Die Filterzeile und der Kategoriekasten'
   },
   {
     nr: '889', name: 'Der Und/Oder-Umschalter steht wieder neben der Beschriftung',
     file: 'public/style.css',
     search: "  .frow-tags > .tagmode { grid-column: 1; grid-row: 2; margin-right: 0;",
     replacement: "  .frow-tags > .tagmode { grid-column: 2; grid-row: 1; margin-right: 0;",
-    expected: 'Die Filterzeile und der Kategoriekasten — 0.29.0'
+    expected: 'Die Filterzeile und der Kategoriekasten'
   },
   {
     nr: '890', name: 'Der Kategoriekasten bekommt eine ausgerechnete Breite',
     file: 'public/style.css',
     search: "  [data-block=\"kategorie\"] .row-in > #cat,\n  [data-block=\"kategorie\"] .row-in > .input { flex: 1 1 0; min-width: 0; }",
     replacement: "  [data-block=\"kategorie\"] .row-in > #cat { width: 119px; min-width: 119px; }",
-    expected: 'Die Filterzeile und der Kategoriekasten — 0.29.0'
+    expected: 'Die Filterzeile und der Kategoriekasten'
   },
   {
     nr: '891', name: 'Der Platzhalter der Kategorie sagt wieder nur „Name“',
     file: 'public/languages/de.json',
     search: '  "entry.newCategoryHint": "Neue Kategorie",',
     replacement: '  "entry.newCategoryHint": "Name",',
-    expected: 'Die Filterzeile und der Kategoriekasten — 0.29.0'
+    expected: 'Die Filterzeile und der Kategoriekasten'
   },
 
   /* ---- „Titel" in beiden Richtungen ---- */
@@ -6144,21 +6140,21 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "      down: 'list.dirZA',       up: 'list.dirAZ',     start: 'up' },",
     replacement: "      down: null,               up: 'list.dirAZ',     start: 'up' },",
-    expected: '„Titel" kehrt um — 0.29.0'
+    expected: '„Titel" kehrt um'
   },
   {
     nr: '893', name: 'Der Vergleicher kennt title_desc nicht',
     file: 'public/app.js',
     search: "      case 'title_desc':  return b.title.localeCompare(a.title, LOCALE);",
     replacement: "",
-    expected: '„Titel" kehrt um — 0.29.0'
+    expected: '„Titel" kehrt um'
   },
   {
     nr: '894', name: '„Diese Sortierung hat nur eine Richtung" steht wieder da',
     file: 'public/languages/de.json',
     search: '  "list.sortFlip": "Richtung umkehren",',
     replacement: '  "list.sortFlip": "Richtung umkehren",\n  "list.sortOneWay": "Diese Sortierung hat nur eine Richtung",',
-    expected: '„Titel" kehrt um — 0.29.0'
+    expected: '„Titel" kehrt um'
   },
 
   {
@@ -6166,378 +6162,378 @@ const REGRESSIONS = [
     file: "counterproof.js",
     search: "  return [...listeningPorts()]\n    .filter(p => p >= span.from && p <= span.to && !taken.has(p))",
     replacement: "  return [].concat()\n    .filter(p => p >= span.from && p <= span.to && !taken.has(p))",
-    expected: "Der Waechter erkennt den Prueflauf — 0.30.0"
+    expected: "Der Waechter erkennt den Prueflauf"
   },
   {
     nr: '896', name: "Das Wartefenster steht wieder auf zwoelf Sekunden",
     file: 'test/frame.js',
     search: "const READY_TRIES = 300;",
     replacement: "const READY_TRIES = 120;",
-    expected: "Das Wartefenster und seine Meldung — 0.30.0"
+    expected: "Das Wartefenster und seine Meldung"
   },
   {
     nr: '897', name: "Die Meldung des Zweitservers nennt ihn nicht mehr",
     file: 'test/frame.js',
     search: "  `Zweitserver nicht erreichbar: Portbasis ${portBase}, Port ${port}, ` +\n  `Verzeichnis ${dataDirectory} -- ${READY_TRIES * READY_STEP / 1000} s gewartet\\n${log}`;",
     replacement: "  `Zweitserver nicht erreichbar -- ${READY_TRIES * READY_STEP / 1000} s gewartet\\n${log}`;",
-    expected: "Das Wartefenster und seine Meldung — 0.30.0"
+    expected: "Das Wartefenster und seine Meldung"
   },
   {
     nr: '898', name: "Der Aufraeumer beim Start beendet nichts mehr",
     file: 'test/frame.js',
     search: "  for (const z of found) { try { process.kill(z.pid, 'SIGKILL'); } catch {} }",
     replacement: "  for (const z of found) { /* nicht beenden */ }",
-    expected: "Der Pruefstand raeumt beim Start auf — 0.30.0"
+    expected: "Der Pruefstand raeumt beim Start auf"
   },
   {
     nr: '899', name: "Die Schlusstafel bleibt leer",
     file: 'test/frame.js',
     search: "  const worst = [...rows].sort((a, b) => b.ms - a.ms).slice(0, top);",
     replacement: "  const worst = [];",
-    expected: "Die Schlusstafel sagt, wo die Zeit hingeht — 0.30.0"
+    expected: "Die Schlusstafel sagt, wo die Zeit hingeht"
   },
   {
     nr: '900', name: "Die Kurve der Anmeldebremse ist verbogen",
     file: "auth.js",
     search: "  return over > 0 ? Math.min(over * 700, 4000) : 0;",
     replacement: "  return over > 0 ? Math.min(over * 500, 4000) : 0;",
-    expected: "Die Anmeldebremse — an der reinen Funktion — 0.30.0"
+    expected: "Die Anmeldebremse — an der reinen Funktion"
   },
   {
     nr: '901', name: "Die Route wartet gar nicht mehr",
     file: "auth.js",
     search: "  return { blocked: false, delayMs: keys.brakeWait(delayMs) };",
     replacement: "  return { blocked: false, delayMs: 0 };",
-    expected: "Und die Route wartet wirklich — 0.30.0"
+    expected: "Und die Route wartet wirklich"
   },
   {
     nr: '902', name: "Die Auslieferung traegt eine gesenkte Kostenstufe",
     file: "auth.js",
     search: "const SCRYPT_SHIPPED = 16384;",
     replacement: "const SCRYPT_SHIPPED = 1024;",
-    expected: "Der Pruefschalter und seine Grenzen — 0.30.0"
+    expected: "Der Pruefschalter und seine Grenzen"
   },
   {
     nr: '903', name: "Die Kostenstufe laesst sich wieder ueber eine gewoehnliche Variable senken",
     file: "keys.js",
     search: "  const wish = set && set.scrypt;",
     replacement: "  const wish = Number(process.env.SCRYPT_N) || (set && set.scrypt);",
-    expected: "Der Pruefschalter und seine Grenzen — 0.30.0"
+    expected: "Der Pruefschalter und seine Grenzen"
   },
   {
     nr: '904', name: "Die ausgelieferte Mailfrist ist gesenkt",
     file: "mail.js",
     search: "const SEND_SHIPPED = 20 * 1000;",
     replacement: "const SEND_SHIPPED = 5 * 1000;",
-    expected: "Der Pruefschalter und seine Grenzen — 0.30.0"
+    expected: "Der Pruefschalter und seine Grenzen"
   },
   {
     nr: '905', name: "Der Pruefschalter stellt die Fristen gar nicht mehr kurz",
     file: "keys.js",
     search: "  return Math.max(TESTBENCH_FLOOR.mail, Math.round(shipped / part));",
     replacement: "  return shipped;",
-    expected: "Der Pruefschalter und seine Grenzen — 0.30.0"
+    expected: "Der Pruefschalter und seine Grenzen"
   },
   {
     nr: '906', name: "„gewichtet\" steht wieder fest im Quelltext",
     file: "public/app.js",
     search: "          (weightedCalc ? ' ' + t('entry.weighted') : '');",
     replacement: "          (weightedCalc ? ' gewichtet' : '');",
-    expected: "Kein deutscher Bildschirmsatz sitzt fest — die neue Wache — 0.30.0"
+    expected: "Kein deutscher Bildschirmsatz sitzt fest — die neue Wache"
   },
   {
     nr: '907', name: "Die neue Wache schaut an jeder Kennung vorbei",
     file: 'test/release_030.js',
     search: "    const isName = (t) => /^[a-z0-9][a-z0-9._#/-]*$/.test(t.trim()) || /^#\\//.test(t.trim());",
     replacement: "    const isName = (t) => true;",
-    expected: "Kein deutscher Bildschirmsatz sitzt fest — die neue Wache — 0.30.0"
+    expected: "Kein deutscher Bildschirmsatz sitzt fest — die neue Wache"
   },
   {
     nr: '908', name: "Eine zweite Einteilung steht neben der ersten",
     file: "public/app.js",
     search: "  const SECTIONS = [['overdue', 'list.dueOverdue'], ['today', 'list.dueToday'],",
     replacement: "  const dueOf = (z) => !z.dueDate ? 'none' : 'later';\n  const SECTIONS = [['overdue', 'list.dueOverdue'], ['today', 'list.dueToday'],",
-    expected: "Das Faelligkeitsdatum bekommt Farbe — 0.30.0"
+    expected: "Das Faelligkeitsdatum bekommt Farbe"
   },
   {
     nr: '909', name: "Zwei Zustaende des Faelligkeitsdatums sind gleich gefaerbt",
     file: "public/style.css",
     search: ".cmt-due.due-done { color: var(--green); text-decoration: line-through; }",
     replacement: ".cmt-due.due-done { color: var(--blue); text-decoration: line-through; }",
-    expected: "Das Faelligkeitsdatum bekommt Farbe — 0.30.0"
+    expected: "Das Faelligkeitsdatum bekommt Farbe"
   },
   {
     nr: '910', name: "Das Datum verschwindet beim Abhaken wieder",
     file: "public/app.js",
     search: "              ? (task || done ? `<button class=\"link-btn cmt-due${",
     replacement: "              ? (task ? `<button class=\"link-btn cmt-due${",
-    expected: "Das Faelligkeitsdatum bekommt Farbe — 0.30.0"
+    expected: "Das Faelligkeitsdatum bekommt Farbe"
   },
   {
     nr: '911', name: "Die Vokabelkarte behaelt ihre Luft",
     file: "public/style.css",
     search: "  .vocabulary-grid .field { margin-bottom: 4px; }",
     replacement: "  .vocabulary-grid .field { margin-bottom: 10px; }",
-    expected: "Der Bewertungskasten und die Vokabelkarte — 0.30.0"
+    expected: "Der Bewertungskasten und die Vokabelkarte"
   },
   {
     nr: '912', name: "Die Luft geht auch dort weg, wo nur ein Zugang ist",
     file: "public/style.css",
     search: "  .rlist:not(.no-average) .rrow .rname { padding-top: 4px; line-height: 1.35; }",
     replacement: "  .rrow .rname { padding-top: 4px; line-height: 1.35; }",
-    expected: "Der Bewertungskasten und die Vokabelkarte — 0.30.0"
+    expected: "Der Bewertungskasten und die Vokabelkarte"
   },
   {
     nr: '913', name: "Die Zahl am gefallenen Umschalter steht wieder in der Sprachdatei",
     file: "public/languages/de.json",
     search: "  \"list.tags\": ",
     replacement: "  \"list.tagsCount\": \"Tags ({length})\",\n  \"list.tags\": ",
-    expected: "Die Tagzeile steht offen — 0.30.0"
+    expected: "Die Tagzeile steht offen"
   },
   {
     nr: '914', name: "Der Knopf heisst wieder „Wer hat bewertet\"",
     file: "public/languages/de.json",
     search: "  \"entry.whoRated\": \"Wer?\",",
     replacement: "  \"entry.whoRated\": \"Wer hat bewertet\",",
-    expected: "Der Bewertungskasten und die Vokabelkarte — 0.30.0"
+    expected: "Der Bewertungskasten und die Vokabelkarte"
   },
   {
     nr: '915', name: "Die Sternzeile behaelt ihre Luft unter den Sternen",
     file: "public/style.css",
     search: "  .rlist:not(.no-average) .rrow .rreset-cell { padding-bottom: 5px; }",
     replacement: "  .rlist:not(.no-average) .rrow .rreset-cell { padding-bottom: 9px; }",
-    expected: "Der Bewertungskasten und die Vokabelkarte — 0.30.0"
+    expected: "Der Bewertungskasten und die Vokabelkarte"
   },
   {
     nr: "916", name: "Beide Rasterzeilen der Tagzeile teilen sich wieder die Hoehe",
     file: "public/style.css",
     search: "  .frow-tags.tags-deep { grid-template-rows: auto auto 1fr; }",
     replacement: "  .frow-tags.tags-deep { grid-template-rows: auto auto auto; }",
-    expected: "Die Tagzeile rueckt nach oben \u2014 0.30.1"
+    expected: "Die Tagzeile rueckt nach oben"
   },
   {
     nr: "917", name: "Der Umschalter sitzt wieder mittig in seiner Zeile",
     file: "public/style.css",
     search: "  .frow-tags > .tagmode { grid-column: 1; grid-row: 2; margin-right: 0;\n    align-self: start; }",
     replacement: "  .frow-tags > .tagmode { grid-column: 1; grid-row: 2; margin-right: 0; }",
-    expected: "Die Tagzeile rueckt nach oben \u2014 0.30.1"
+    expected: "Die Tagzeile rueckt nach oben"
   },
   {
     nr: "918", name: "Die Tags sind wieder so gross wie vorher",
     file: "public/style.css",
     search: "  .pill-tag { font-size: .72rem; padding: 4px 10px; }",
     replacement: "  .pill-tag { font-size: .77rem; padding: 7px 13px; }",
-    expected: "Die Tagzeile rueckt nach oben \u2014 0.30.1"
+    expected: "Die Tagzeile rueckt nach oben"
   },
   {
     nr: "919", name: "Die Festschrift der Tags faellt",
     file: "public/style.css",
     search: "  .pill-tag { font-size: .72rem; padding: 4px 10px; }",
     replacement: "  .pill-tag { font-size: .72rem; padding: 4px 10px; font-family: inherit; }",
-    expected: "Die Tagzeile rueckt nach oben \u2014 0.30.1"
+    expected: "Die Tagzeile rueckt nach oben"
   },
   {
     nr: "920", name: "Die Kategorienpille schrumpft mit",
     file: "public/style.css",
     search: "  .pill-tag { font-size: .72rem; padding: 4px 10px; }",
     replacement: "  .pill-tag { font-size: .72rem; padding: 4px 10px; }\n  .pill { font-size: .72rem; }",
-    expected: "Die Tagzeile rueckt nach oben \u2014 0.30.1"
+    expected: "Die Tagzeile rueckt nach oben"
   },
   {
     nr: "921", name: "Der Wochentag bleibt auch am Telefon stehen",
     file: "public/style.css",
     search: "  .trow .tweek { display: none; }",
     replacement: "  .trow .tweek { display: inline; }",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "922", name: "Der Tagkasten greift sich wieder die ganze Breite",
     file: "public/style.css",
     search: "  .trow .ttags { flex: 1 1 auto; }",
     replacement: "  .trow .ttags { flex: 1 1 0; }",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "923", name: "Mit Tags bricht die Zeile nicht mehr vor den Sternen um",
     file: "public/style.css",
     search: "  .trow-tags::after { content: ''; flex-basis: 100%; height: 0; order: 1; }",
     replacement: "  .trow-tags::after { content: ''; height: 0; order: 1; }",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "924", name: "Die Zeile sagt nicht mehr, ob sie Tags traegt",
     file: "public/app.js",
     search: "      if ((d.tags || []).length) row.classList.add('trow-tags');",
     replacement: "      if (false) row.classList.add('trow-tags');",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "925", name: "\u201emehr\" steht hinter den Sternen statt bei den Tags",
     file: "public/app.js",
     search: "        row.append(date, wd, ...(open ? [open] : []), tagBox, more, tail);",
     replacement: "        row.append(date, wd, ...(open ? [open] : []), tagBox, tail, more);",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "926", name: "Die Tags eines Testtags werden nicht mehr auf eine Reihe begrenzt",
     file: "public/app.js",
     search: "      const trimmed = limitCloud(tagBox, opened ? 0 : 1);",
     replacement: "      const trimmed = limitCloud(tagBox, 0);",
-    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt \u2014 0.30.1"
+    expected: "Die Testtagzeile ordnet sich nach ihrem Inhalt"
   },
   {
     nr: "927", name: "Der Zaehler verliert seinen Titel",
     file: "public/app.js",
     search: "  `<span class=\"mcount\" title=\"${esc(long)}\">${esc(text)}</span>`;",
     replacement: "  `<span class=\"mcount\">${esc(text)}</span>`;",
-    expected: "Der Zaehler entsteht an einer Stelle, mit Zahl und Wort \u2014 0.30.1"
+    expected: "Der Zaehler entsteht an einer Stelle, mit Zahl und Wort"
   },
   {
     nr: "928", name: "Die Tagkarte nennt nur die beiden Zahlen",
     file: "public/app.js",
     search: "      counter: e => `${e.usage_count} ${vThing(e.usage_count)} \u00b7 ${e.test_usage_count} ${vTime(e.test_usage_count)}`,",
     replacement: "      counter: e => `${e.usage_count} \u00b7 ${e.test_usage_count}`,",
-    expected: "Der Zaehler entsteht an einer Stelle, mit Zahl und Wort \u2014 0.30.1"
+    expected: "Der Zaehler entsteht an einer Stelle, mit Zahl und Wort"
   },
   {
     nr: "929", name: "Eine zu spaet erledigte Aufgabe verliert ihr Rot",
     file: "public/app.js",
     search: "  if (z.dueDate < todayKey()) return settled ? 'late' : 'overdue';",
     replacement: "  if (settled) return 'done';\n  if (z.dueDate < todayKey()) return 'overdue';",
-    expected: "Das Faelligkeitsdatum bekommt Farbe \u2014 0.30.0"
+    expected: "Das Faelligkeitsdatum bekommt Farbe"
   },
   {
     nr: "930", name: "Gerissen und gehalten tragen dieselbe Farbe",
     file: "public/style.css",
     search: ".cmt-due.due-late { color: var(--red); text-decoration: line-through; }",
     replacement: ".cmt-due.due-late { color: var(--green); text-decoration: line-through; }",
-    expected: "Das Faelligkeitsdatum bekommt Farbe \u2014 0.30.0"
+    expected: "Das Faelligkeitsdatum bekommt Farbe"
   },
   {
     nr: "931", name: "Das Faelligkeitsdatum verschwindet wieder hinter der Bedienung",
     file: "public/app.js",
     search: "      const dueShown = (task || done) && c.dueDate;",
     replacement: "      const dueShown = false;",
-    expected: "Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht \u2014 0.30.1"
+    expected: "Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht"
   },
   {
     nr: "932", name: "Wer nicht aendern darf, bekommt wieder einen Knopf",
     file: "public/app.js",
-    search: "              : `<span class=\"cmt-due on due-${esc(dueState)}\"",
-    replacement: "              : `<button class=\"cmt-due on due-${esc(dueState)}\"",
-    expected: "Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht \u2014 0.30.1"
+    search: "              : `<span class=\"cmt-due on due-${esc(dueState())}\"",
+    replacement: "              : `<button class=\"cmt-due on due-${esc(dueState())}\"",
+    expected: "Das Faelligkeitsdatum sieht jeder, der den Eintrag sieht"
   },
   {
     nr: "933", name: "Der Stern am Telefon ist wieder so gross wie am Finger",
     file: "public/style.css",
     search: "  .star { font-size: 1.1rem; }",
     replacement: "  .star { font-size: 1.25rem; }",
-    expected: "Die Sortierung trennt Grundlage und Richtung \u2014 0.28.1"
+    expected: "Die Sortierung trennt Grundlage und Richtung"
   },
   {
     nr: "934", name: "Der Abstand zwischen den Sternen bleibt, wie er war",
     file: "public/style.css",
     search: "  .stars { gap: 2px; }",
     replacement: "  .stars { gap: 3px; }",
-    expected: "Die Sortierung trennt Grundlage und Richtung \u2014 0.28.1"
+    expected: "Die Sortierung trennt Grundlage und Richtung"
   },
   {
     nr: "935", name: "Die beiden Verweise stehen wieder am Zeilenende",
     file: "public/style.css",
     search: "  .frow-tags.tags-deep > .frow-right-end { grid-column: 1; grid-row: 2;\n    align-self: start; justify-self: start; gap: 4px; }",
     replacement: "  .frow-tags.tags-deep > .frow-right-end { grid-row: 1 / -1; align-self: start; }",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "936", name: "Der Umschalter steht wieder in der zweiten Rasterzeile",
     file: "public/style.css",
     search: "  .frow-tags.tags-deep > .tagmode { grid-row: 3; }",
     replacement: "  .frow-tags.tags-deep > .tagmode { grid-row: 2; }",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "937", name: "\u201emehr\" steht wieder als Wort statt als Zeichen",
     file: "public/app.js",
     search: "      m.title = cloudOpen.overview ? t('list.less') : t('list.more');",
     replacement: "      m.textContent = cloudOpen.overview ? t('list.less') : t('list.more');",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "938", name: "Der Ruecksetzer nimmt wieder das Kreuz",
     file: "public/app.js",
     search: "      c.innerHTML = ICON_RESET;",
     replacement: "      c.innerHTML = ICON_X;",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "939", name: "Die Zeichen sagen dem Vorleseprogramm nichts mehr",
     file: "public/app.js",
     search: "      m.setAttribute('aria-label', m.title);",
     replacement: "      m.title = m.title;",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "940", name: "Der Umschalter bleibt verborgen, auch wenn er greift",
     file: "public/app.js",
     search: "    if (cloudOpen.overview || f.tagIds.length > 1) r3.classList.add('tags-live');",
     replacement: "    if (cloudOpen.overview) r3.classList.add('tags-live');",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "941", name: "Der Umschalter steht immer da, auch zugeklappt",
     file: "public/style.css",
     search: "  .frow-tags:not(.tags-live) > .tagmode { display: none; }",
     replacement: "  .frow-tags.tags-live > .tagmode { display: inline-flex; }",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "942", name: "Das Zeichen ist kein Ziel mehr fuer den Finger",
     file: "public/style.css",
     search: "  width: 30px; height: 30px; padding: 0; border-radius: 7px;",
     replacement: "  width: 16px; height: 16px; padding: 0; border-radius: 7px;",
-    expected: "Die Tagzeile traegt Zeichen statt Woerter \u2014 0.30.2"
+    expected: "Die Tagzeile traegt Zeichen statt Woerter"
   },
   {
     nr: "943", name: "Die zugeklappte Wolke zeigt wieder EINE Reihe",
     file: "public/app.js",
     search: "    const cloudLimit = getComputedStyle(r3).display === 'grid' ? 2 : 1;",
     replacement: "    const cloudLimit = 1;",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: "944", name: "Die zwei Reihen gelten auch am Schreibtisch",
     file: "public/app.js",
     search: "getComputedStyle(r3).display === 'grid' ? 2 : 1;",
     replacement: "2;",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
-    nr: "945", name: "Die Anordnung von 0.30.2 gilt wieder immer",
+    nr: "945", name: "Die alte Anordnung gilt wieder immer",
     file: "public/app.js",
     search: "    if (cloudRows(g3) > 1) r3.classList.add('tags-deep');",
     replacement: "    r3.classList.add('tags-deep');",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: "946", name: "Die Anordnung greift erst ab drei Reihen",
     file: "public/app.js",
     search: "if (cloudRows(g3) > 1) r3.classList",
     replacement: "if (cloudRows(g3) > 2) r3.classList",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: '947', name: "Der Zeilenzaehler nimmt jede Marke als eigene Zeile",
     file: 'public/app.js',
     search: "    if (!tops.length || k.offsetTop - tops[tops.length - 1] > height / 2) tops.push(k.offsetTop);",
     replacement: "    tops.push(k.offsetTop);",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: '948', name: "Der Zeilenzaehler misst wieder selbst",
     file: 'public/app.js',
     search: "function cloudTops(box) {\n  const height = cloudLine(box);",
     replacement: "function cloudTops(box) {\n  const first = box.firstElementChild;\n  const height = first ? first.offsetHeight || 0 : 0;",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: '949', name: "Eine Rundung beginnt wieder eine neue Zeile",
@@ -6551,14 +6547,14 @@ const REGRESSIONS = [
     file: "public/style.css",
     search: "  .frow-tags { grid-template-rows: auto 1fr; }",
     replacement: "  .frow-tags { grid-template-rows: auto auto 1fr; }",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   {
     nr: "951", name: "Der Umschalter nennt seinen Traeger nicht mehr",
     file: "public/style.css",
     search: "  .frow-tags.tags-deep > .tagmode { grid-row: 3; }",
     replacement: "  .frow-tags > .tagmode { grid-row: 3; }",
-    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe \u2014 0.30.3"
+    expected: "Die zugeklappte Tagzeile fuellt ihre Hoehe"
   },
   /* ---- Sprachdateien gegengelesen ---- */
   {
@@ -6566,156 +6562,142 @@ const REGRESSIONS = [
     file: 'public/languages/de.json',
     search: "  \"entry.testedFirstHint\": ",
     replacement: "  \"entry.targetBlank\": \"_blank\",\n  \"entry.testedFirstHint\": ",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '953', name: 'Der geoeffnete Tab bekommt sein `noopener` nicht mehr',
     file: 'public/app.js',
-    search: "        if (!search) return window.open(l.url, '_blank', 'noopener,noreferrer');",
-    replacement: "        if (!search) return window.open(l.url, '_blank');",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    search: "        window.open(address, '_blank', 'noopener,noreferrer');",
+    replacement: "        window.open(address, '_blank');",
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '954', name: 'Der Abstand der Listenseite steht wieder inline am Knoten',
     file: 'public/app.js',
     search: "    <p class=\"hint page-hint${multipleUsers() ? ' above-pills' : ''}\" id=\"open-hint\"></p>",
     replacement: "    <p class=\"hint\" id=\"open-hint\" style=\"margin:0 0 ${multipleUsers() ? '10px' : '20px'}\"></p>",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '955', name: 'Die englische Datei traegt einen Schluessel weniger',
     file: 'public/languages/en.json',
     search: "  \"card.active\": \"active\",\n",
     replacement: "",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '956', name: 'Ein Text schliesst wieder mit einem geraden Anfuehrungszeichen',
     file: 'public/languages/de.json',
     search: "  \"entry.titleDeleteHint\": \"„{title}“ wird gelöscht.\",",
     replacement: "  \"entry.titleDeleteHint\": \"„{title}\\\" wird gelöscht.\",",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '957', name: 'Eine der vier Video-Meldungen sagt wieder „Standbild"',
     file: 'public/languages/de.json',
     search: "  \"server.videoStill\": \"Video und Video-Vorschaubild gehören zusammen.\",",
     replacement: "  \"server.videoStill\": \"Video und Standbild gehören zusammen.\",",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '958', name: '„gruppiert nach" heisst wieder „sortiert nach"',
     file: 'public/languages/de.json',
     search: "offen, gruppiert nach ",
     replacement: "offen, sortiert nach ",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '960', name: 'Der Export verlaesst wieder „das Haus"',
     file: 'public/languages/de.json',
     search: "in {n} Dateien — {contents}",
     replacement: "in {n} Dateien, die das Haus verlassen — {contents}",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '961', name: 'Der Filterhinweis nennt die Knoepfe wieder „Pillen"',
     file: 'public/languages/de.json',
     search: "  \"card.exportWritesHint\": \"Schreibt den gesamten Bestand in eine Datei; die erwartete Größe steht an den Knöpfen.\",",
     replacement: "  \"card.exportWritesHint\": \"Schreibt den gesamten Bestand in eine Datei; die erwartete Größe steht an den Pillen.\",",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
   {
     nr: '962', name: 'Die Vokabelkarte schreibt wieder „Sache" vor',
     file: 'public/languages/de.json',
     search: "  \"card.itemOne\": \"Das Bewertete, Einzahl\",",
     replacement: "  \"card.itemOne\": \"Sache, Einzahl\",",
-    expected: 'Die Sprachdateien werden gegengelesen — 0.31.0'
+    expected: 'Die Sprachdateien werden gegengelesen'
   },
 
   /* ---- Deutsche Sprachdatei ---- */
   {
-    nr: '964', name: 'Die Gleichlautprobe nennt ihre eigene Blindstelle nicht mehr',
-    file: 'tools/gleichlaut.js',
-    search: "   WOFUER SIE BLIND IST, UND DAS GEHOERT HIERHER:\n   SIE FUEHRT DEN CODE NICHT AUS.",
-    replacement: "   SIE BILDET NACH.",
-    expected: 'Deutsch sitzt — 0.31.1'
-  },
-  {
     nr: '966', name: 'Ein Schluessel traegt wieder ein blosses Fuellwort',
     file: 'public/languages/de.json',
-    search: "  \"card.partLoaded\": \"geladen\",",
+    search: "  \"card.partLoaded\": \"heruntergeladen\",",
     replacement: "  \"card.partLoaded\": \"und\",",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '967', name: 'Ein Wert oeffnet wieder eine Klammer, die er nicht schliesst',
     file: 'public/languages/de.json',
     search: "  \"card.includeFiles\": \"Angehängte Dateien mitnehmen (+{size})\",",
     replacement: "  \"card.includeFiles\": \"Angehängte Dateien mitnehmen (+\",",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '968', name: 'Ein Anschlussstueck haengt an keinem Satz mehr',
     file: 'public/languages/de.json',
     search: "dann der Durchschnitt darüber{extra}.",
     replacement: "dann der Durchschnitt darüber.",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '969', name: 'Ein Vergleich steht wieder neben einem Textruf',
     file: 'public/app.js',
     search: "    if (state) state.innerHTML = status.an",
     replacement: "    if (state && t('card.on') !== t('card.off')) state.innerHTML = status.an",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '970', name: 'Die tuerkische Datei traegt einen Schluessel weniger',
     file: 'public/languages/tr.json',
     search: "  \"card.active\": \"etkin\",\n",
     replacement: "",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '971', name: 'Ein deutscher Satz verliert seine Hervorhebung',
     file: 'public/languages/de.json',
     search: "  \"login.welcome\": \"Willkommen, **{name}** — bitte ein Passwort wählen.\",",
     replacement: "  \"login.welcome\": \"Willkommen, {name} — bitte ein Passwort wählen.\",",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '972', name: 'Eine Vokabelbeschriftung nennt wieder ihr Vorgabewort',
     file: 'public/languages/de.json',
     search: "  \"card.itemOne\": \"Das Bewertete, Einzahl\",",
     replacement: "  \"card.itemOne\": \"Das Bewertete, Einzahl (Vorgabe: Eintrag)\",",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '973', name: 'Eine Exportgroesse steht wieder in der Sprachdatei',
     file: 'public/languages/de.json',
     search: "  \"card.mergeExplainHint\":",
     replacement: "  \"card.mb50\": \"50 MB\",\n  \"card.mergeExplainHint\":",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '974', name: 'Ein deutscher Wert traegt wieder eine HTML-Entitaet',
     file: 'public/languages/de.json',
     search: "steht künftig unter „Gelöschter Benutzer {number}“.",
     replacement: "steht künftig unter „Gelöschter Benutzer &lt;{number}&gt;“.",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '975', name: 'Ein Wert traegt wieder die Einrueckung des Quelltexts',
     file: 'public/languages/de.json',
     search: "\"card.storeCaveat\": \"Verlustbehaftet: bei Fotos rund zwei Drittel kleiner,",
     replacement: "\"card.storeCaveat\": \"Verlustbehaftet: bei Fotos rund zwei Drittel kleiner,\\n          ",
-    expected: 'Deutsch sitzt — 0.31.1'
-  },
-  {
-    nr: '976', name: 'Ein Eintrag der Umbenennungstafel zeigt wieder ins Leere',
-    file: 'tools/keys.json',
-    search: "  \"karte.laden\": \"card.confirmOnce\",",
-    replacement: "  \"karte.laden\": \"card.loadLower\",",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   /* ---- Englische Sprachdatei, Rueckbauten in den Daten ---- */
   {
@@ -6723,35 +6705,35 @@ const REGRESSIONS = [
     file: 'public/languages/de.json',
     search: "  \"card.appearance\": \"Darstellung\",",
     replacement: "  \"card.appearance\": \"Aussehen\",",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '979', name: 'Ein englisches Mehrzahlpaar wird ein einzelner Satz',
     file: 'public/languages/en.json',
     search: "  \"card.wordsMissing\": {\n    \"one\": \"1 vocabulary word\",\n    \"other\": \"{n} vocabulary words\"\n  },",
     replacement: "  \"card.wordsMissing\": \"{n} vocabulary words\",",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '980', name: 'Ein englischer Wert verliert einen Platzhalter',
     file: 'public/languages/en.json',
     search: "\"card.deleteFreesHint\": {\n    \"one\": \"**{n} backup will be deleted** — {bytes} free.\",",
     replacement: "\"card.deleteFreesHint\": {\n    \"one\": \"**{n} backup will be deleted** — free.\",",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '981', name: 'Ein englischer Wert traegt wieder ein Wort der Verbotsliste',
     file: 'public/languages/en.json',
     search: "\"card.keyBesideHint\": \"**The key is in the same directory as the database**",
     replacement: "\"card.keyBesideHint\": \"**The key sits next to the database**",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '982', name: 'Ein englischer Wert traegt wieder eine HTML-Entitaet',
     file: 'public/languages/en.json',
     search: "appear under “Deleted user” with a number.",
     replacement: "appear under “Deleted user &lt;number&gt;”.",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     /* Laenger ohne zusaetzlichen Satz; den zusaetzlichen Satz prueft 984. */
@@ -6759,28 +6741,28 @@ const REGRESSIONS = [
     file: 'public/languages/en.json',
     search: "  \"card.blocksHint\": \"The order of the blocks and their collapsed state apply to all {entryMany}.\",",
     replacement: "  \"card.blocksHint\": \"The order of the blocks and whether they are collapsed applies to all {entryMany}.\",",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '984', name: 'Ein englischer Wert traegt einen Satz mehr als sein deutscher',
     file: 'public/languages/en.json',
     search: "  \"card.wayBackupHint\": \"the emergency. The complete, encrypted copy of the database — including users and settings.\",",
     replacement: "  \"card.wayBackupHint\": \"the emergency. The complete, encrypted copy of the database. Including users and settings.\",",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '985', name: 'Ein englischer Wert traegt eine US-Schreibung',
     file: 'public/languages/en.json',
     search: "  \"card.setTheme\": \"Colour scheme\"",
     replacement: "  \"card.setTheme\": \"Color scheme\"",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '986', name: 'Ein englischer Wert traegt wieder die Einrueckung des Quelltexts',
     file: 'public/languages/en.json',
     search: "  \"card.storeCaveat\": \"Lossy: about two thirds smaller for photos,",
     replacement: "  \"card.storeCaveat\": \"Lossy: about two thirds smaller for photos,\\n          ",
-    expected: 'Englisch sitzt — 0.31.2'
+    expected: 'Englisch sitzt'
   },
   {
     nr: '988', name: 'Das Label heisst wieder „Zugang beantragen"',
@@ -6795,28 +6777,28 @@ const REGRESSIONS = [
     file: 'public/languages/tr.json',
     search: "  \"card.wordsMissing\": {\n    \"one\": \"1 sözcük\",\n    \"other\": \"{n} sözcük\"\n  },",
     replacement: "  \"card.wordsMissing\": \"{n} sözcük\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '991', name: 'Ein tuerkischer Wert verliert einen Platzhalter',
     file: 'public/languages/tr.json',
     search: "\"card.deleteFreesHint\": {\n    \"one\": \"**{n} yedekleme silinecek** — {bytes} boşalır.\",",
     replacement: "\"card.deleteFreesHint\": {\n    \"one\": \"**{n} yedekleme silinecek** — boşalır.\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '992', name: 'Ein tuerkischer Wert traegt wieder „haptan" — mit angeklebter Endung',
     file: 'public/languages/tr.json',
     search: "  \"card.exportWritesHint\": \"Bütün veriyi bir dosyaya yazar; beklenen boyut düğmelerin üzerinde gösterilir.\",",
     replacement: "  \"card.exportWritesHint\": \"Bütün veriyi bir dosyaya yazar; beklenen boyut hapların üzerinde gösterilir.\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '993', name: 'Ein tuerkischer Wert traegt wieder ein deutsches Anfuehrungszeichen',
     file: 'public/languages/tr.json',
     search: "  \"card.approveAsk\": \"“{username}” onaylansın mı?\",",
     replacement: "  \"card.approveAsk\": \"„{username}“ onaylansın mı?\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     /* Laenger ohne zusaetzlichen Satz; den zusaetzlichen Satz prueft 995. */
@@ -6824,49 +6806,49 @@ const REGRESSIONS = [
     file: 'public/languages/tr.json',
     search: "  \"card.blocksHint\": \"Blokların sırası ve açık mı kapalı mı olduğu her {entryOne} için geçerlidir.\",",
     replacement: "  \"card.blocksHint\": \"Blokların sırası ve açık mı yoksa kapalı mı olduğu her {entryOne} için geçerlidir.\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '995', name: 'Ein tuerkischer Wert traegt einen Satz mehr als sein deutscher',
     file: 'public/languages/tr.json',
     search: "  \"card.wayBackupHint\": \"acil durum. Veritabanının eksiksiz, şifrelenmiş kopyası — kullanıcılar ve ayarlar dahil.\",",
     replacement: "  \"card.wayBackupHint\": \"acil durum. Veritabanının eksiksiz, şifrelenmiş kopyası. Kullanıcılar ve ayarlar dahil.\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '996', name: 'Ein tuerkischer Wert traegt wieder eine HTML-Entitaet',
     file: 'public/languages/tr.json',
     search: "Katkılar kalır ve “Silinen kullanıcı” adıyla bir numarayla görünür.",
     replacement: "Katkılar kalır ve “Silinen kullanıcı &lt;numara&gt;” altında görünür.",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '997', name: 'Ein Vokabelwort verliert seine Mehrzahl wieder — „Öğeler" wird „Öğe"',
     file: 'public/languages/tr.json',
     search: "  \"vocabulary.entryMany\": \"Öğeler\",",
     replacement: "  \"vocabulary.entryMany\": \"Öğe\",",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '998', name: 'Eine Mehrzahl steht hinter einer Zahl — „{n} yedeklemeler"',
     file: 'public/languages/tr.json',
     search: "  \"card.backupsDeleted\": {\n    \"one\": \"{n} yedekleme silindi ({bytes} boşaldı){extra}\",\n    \"other\": \"{n} yedekleme silindi ({bytes} boşaldı){extra}\"\n  },",
     replacement: "  \"card.backupsDeleted\": {\n    \"one\": \"{n} yedekleme silindi ({bytes} boşaldı){extra}\",\n    \"other\": \"{n} yedeklemeler silindi ({bytes} boşaldı){extra}\"\n  },",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '999', name: 'Ein tuerkischer Wert spricht den Benutzer wieder hoeflich an',
     file: 'public/languages/tr.json',
     search: "Çift adresleri değiştir ya da boşalt;",
     replacement: "Çift adresleri değiştirin ya da boşaltın;",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   {
     nr: '1000', name: 'Ein tuerkischer Wert traegt wieder die Einrueckung des Quelltexts',
     file: 'public/languages/tr.json',
     search: "  \"card.storeCaveat\": \"Kayıplı: fotoğraflarda yaklaşık üçte iki daha küçük,",
     replacement: "  \"card.storeCaveat\": \"Kayıplı: fotoğraflarda yaklaşık üçte iki daha küçük,\\n          ",
-    expected: 'Tuerkisch sitzt — 0.31.3'
+    expected: 'Tuerkisch sitzt'
   },
   /* ---- Einzahl nach einer Zahl ---- */
   {
@@ -6874,56 +6856,56 @@ const REGRESSIONS = [
     file: 'public/languages/de.json',
     search: "  \"_afterNumber\": \"plural\",",
     replacement: "  \"_afterNumber\": \"one\",",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1003', name: 'Tuerkisch verliert seine Stellungsregel',
     file: 'public/languages/tr.json',
     search: "  \"_afterNumber\": \"one\",",
     replacement: "  \"_afterNumber\": \"plural\",",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1004', name: 'Eine Zaehlerstelle greift wieder zu `plural()`',
     file: 'public/app.js',
     search: "const vTask = (n) => counted(n, V.taskOne, V.taskMany);",
     replacement: "const vTask = (n) => plural(n, V.taskOne, V.taskMany);",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1005', name: '`counted()` entscheidet an der Locale statt an der Datei',
     file: 'public/app.js',
     search: "  return AFTER_NUMBER === 'one' ? one : plural(n, one, other);",
     replacement: "  return LOCALE.startsWith('tr') ? one : plural(n, one, other);",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1006', name: 'Ein Satz mit `her` faellt auf die Mehrzahlform zurueck',
     file: 'public/languages/tr.json',
     search: "olduğu her {entryOne} için geçerlidir.",
     replacement: "olduğu her {entryMany} için geçerlidir.",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1007', name: 'Die Kruecke „listesi" kommt hinter das Vokabelwort zurueck',
     file: 'public/languages/tr.json',
     search: "  \"list.openTasks\": \"Açık {taskMany}\",",
     replacement: "  \"list.openTasks\": \"Açık {taskMany} listesi\",",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1008', name: 'Die Vorschau der Vokabelkarte setzt wieder eine Zahl vor die Mehrzahl',
     file: 'public/app.js',
     search: "</span><span>${many(7, sm)}</span>",
     replacement: "</span><span>7 ${esc(sm)}</span>",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
   {
     nr: '1009', name: 'Die Vorschau fragt die Sprache des LESERS statt der gezeigten',
     file: 'public/app.js',
     search: "(afterNumberOf(namesLanguage()) === 'one' ? esc(word) : `${n} ${esc(word)}`);",
     replacement: "(AFTER_NUMBER === 'one' ? esc(word) : `${n} ${esc(word)}`);",
-    expected: 'Nach einer Zahl die Einzahl — 0.31.4'
+    expected: 'Nach einer Zahl die Einzahl'
   },
 
   /* ---- Einen anderen markieren ---- */
@@ -6932,7 +6914,7 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "          SUM(CASE WHEN m.comment_id IS NULL THEN 0 ELSE 1 END) AS marked",
     replacement: "          COUNT(*) AS marked",
-    expected: 'Einen anderen markieren — 0.32.0'
+    expected: 'Einen anderen markieren'
   },
   {
     nr: '1011', name: 'Die Markierung wird zur Fundstelle der Suche',
@@ -6946,14 +6928,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "     LEFT JOIN comment_mentions m ON m.comment_id = c.id AND m.user_id = ?",
     replacement: "     LEFT JOIN comment_mentions m ON m.comment_id = c.id AND (m.user_id = ? OR 1)",
-    expected: 'Einen anderen markieren — 0.32.0'
+    expected: 'Einen anderen markieren'
   },
   {
     nr: '1013', name: 'Die Markierung schickt den Namen statt der Nummer',
     file: 'server.js',
     search: "    markedPer.get(z.comment_id).push({ handle: z.handle, author: authorFrom(card, z.user_id) });",
     replacement: "    markedPer.get(z.comment_id).push({ handle: z.handle, author: { id: z.user_id, name: z.handle, deleted: false } });",
-    expected: 'Einen anderen markieren — 0.32.0'
+    expected: 'Einen anderen markieren'
   },
   {
     nr: '1014', name: 'Das fuenfzehnte Vokabelwort faellt aus der Karte',
@@ -6988,7 +6970,7 @@ const REGRESSIONS = [
     file: 'test/ui_overview.js',
     search: "      const YEDEK_STEM = /(?<![\\p{L}])yede[kğ](?!leme)[\\p{L}]*/iu;",
     replacement: "      const YEDEK_STEM = /\\byedek(ler|leri|le|tir)?\\b/i;",
-    expected: '„Backup" heisst auf Tuerkisch yedekleme — 0.25.1'
+    expected: '„Backup" heisst auf Tuerkisch yedekleme'
   },
   {
     /* Wie 787, aber mit „Son yedeğe" statt „Son yedek". */
@@ -6996,14 +6978,14 @@ const REGRESSIONS = [
     file: 'public/languages/tr.json',
     search: "\"card.lastBackup\": \"Son yedekleme\"",
     replacement: "\"card.lastBackup\": \"Son yedeğe\"",
-    expected: '„Backup" heisst auf Tuerkisch yedekleme — 0.25.1'
+    expected: '„Backup" heisst auf Tuerkisch yedekleme'
   },
   {
     nr: '1023', name: 'Der Anbietername geht wieder fest auf Deutsch hinaus',
     file: 'server.js',
     search: "      ({ ...a, name: a.nameKey ? t(localeOf(req), a.nameKey) : a.name,",
     replacement: "      ({ ...a, name: a.name,",
-    expected: 'Der Bildschirmtext-Waechter — 0.22.0'
+    expected: 'Der Bildschirmtext-Waechter'
   },
   {
     nr: '1024', name: "„Mehr“ misst bei neuer Breite oder Schrift nicht neu",
@@ -7017,7 +6999,7 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  trimMore(app);",
     replacement: "",
-    expected: 'Server-Befehle nur im Kasten — 0.22.0'
+    expected: 'Server-Befehle nur im Kasten'
   },
   {
     nr: '1026', name: 'Der eingerichtete Anbieter heisst in der Karte wieder fest deutsch',
@@ -7035,14 +7017,14 @@ const REGRESSIONS = [
     replacement: "const SORT_STATUS = { rating_desc: 'tested', rating_asc: 'tested',\n"
       + "  potential_desc: 'untested', potential_asc: 'untested' };\n"
       + "const statusEffective = (f) => SORT_STATUS[f.sort] || f.tested;",
-    expected: 'Die Sortierung gibt den Status NICHT mehr vor — 0.32.1'
+    expected: 'Die Sortierung gibt den Status NICHT mehr vor'
   },
   {
     nr: '1028', name: 'Die Filterzahl misst wieder gegen eine Ruhestellung',
     file: 'public/app.js',
     search: "  if (f.tested !== v.tested) n++;",
     replacement: "  if (f.tested !== (/^(rating|potential)_/.test(f.sort) ? f.tested : v.tested)) n++;",
-    expected: 'Die Sortierung gibt den Status NICHT mehr vor — 0.32.1'
+    expected: 'Die Sortierung gibt den Status NICHT mehr vor'
   },
   {
     nr: '1029', name: 'Die Zaehlzeile setzt wieder ein Wort neben die Zahl',
@@ -7070,21 +7052,21 @@ const REGRESSIONS = [
     file: 'public/languages/tr.json',
     search: '"entry.deleteEntry": "{entryOne} kaydını sil"',
     replacement: '"entry.deleteEntry": "{entryOne} sil"',
-    expected: 'Endungen, Woerter und Zahlen — 0.32.1'
+    expected: 'Endungen, Woerter und Zahlen'
   },
   {
     nr: '1033', name: 'Die tuerkische Fragepartikel haengt wieder am Platzhalter',
     file: 'public/languages/tr.json',
     search: '"server.criterionKindFixed": "Bir ölçüt ya “{potential}” ya da “{ratingOne}” kutusuna aittir; sonradan değişmez."',
     replacement: '"server.criterionKindFixed": "Bir ölçütün {potential} mı yoksa {ratingOne} kutusuna mı ait olduğu sonradan değiştirilemez."',
-    expected: 'Endungen, Woerter und Zahlen — 0.32.1'
+    expected: 'Endungen, Woerter und Zahlen'
   },
   {
     nr: '1034', name: 'Das fuenfzehnte Vokabelwort steht wieder fest im deutschen Satz',
     file: 'public/languages/de.json',
     search: '"entry.noDaysYet": "Noch keine {dayMany} — unten Datum und {grade} eintragen."',
     replacement: '"entry.noDaysYet": "Noch keine {dayMany} — unten Datum und Note eintragen."',
-    expected: 'Endungen, Woerter und Zahlen — 0.32.1'
+    expected: 'Endungen, Woerter und Zahlen'
   },
   /* ---- Unvollstaendige Datenbank und Formatnummer ---- */
   {
@@ -7092,28 +7074,28 @@ const REGRESSIONS = [
     file: 'db.js',
     search: 'if (isMainThread) warnIncompleteDatabase(incompleteDatabase());',
     replacement: '// if (isMainThread) warnIncompleteDatabase(incompleteDatabase());',
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1036', name: 'Der Kasten nennt die fehlende Spalte nicht mehr beim Namen',
     file: 'db.js',
     search: "    `    ${f.place.padEnd(22)} is missing` +",
     replacement: "    `    something is missing` +",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1037', name: 'Die Probe fragt nur noch eine einzige Spalte ab',
     file: 'db.js',
     search: "  for (const [table, column, old] of REQUIRED_COLUMNS) {",
     replacement: "  for (const [table, column, old] of REQUIRED_COLUMNS.slice(0, 1)) {",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1039', name: 'Aus dem Hinweis wird ein Abbruch — die Instanz oeffnet nicht mehr',
     file: 'db.js',
     search: "function warnIncompleteDatabase(findings) {\n  if (!findings.length) return;",
     replacement: "function warnIncompleteDatabase(findings) {\n  if (!findings.length) return;\n  throw new Error('Diese Datenbank ist unvollstaendig.');",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1040', name: 'Die Probe fragt einen Merker statt des Bestands',
@@ -7121,21 +7103,21 @@ const REGRESSIONS = [
     search: "function incompleteDatabase() {\n  const tables = new Set(db.prepare(\"SELECT name FROM sqlite_master WHERE type = 'table'\")",
     replacement: "function incompleteDatabase() {\n  if (!db.prepare(\"SELECT 1 FROM settings WHERE key = 'schemaIncomplete'\").get()) return [];\n" +
       "  const tables = new Set(db.prepare(\"SELECT name FROM sqlite_master WHERE type = 'table'\")",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1041', name: 'Die Indizes auf nachgeruestete Spalten fallen wieder hart',
     file: 'db.js',
     search: "  } catch (e) {\n    logWarn(`Index ${name} not created:",
     replacement: "  } catch (e) {\n    throw e;\n    logWarn(`Index ${name} not created:",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1044', name: 'Der Import liest die Formatnummer nicht mehr',
     file: 'server.js',
     search: "  if (!Number.isFinite(fileFormat) || fileFormat < EXCHANGE_FORMAT_MIN) {",
     replacement: "  if (false) {",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     /* Formatnummer 13 steht fuer zwei verschiedene Feldnamen; die Untergrenze liegt darueber. */
@@ -7143,28 +7125,28 @@ const REGRESSIONS = [
     file: 'server.js',
     search: 'const EXCHANGE_FORMAT_MIN = 14;',
     replacement: 'const EXCHANGE_FORMAT_MIN = 13;',
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '1046', name: 'Die Exportdatei nennt die Programmfassung nicht mehr',
     file: 'server.js',
-    search: "           appVersion: VERSION,\n           criteria: critRows.map(c => c.name), criteriaWeights, criteriaPhase,",
-    replacement: "           criteria: critRows.map(c => c.name), criteriaWeights, criteriaPhase,",
-    expected: 'Der Rueckfall der Namen — 0.24.3'
+    search: "           appVersion: VERSION,\n           ...(addresses",
+    replacement: "           ...(addresses",
+    expected: 'Der Rueckfall der Namen'
   },
   {
     nr: '1047', name: 'Der Stempel behauptet, ein gewachsener Bestand sei neu angelegt',
     file: 'db.js',
     search: "  if (!grown) setDefault.run('versionCreated', JSON.stringify(APP_VERSION));",
     replacement: "  setDefault.run('versionCreated', JSON.stringify(APP_VERSION));",
-    expected: 'Der Stempel der Datenbank — 0.33.0'
+    expected: 'Der Stempel der Datenbank'
   },
   {
     nr: '1048', name: 'Die Zeile „zuletzt geoeffnet" bleibt stehen',
     file: 'db.js',
-    search: "    db.prepare(\"UPDATE settings SET value = ? WHERE key = 'versionLastOpened'\")\n      .run(JSON.stringify(APP_VERSION));",
+    search: "      db.prepare(\"UPDATE settings SET value = ? WHERE key = 'versionLastOpened'\")\n        .run(JSON.stringify(APP_VERSION));",
     replacement: "    void 0;",
-    expected: 'Der Stempel der Datenbank — 0.33.0'
+    expected: 'Der Stempel der Datenbank'
   },
   {
     nr: '1049', name: 'Der Bestandslauf fasst die Ableitungen wieder an',
@@ -7185,14 +7167,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  logLine(`Running on port ${PORT} -- ` +",
     replacement: "  logLine(`Laeuft auf Port ${PORT} -- ` +",
-    expected: 'Die sieben Waechter der Sprachdatei — 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '1052', name: 'Der Schluesselhinweis spricht wieder deutsch',
     file: 'keys.js',
     search: "    '  CAUTION: the key sits NEXT TO the database, as\\n' +",
     replacement: "    '  ACHTUNG: Der Schluessel liegt NEBEN der Datenbank, als\\n' +",
-    expected: 'Die sieben Waechter der Sprachdatei — 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
 
   /* ---- Anbietername im Containerprotokoll ---- */
@@ -7208,14 +7190,14 @@ const REGRESSIONS = [
     file: 'mail.js',
     search: "  { key: 'strato', name: 'Strato',        server: 'smtp.strato.de',     port: 465, secure: true },",
     replacement: "  { key: 'strato', name: 'Strato', nameKey: 'mail.ownServer', server: 'smtp.strato.de', port: 465, secure: true },",
-    expected: 'Der Anbietername im Containerprotokoll — 0.33.1'
+    expected: 'Der Anbietername im Containerprotokoll'
   },
   {
     nr: '1055', name: 'Der englische Name des eigenen Servers faellt weg',
     file: 'public/languages/en.json',
     search: '"mail.ownServer": "Own server"',
     replacement: '"mail.ownServer": "Eigener Server"',
-    expected: 'Der Anbietername im Containerprotokoll — 0.33.1'
+    expected: 'Der Anbietername im Containerprotokoll'
   },
   {
     nr: '1056', name: 'Der Sprachwaechter verliert mail.js wieder',
@@ -7231,28 +7213,28 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  logLine('Backup location: ' + (situation.input\n    ? situation.root\n    : `off -- ${t('en', situation.reason, situation.values)}`));",
     replacement: "  logLine('Backup location: ' + (situation.input ? situation.root : `off -- ${situation.reason}`));",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '1058', name: 'Der Grund der Sicherungszeile reist ohne seine Werte',
     file: 'server.js',
     search: "`off -- ${t('en', situation.reason, situation.values)}`",
     replacement: "`off -- ${t('en', situation.reason)}`",
-    expected: 'Die Sicherungsprobe — 0.29.0'
+    expected: 'Die Sicherungsprobe'
   },
   {
     nr: '1059', name: 'Die PUBLIC_ADDRESS-Probe antwortet wieder auf Deutsch',
     file: 'auth.js',
     search: "problem: 'The host name is missing.' };",
     replacement: "problem: 'Es fehlt der Rechnername.' };",
-    expected: 'Die sieben Waechter der Sprachdatei — 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
   {
     nr: '1060', name: 'Der Grund einer uebergangenen Sprachdatei wird wieder deutsch',
     file: 'server.js',
     search: "languageSkip(file, 'it does not carry an object');",
     replacement: "languageSkip(file, 'sie traegt kein Objekt');",
-    expected: 'Die sieben Waechter der Sprachdatei — 0.24.0'
+    expected: 'Die sieben Waechter der Sprachdatei'
   },
 
   /* ---- Funde beim Lesen ---- */
@@ -7271,7 +7253,7 @@ const REGRESSIONS = [
     file: 'testbench.js',
     search: "if (!report.abort && !report.failed && r.status !== 0)",
     replacement: "if (false)",
-    expected: 'Der Treiber sieht den Rueckgabewert — 0.34.4'
+    expected: 'Der Treiber sieht den Rueckgabewert'
   },
 
   /* ---- Befunde der Messung ---- */
@@ -7281,7 +7263,7 @@ const REGRESSIONS = [
     file: 'test/release_030.js',
     search: "        env: { ...process.env, TESTBENCH_PROBE: '1', TESTBENCH_TIME: '' } });",
     replacement: "        env: { ...process.env, TESTBENCH_PROBE: '1' } });",
-    expected: 'Die Schalterprobe haengt nicht am Elternlauf — 0.35.0'
+    expected: 'Die Schalterprobe haengt nicht am Elternlauf'
   },
 
   /* ---- Tot in den ausgelieferten Dateien ---- */
@@ -7290,14 +7272,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "      st.onclick = () => {\n        LANGUAGE_SWITCHED = a.code;\n        sendLanguages({ languageDefault: a.code }, t('card.languageDefaultSaved'));\n      };\n      const nm = document.createElement('span');\n      nm.className = 'engine-name';",
     replacement: "      st.onclick = () => {\n        LANGUAGE_SWITCHED = a.code;\n        sendLanguages({ languageDefault: a.code }, t('card.languageDefaultSaved'));\n      };\n      const nm = document.createElement('span');\n      nm.className = 'ename';",
-    expected: 'Die Karte sagt, wo Arbeit liegt — 0.25.0'
+    expected: 'Die Karte sagt, wo Arbeit liegt'
   },
   {
     nr: '1065', name: 'Die Route /api/health steht wieder da',
     file: 'server.js',
     search: "app.get('/api/manifest.json'",
     replacement: "app.get('/api/health', (req, res) => res.json({ ok: true }));\napp.get('/api/manifest.json'",
-    expected: 'Das Startbildzeichen — 0.28.0'
+    expected: 'Das Startbildzeichen'
   },
 
   /* ---- Sprachdateien und Stilblatt ---- */
@@ -7306,14 +7288,14 @@ const REGRESSIONS = [
     file: 'test/source.js',
     search: "      ...['confirm', 'invite', 'reset', 'test'].flatMap(k =>",
     replacement: "      ...['invite', 'reset', 'test'].flatMap(k =>",
-    expected: 'Jeder Schluessel der Sprachdatei hat einen Leser — 0.35.0'
+    expected: 'Jeder Schluessel der Sprachdatei hat einen Leser'
   },
   {
     nr: '1067', name: 'Der englischen Sprachdatei fehlt ein Schluessel',
     file: 'public/languages/en.json',
     search: "  \"list.backToList\":",
     replacement: "  \"list.backToListGone\":",
-    expected: 'Jeder Schluessel der Sprachdatei hat einen Leser — 0.35.0'
+    expected: 'Jeder Schluessel der Sprachdatei hat einen Leser'
   },
 
   /* ---- Umstaendlich in server.js ---- */
@@ -7329,14 +7311,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "    if (!a.list.includes(v)) refuse(a.wrong);",
     replacement: "",
-    expected: 'Die Einstellung streifen — 0.22.0'
+    expected: 'Die Einstellung streifen'
   },
   {
     nr: '1070', name: 'Der Export liest die Fotos wieder ohne ihren Ausschnitt',
     file: 'server.js',
-    search: "  `SELECT mime_type, data, thumb, medium, focus_x, focus_y, zoom, kind, duration,\n",
-    replacement: "  `SELECT mime_type, data, thumb, medium, NULL AS focus_x, NULL AS focus_y, NULL AS zoom, kind, duration,\n",
-    expected: 'Der Export in Teilen'
+    search: "  `SELECT id, mime_type, focus_x, focus_y, zoom, kind, duration,\n",
+    replacement: "  `SELECT id, mime_type, NULL AS focus_x, NULL AS focus_y, NULL AS zoom, kind, duration,\n",
+    expected: 'Fokuspunkt der Vorschau'
   },
   {
     nr: '1071', name: 'Suchen und Anlegen legt immer neu an',
@@ -7359,28 +7341,28 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  bd.innerHTML = html;\n  document.body.appendChild(bd);",
     replacement: "  bd.innerHTML = html;",
-    expected: 'Keine Browserfenster mehr — 0.22.0'
+    expected: 'Keine Browserfenster mehr'
   },
   {
     nr: '1074', name: 'Das Dialoggeruest laesst den Tastenhorcher stehen',
     file: 'public/app.js',
-    search: "    document.removeEventListener('keydown', onKey, true);\n    bd.remove();\n    atClose(v);",
-    replacement: "    bd.remove();\n    atClose(v);",
-    expected: 'Keine Browserfenster mehr — 0.22.0'
+    search: "    document.removeEventListener('keydown', onKey, true);\n    bd.remove();\n    dialogsInert();",
+    replacement: "    bd.remove();\n    dialogsInert();",
+    expected: 'Dialoge: Rolle, Name, Fokus'
   },
   {
     nr: '1075', name: 'Die Pillenreihe zeichnet sich nach dem Klick nicht neu',
     file: 'public/app.js',
-    search: "        if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert\n        draw();",
-    replacement: "        if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert",
+    search: "      if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert\n      draw();",
+    replacement: "      if (apply) apply();          // sofort sichtbar, auch wenn das Speichern scheitert",
     expected: 'Oberflaeche'
   },
   {
     nr: '1076', name: 'Die Pillenreihe faellt bei einem Fehlschlag nicht zurueck',
     file: 'public/app.js',
-    search: "        catch (e) { set(before); if (apply) apply(); draw(); toast(e.message, true); }",
-    replacement: "        catch (e) { toast(e.message, true); }",
-    expected: 'Oberflaeche'
+    search: "      catch (e) { set(before); if (apply) apply(); draw(); toast(e.message, true); }",
+    replacement: "      catch (e) { toast(e.message, true); }",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
   },
 
   /* ---- Langsam in der Auslieferung ---- */
@@ -7389,21 +7371,21 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  if (!one || !/\\bgzip\\b/.test(req.headers['accept-encoding'] || '')) return next();",
     replacement: "  if (one || true) return next();",
-    expected: 'Die Auslieferung geht gezippt hinaus — 0.35.0'
+    expected: 'Die Auslieferung geht gezippt hinaus'
   },
   {
     nr: '1078', name: 'Die gezippte Fassung traegt dieselbe Marke wie die rohe',
     file: 'server.js',
     search: "      tag: `W/\"${raw.length.toString(16)}-${at.getTime().toString(16)}-gz\"`",
     replacement: "      tag: `W/\"${raw.length.toString(16)}-${at.getTime().toString(16)}\"`",
-    expected: 'Die Auslieferung geht gezippt hinaus — 0.35.0'
+    expected: 'Die Auslieferung geht gezippt hinaus'
   },
   {
     nr: '1079', name: 'Die Fotoroute liest wieder alle drei Blobs',
     file: 'server.js',
     search: "  const want = req.query.size === 'thumb' ? 'thumb'\n             : req.query.size === 'medium' ? 'medium' : 'data';",
     replacement: "  const want = 'data';",
-    expected: 'Der Ausschnitt steckt in der Kachel — 0.19.5'
+    expected: 'Der Ausschnitt steckt in der Kachel'
   },
   {
     nr: '1080', name: 'Die Bilder eines Kommentars kommen nicht mehr mit',
@@ -7417,94 +7399,92 @@ const REGRESSIONS = [
   {
     nr: '1081', name: 'Der Waechter liest wieder je Rueckbau seine Datei neu',
     file: 'test/selfcheck.js',
-    search: "      const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;",
-    replacement: "      gpText.delete(path.join(__dirname, r.file));\n      const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;",
+    search: "    const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;",
+    replacement: "    gpText.delete(path.join(__dirname, r.file));\n    const n = gpFileText(path.join(__dirname, r.file)).split(r.search).length - 1;",
     expected: 'Die Gegenproben greifen'
   },
   {
-    nr: '1082', name: 'Der Fotoweg behaelt, was vor der ungeeigneten Datei kam',
+    nr: '1082', name: 'Eine ungeeignete Datei verwirft wieder die ganze Auswahl',
     file: 'server.js',
-    search: "      if (!await gridImage(f.buffer))\n        return res.status(400).json({ error: t(localeOf(req), 'server.imagesOnly')});",
-    replacement: "      if (!await gridImage(f.buffer)) break;",
-    expected: 'Eine ungeeignete Datei laesst nichts zurueck — 0.35.0'
+    search: "      if (!await gridImage(f.buffer)) { unreadable.push(f.originalname); continue; }",
+    replacement: "      if (!await gridImage(f.buffer))\n        return res.status(400).json({ error: t(localeOf(req), 'server.imagesOnly') });",
+    expected: 'Eine ungeeignete Datei haelt die lesbaren nicht auf'
   },
   {
     nr: '1083', name: 'Ein gefangener Fehler ohne Schluessel bleibt wieder stumm',
     file: 'server.js',
     search: "  if (!(e && e.key)) logFail(e && e.stack ? e.stack : e);",
     replacement: "",
-    expected: 'Ein gefangener Fehler bleibt nicht stumm — 0.35.0'
+    expected: 'Ein gefangener Fehler bleibt nicht stumm'
   },
   {
     nr: '1084', name: 'Zwei deutsche Saetze stehen wieder fest im Skript',
     file: 'public/app.js',
     search: "            x.title = t('entry.removeRating');",
     replacement: "            x.title = `${V.ratingOne} entfernen`;",
-    expected: 'Kein deutscher Bildschirmsatz sitzt fest — die neue Wache — 0.30.0'
+    expected: 'Kein deutscher Bildschirmsatz sitzt fest — die neue Wache'
   },
   {
     nr: '1085', name: 'Die Zahl der Suchplaetze steht wieder fest im Skript',
     file: 'public/app.js',
     search: "    const list = SEARCH_PROVIDERS.filter(a => a.own).map((a, i) => ({",
     replacement: "    const list = [1, 2, 3].map((a, i) => ({",
-    expected: 'Die Zahl der eigenen Suchplaetze steht an einer Stelle — 0.35.0'
+    expected: 'Die Zahl der eigenen Suchplaetze steht an einer Stelle'
   },
   {
     nr: '1086', name: 'Das Stilblatt zaehlt die Suchplaetze wieder einzeln auf',
     file: 'public/style.css',
     search: '.engine-slot input[id^="se-name-"] { flex: 0 0 8.5em; }',
     replacement: '.engine-slot #se-name-1, .engine-slot #se-name-2 { flex: 0 0 8.5em; }',
-    expected: 'Die Zahl der eigenen Suchplaetze steht an einer Stelle — 0.35.0'
+    expected: 'Die Zahl der eigenen Suchplaetze steht an einer Stelle'
   },
   {
     nr: '1089', name: 'Ein Block des Stilblatts wird wieder lang',
     file: 'public/style.css',
     search: "  /* Gold leiser: voll gesaettigt gehoert Gold den Sternen. */",
     replacement: "  /* Gold leiser: voll gesaettigt gehoert Gold den Sternen.\n     Zeile 01 des wieder langen Blocks -- Erzaehlform statt Sachverhalt.\n     Zeile 02 des wieder langen Blocks -- Erzaehlform statt Sachverhalt.\n     Zeile 03 des wieder langen Blocks -- Erzaehlform statt Sachverhalt.\n     Zeile 04 des wieder langen Blocks -- Erzaehlform statt Sachverhalt. */",
-    expected: 'Das Stilblatt traegt weniger Kommentar als vorher — 0.35.0'
+    expected: 'Das Stilblatt traegt weniger Kommentar als vorher'
   },
   {
     nr: '1090', name: 'Beim Kuerzen faellt eine Regelzeile mit',
     file: 'public/style.css',
     search: "  --gold-line: rgba(var(--gold-rgb), .52);",
     replacement: "",
-    expected: 'Das Stilblatt traegt weniger Kommentar als vorher — 0.35.0'
+    expected: 'Das Stilblatt traegt weniger Kommentar als vorher'
   },
   {
     nr: '1091', name: 'Die Sekundengrenze wird wieder als feste Dauer abgewartet',
     file: 'test/roundtrip.js',
     search: "  const zpBefore = zpFresh[0].set_at;\n  await nextSecond();",
     replacement: "  const zpBefore = zpFresh[0].set_at;\n  await new Promise(r => setTimeout(r, 1100));",
-    expected: 'Die Wartezeiten des Pruefstands — 0.35.0'
+    expected: 'Die Wartezeiten des Pruefstands'
   },
   {
     nr: '1092', name: 'Der Helfer laeuft an der Grenze stillschweigend weiter',
     file: 'test/dom.js',
     search: "      throw new Error(`until(): ${what} ist in ${limitMs} ms nicht eingetreten`);",
     replacement: "      return;",
-    expected: 'Die Wartezeiten des Pruefstands — 0.35.0'
+    expected: 'Die Wartezeiten des Pruefstands'
   },
   {
     nr: '1093', name: 'Der Filter des Protokolls heisst im Browser wieder `gruppe`',
     file: 'public/app.js',
     search: "        (logGroup ? `?group=${encodeURIComponent(logGroup)}` : ''));",
     replacement: "        (logGroup ? `?gruppe=${encodeURIComponent(logGroup)}` : ''));",
-    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser — 0.35.0'
+    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser'
   },
   {
     nr: '1094', name: 'Der Mock des Pruefstands liest wieder den deutschen Namen',
     file: 'test/dom.js',
     search: "      const group = (String(url).match(/[?&]group=([^&]*)/) || [])[1];",
     replacement: "      const group = (String(url).match(/[?&]gruppe=([^&]*)/) || [])[1];",
-    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser — 0.35.0'
+    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser'
   },
   {
     nr: '1095', name: 'Die Schluesseldatei wird ungeprueft gelesen',
     file: 'keys.js',
-    search: "    if (!HEX_PATTERN.test(hex))\n" +
-      "      throw new Error(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern `",
-    replacement: "    if (false)\n" +
-      "      throw new Error(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern `",
+    search: "    if (!HEX_PATTERN.test(hex))\n      throw new StartError(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern `",
+    replacement: "    if (false)\n      throw new StartError(`${keyPath} enthaelt keine 64 Hex-Zeichen, sondern `",
     expected: 'Die Schluesseldatei: was darin steht, wird geprueft'
   },
   {
@@ -7532,9 +7512,9 @@ const REGRESSIONS = [
   {
     nr: '1099', name: 'Die .env.example nennt wieder eine alte Version',
     file: '.env.example',
-    search: "# BEHIND_PROXY -- 1, wenn ein Reverse Proxy mit HTTPS davor steht.",
-    replacement: "# BIS 0.12.4 WAREN ES FUENF.\n"
-      + "# BEHIND_PROXY -- 1, wenn ein Reverse Proxy mit HTTPS davor steht.",
+    search: "# BEHIND_PROXY -- 1 if a reverse proxy with HTTPS is in front.",
+    replacement: "# UNTIL 0.12.4 THERE WERE FIVE.\n"
+      + "# BEHIND_PROXY -- 1 if a reverse proxy with HTTPS is in front.",
     expected: 'Keine Versionsnummer als Herkunft'
   },
   {
@@ -7550,28 +7530,28 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "         cappedLive(bytes => photoUpload(bytes).array('photos', PHOTO_COUNT),",
     replacement: "         cappedLive(bytes => photoUpload(bytes).array('photos', 40),",
-    expected: 'Die Fotogrenzen haben Namen — 0.35.2'
+    expected: 'Die Fotogrenzen haben Namen'
   },
   {
     nr: '1102', name: 'Der Browser schickt die Fotos wieder in einem Zug',
     file: 'public/app.js',
-    search: "        for (let at = 0; at < images.length; at += PHOTO_COUNT) {",
-    replacement: "        for (let at = 0; at < images.length; at += 10000) {",
-    expected: 'Die Fotogrenzen haben Namen — 0.35.2'
+    search: "    if (last && last.length < PHOTO_COUNT && bytes <= PHOTO_BUNDLE_BYTES)",
+    replacement: "    if (last)",
+    expected: 'Die Fotogrenzen haben Namen'
   },
   {
     nr: '1103', name: 'Der Browser teilt nach einer anderen Zahl als der Server',
     file: 'public/app.js',
     search: "const PHOTO_COUNT = 40;",
     replacement: "const PHOTO_COUNT = 60;",
-    expected: 'Die Fotogrenzen haben Namen — 0.35.2'
+    expected: 'Die Fotogrenzen haben Namen'
   },
   {
     nr: '1104', name: 'Die Absage an zu viele Fotos steht wieder auf Englisch da',
     file: 'server.js',
     search: "    if (err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT')",
     replacement: "    if (false)",
-    expected: 'Mehr als 40 Fotos auf einmal — 0.35.2'
+    expected: 'Mehr als 40 Fotos auf einmal'
   },
   /* ---- Containerprotokoll und Zeit ---- */
   {
@@ -7579,14 +7559,14 @@ const REGRESSIONS = [
     file: 'log.js',
     search: "         `${sign}${two(Math.floor(away / 60))}:${two(away % 60)}`;",
     replacement: "         'Z';",
-    expected: 'Das Containerprotokoll traegt seine Zeit — 0.35.2'
+    expected: 'Das Containerprotokoll traegt seine Zeit'
   },
   {
     nr: '1106', name: 'Eine Protokollzeile umgeht den Helfer wieder',
     file: 'keys.js',
     search: "  if (isMainThread) logLine('New key created.');",
     replacement: "  if (isMainThread) console.log('[Kriterion] New key created.');",
-    expected: 'Das Containerprotokoll traegt seine Zeit — 0.35.2'
+    expected: 'Das Containerprotokoll traegt seine Zeit'
   },
   {
     /* Ohne TZ laeuft der Container auf UTC. */
@@ -7594,7 +7574,7 @@ const REGRESSIONS = [
     file: 'docker-compose.example.yml',
     search: "      - TZ=Europe/Berlin\n",
     replacement: "",
-    expected: 'Das Containerprotokoll traegt seine Zeit — 0.35.2'
+    expected: 'Das Containerprotokoll traegt seine Zeit'
   },
   /* ---- Jede Route hat einen Rufer ---- */
   {
@@ -7602,22 +7582,22 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "api('PUT', `/api/items/${id}/photo-order`",
     replacement: "api('PUT', `/api/eintrag/${id}/fotoreihenfolge`",
-    expected: 'Jede Route hat einen Rufer — 0.35.2'
+    expected: 'Jede Route hat einen Rufer'
   },
   {
     nr: '1109', name: 'Die Ausnahmeliste des Routenwaechters deckt zu viel zu',
     file: 'test/source.js',
     search: "    const RR_OVER_TABLE = ['/api/product-categories/:id', '/api/tags/:id'];",
     replacement: "    const RR_OVER_TABLE = ['/api/product-categories/:id', '/api/tags/:id', '/api/items/:id'];",
-    expected: 'Jede Route hat einen Rufer — 0.35.2'
+    expected: 'Jede Route hat einen Rufer'
   },
   /* ---- Kein Verweis auf Doku/ ---- */
   {
     nr: '1110', name: 'Das Stilblatt verweist wieder auf eine Datei unter Doku/',
     file: 'public/style.css',
     search: "/* ---- Helles Schema ---- */",
-    replacement: "/* ---- Helles Schema -- Doku/Farbkonzept_0_23_0.md ---- */",
-    expected: 'Kein Verweis auf Doku/ geht mit hinaus — 0.35.2'
+    replacement: "/* ---- Helles Schema -- Doku/Entwicklung.md ---- */",
+    expected: 'Kein Verweis auf Doku/ in ausgelieferten Dateien'
   },
   /* ---- Jeder Rueckbau laesst eine ladbare Datei zurueck ---- */
   {
@@ -7652,7 +7632,7 @@ const REGRESSIONS = [
     file: 'public/style.css',
     search: "   im Vierspaltenraster verschoeben sich sonst alle Zellen. */",
     replacement: "   im Vierspaltenraster verschoeben sich sonst alle Zellen (Stolper" + "stein 47). */",
-    expected: 'Kein Stolpersteinverweis mehr — 0.34.3'
+    expected: 'Kein Stolpersteinverweis mehr'
   },
   {
     /* Die Zeile steht in einer Vorlage, und tools/segments.js haelt eine Vorlage fuer Text. */
@@ -7660,7 +7640,7 @@ const REGRESSIONS = [
     file: 'schema.js',
     search: "  -- ON DELETE SET NULL wie an jedem Traeger: ein entfernter",
     replacement: "  -- ON DELETE SET NULL wie an jedem Traeger (Stolper" + "stein 54): ein entfernter",
-    expected: 'Kein Stolpersteinverweis mehr — 0.34.3'
+    expected: 'Kein Stolpersteinverweis mehr'
   },
   /* ---- Der Grund eines Versands reist als Schluessel ---- */
   {
@@ -7668,7 +7648,7 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "              : { delivery: 'fehlgeschlagen', deliveryReason: sendWhy(e, readerLocale) };",
     replacement: "              : { delivery: 'fehlgeschlagen', deliveryReason: sendWhy(e, locale) };",
-    expected: 'Der Grund eines Versands reist als Schluessel — 0.35.2'
+    expected: 'Der Grund eines Versands reist als Schluessel'
   },
   {
     nr: '1117', name: 'Der Schluessel der Frist reist wieder als Text',
@@ -7688,8 +7668,8 @@ const REGRESSIONS = [
   {
     nr: '1119', name: 'Der Aufraeumer laeuft nicht mehr beim Start',
     file: 'server.js',
-    search: "auth.cleanupAttempts();\nsetInterval(auth.cleanupAttempts, 60 * 60 * 1000).unref();",
-    replacement: "setInterval(auth.cleanupAttempts, 60 * 60 * 1000).unref();",
+    search: "tidy(auth.cleanupAttempts);\nsetInterval(tidy, 60 * 60 * 1000, auth.cleanupAttempts).unref();",
+    replacement: "setInterval(tidy, 60 * 60 * 1000, auth.cleanupAttempts).unref();",
     expected: 'Erstanmeldung: die Sperre ueberlebt den Neustart'
   },
   /* ---- Schutz gegen fremde Formulare ---- */
@@ -7751,21 +7731,21 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "// req.caps: der Fehler-Handler kennt die Route nicht mehr.",
     replacement: "// req.caps -- Projektstand 5.3. Der Fehler-Handler kennt die Route nicht mehr.",
-    expected: 'Kein Papierverweis geht mit hinaus'
+    expected: 'Kein Papierverweis in ausgelieferten Dateien'
   },
   {
     nr: '1128', name: 'Ein Kommentar nennt wieder eine Bauabschnittsnummer',
     file: 'public/style.css',
     search: '/* ---- Vergleichsleiste ---- */',
     replacement: '/* ---- Vergleichsleiste, BA 5 ---- */',
-    expected: 'Kein Papierverweis geht mit hinaus'
+    expected: 'Kein Papierverweis in ausgelieferten Dateien'
   },
   {
     nr: '1129', name: 'Eine SQL-Kommentarzeile des Schemas nennt wieder ein Papier',
     file: 'schema.js',
     search: '-- Anhaenge am Eintrag. mime_type ist der vom Browser gemeldete Typ und dient',
     replacement: '-- Anhaenge am Eintrag (Konzept 4.6). mime_type ist der gemeldete Typ und dient',
-    expected: 'Kein Papierverweis geht mit hinaus'
+    expected: 'Kein Papierverweis in ausgelieferten Dateien'
   },
   /* ---- Die Auszeichnung ---- */
   {
@@ -7806,7 +7786,7 @@ const REGRESSIONS = [
   {
     nr: '1135', name: 'Ein Ziel ohne http(s) wird doch ein Link',
     file: 'public/app.js',
-    search: "const MARKUP_TARGET = /^https?:\\/\\//i;",
+    search: "const MARKUP_TARGET = /^(?:https?:\\/\\/|#\\/item\\/\\d+(?:$|\\?|\\/(?:photo|folder)\\/\\d+$|\\/file\\/\\d+(?:\\/edit)?$))/i;",
     replacement: "const MARKUP_TARGET = /./;",
     expected: 'Was nicht in der Teilmenge liegt, bleibt Text'
   },
@@ -7820,8 +7800,8 @@ const REGRESSIONS = [
   {
     nr: '1137', name: 'Die Herkunft eines Verweises wird nicht mehr geprueft',
     file: 'public/app.js',
-    search: "  if (!text.startsWith(here + '#/')) return '';\n  const hash = text.slice(here.length);",
-    replacement: "  const hash = text.replace(/^[^#]*/, '');",
+    search: "  const base = bare !== text && [location.host + location.pathname, PUBLIC_BASE].find(b => b && bare.startsWith(b + '#/'));\n  return base ? bare.slice(base.length) : '';",
+    replacement: "  return text.replace(/^[^#]*/, '');",
     expected: 'Was nicht in der Teilmenge liegt, bleibt Text'
   },
   {
@@ -7848,8 +7828,8 @@ const REGRESSIONS = [
   {
     nr: '1141', name: 'Der Trefferausschnitt bekommt die Marken nicht mehr heraus',
     file: 'server.js',
-    search: "    text: MARKUP_SOURCES.has(first.key)\n      ? snippet(markupPlain(r['f_' + first.key]), term, r['f_' + first.key])\n      : snippet(r['f_' + first.key], term),",
-    replacement: "    text: snippet(r['f_' + first.key], term),",
+    search: "      text: MARKUP_SOURCES.has(source)\n        ? snippet(markupPlain(text), words[at], text) : snippet(text, words[at]),",
+    replacement: "      text: snippet(text, words[at]),",
     expected: 'Kriterion zeichnet wie die Spezifikation oder gar nicht'
   },
   {
@@ -7864,14 +7844,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "  try { return Number(new URLSearchParams(askKey || '').get('c')) || 0; }",
     replacement: "  try { return Number((askKey || '').split('c=')[1]) || 0; }",
-    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser — 0.35.0'
+    expected: 'Jeder Abfrageparameter des Browsers hat einen Leser'
   },
   {
     nr: '1144', name: 'Das schwebende Menue bekommt Milchglas',
     file: 'public/style.css',
     search: "  border-radius: var(--r-sm); box-shadow: var(--sh-menu);",
     replacement: "  border-radius: var(--r-sm); box-shadow: var(--sh-menu); backdrop-filter: blur(12px);",
-    expected: 'Kein Milchglas im Stilblatt — 0.22.0'
+    expected: 'Kein Milchglas im Stilblatt'
   },
   {
     nr: '1145', name: 'Das Menue laeuft auf schmalem Bildschirm aus dem Bild',
@@ -7897,8 +7877,8 @@ const REGRESSIONS = [
   {
     nr: '1148', name: 'Escape in der Beschreibung speichert, statt zu verwerfen',
     file: 'public/app.js',
-    search: "    descEl.value = item.description;\n    descWrite(false);\n  };",
-    replacement: "    descWrite(false);\n  };",
+    search: "descFill(item.description);\n    descTrack();\n    descConflict(false);\n    descWrite(false);",
+    replacement: "descConflict(false);\n    descWrite(false);\n    descTrack();",
     expected: 'Die Beschreibung wird gelesen und geschrieben'
   },
   {
@@ -8152,14 +8132,14 @@ const REGRESSIONS = [
     file: 'README-de.md',
     search: "- [Konfiguration](#konfiguration)",
     replacement: "- [Konfiguration](#einstellungen-der-dateien)",
-    expected: "Die Anleitung liegt in zwei Dateien \u2014 0.34.2"
+    expected: "Die Anleitung liegt in zwei Dateien"
   },
   {
     nr: '1190', name: 'Ein Abschnitt des Handbuchs fehlt im Inhaltsverzeichnis',
     file: 'manual-de.md',
     search: "- [Vokabular](#vokabular)\n",
     replacement: "",
-    expected: "Die Anleitung liegt in zwei Dateien \u2014 0.34.2"
+    expected: "Die Anleitung liegt in zwei Dateien"
   },
   /* ---- Der Rest einer Nebenspur ---- */
   {
@@ -8167,14 +8147,14 @@ const REGRESSIONS = [
     file: 'test/frame.js',
     search: "    const run = Number((environment.find(z => z.startsWith('KRITERION_RUN=')) || '').slice(14));\n    if (run && run !== process.pid && alive(run)) continue;",
     replacement: "",
-    expected: "Ein Rest gehoert dem Lauf, der ihn hinterlassen hat \u2014 0.38.5"
+    expected: "Ein Rest gehoert dem Lauf, der ihn hinterlassen hat"
   },
   {
     nr: '1188', name: 'Die Laufnummer steht nicht mehr in der Umgebung',
     file: 'test/frame.js',
     search: "process.env.KRITERION_RUN = String(process.pid);",
     replacement: "",
-    expected: "Ein Rest gehoert dem Lauf, der ihn hinterlassen hat \u2014 0.38.5"
+    expected: "Ein Rest gehoert dem Lauf, der ihn hinterlassen hat"
   },
   /* ---- Die Zusage „die Instanz startet trotzdem" ---- */
   {
@@ -8183,14 +8163,14 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "const qCriterionBase = lateStatement('SELECT id, name, language FROM rating_criteria');",
     replacement: "const qCriterionBase = (() => { const s = db.prepare('SELECT id, name, language FROM rating_criteria'); return () => s; })();",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   {
     nr: '1186', name: 'Der Start setzt die Kriterien wieder in eine unvollstaendige Datenbank',
     file: 'server.js',
     search: "if (!DATABASE_INCOMPLETE &&\n    db.prepare('SELECT COUNT(*) n FROM rating_criteria').get().n === 0) {",
     replacement: "if (db.prepare('SELECT COUNT(*) n FROM rating_criteria').get().n === 0) {",
-    expected: 'Der Hinweis auf einen unvollstaendigen Bestand — 0.33.0'
+    expected: 'Der Hinweis auf einen unvollstaendigen Bestand'
   },
   /* ---- Die Zaehlzeile der Meldungstafel ---- */
   {
@@ -8254,10 +8234,10 @@ const REGRESSIONS = [
     expected: 'Die Lizenz geht mit hinaus'
   },
   {
-    nr: '1197', name: 'Die README nennt die LGPL-Pakete nicht mehr',
+    nr: '1197', name: 'Die README nennt die LGPL von libvips nicht mehr',
     file: 'README-de.md',
-    search: "**Die zwei LGPL-Pakete sind `@img/sharp-libvips-linux-x64` und\n`@img/sharp-libvips-linuxmusl-x64`**",
-    replacement: "**Die zwei LGPL-Pakete gehoeren zur Bildbibliothek**",
+    search: "`libvips` (LGPL)",
+    replacement: "`libvips`",
     expected: 'Die Lizenz geht mit hinaus'
   },
   {
@@ -8292,17 +8272,16 @@ const REGRESSIONS = [
   {
     nr: '1201', name: 'Der Import laesst seine Datei liegen',
     file: 'server.js',
-    search: '  } finally {\n    file?.close();\n    try { fs.rmSync(req.file.path, { force: true }); }\n'
-      + '    catch (e) { logWarn(`Import: ${req.file.path} stayed behind -- ${e.message}`); }\n  }\n  reply();\n});',
-    replacement: '  }\n  reply();\n});',
+    search: "  } finally {\n    if (mine) IMPORTING = false;\n    file?.close();\n    try { fs.rmSync(req.file.path, { force: true }); }\n    catch (e) { logWarn(`Import: ${req.file.path} stayed behind -- ${e.message}`); }\n  }\n  reply();\n});",
+    replacement: "  }\n  if (mine) IMPORTING = false;\n  reply();\n});",
     expected: 'Der Export schreibt stueckweise'
   },
   {
     nr: '1202', name: 'Der Export beachtet den Rueckstau nicht mehr',
     file: 'server.js',
-    search: '  const push = async (text) => { if (!res.write(text)) await untilDrained(res); };',
-    replacement: '  const push = async (text) => { res.write(text); };',
-    expected: 'Der Export schreibt stueckweise'
+    search: "    if (!res.write(text)) await untilDrained(res);",
+    replacement: "    res.write(text);",
+    expected: 'Videos am Fotoplatz'
   },
   {
     nr: '1203', name: 'Die blobfreie Abfrage des Papierkorbs liest wieder die Bytes',
@@ -8317,7 +8296,7 @@ const REGRESSIONS = [
     file: 'test/ui_translator.js',
     search: "    const spW = spDom.w;\n",
     replacement: "    await new Promise(r => setTimeout(r, 60));\n    const spW = spDom.w;\n",
-    expected: 'Die Wartezeiten des Pruefstands — 0.35.0'
+    expected: 'Die Wartezeiten des Pruefstands'
   },
   {
     nr: '1205', name: 'Die Route der Kommentarvideos kennt keinen Range mehr',
@@ -8379,9 +8358,9 @@ const REGRESSIONS = [
   {
     nr: '1213', name: 'Die .env.example bekommt wieder einen Abschnitt ohne Einstellung',
     file: '.env.example',
-    search: '# PUBLIC_ADDRESS=https://kriterion.beispiel.de\n',
-    replacement: '# PUBLIC_ADDRESS=https://kriterion.beispiel.de\n\n'
-      + '# ' + '-'.repeat(75) + '\n# NICHT IN DIESER DATEI\n# Mailzugang: in der Oberflaeche.\n',
+    search: '# PUBLIC_ADDRESS=https://kriterion.example.com\n',
+    replacement: '# PUBLIC_ADDRESS=https://kriterion.example.com\n\n'
+      + '# ' + '-'.repeat(75) + '\n# NOT IN THIS FILE\n# Mail access: in the interface.\n',
     expected: 'Die Beispieldateien'
   },
   {
@@ -8417,21 +8396,21 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "${tMarks('card.withoutKeyFrom', { word: '<code>.env</code>' })}",
     replacement: "${tMarks('card.withoutKeyFrom', { word: `<code>.env</code> ${tH('card.backupNowHint')}` })}",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '1220', name: 'Ein Text des Servers traegt wieder `**`',
     file: 'public/languages/de.json',
     search: "\"mail.confirm.subject\": \"",
     replacement: "\"mail.confirm.subject\": \"**Kriterion** ",
-    expected: 'Deutsch sitzt — 0.31.1'
+    expected: 'Deutsch sitzt'
   },
   {
     nr: '1221', name: 'Die Probe des Treibers steht wieder hinter dem Aufraeumen',
     file: 'test/frame.js',
     search: "  if (process.env.TESTBENCH_DIE_AFTER_REPORT === name) process.exit(9);\n  if (kind) { try { kind.kill(); } catch {} }\n  for (const l of CASES) { try { l.kind.kill(); } catch {} }\n",
     replacement: "  if (kind) { try { kind.kill(); } catch {} }\n  for (const l of CASES) { try { l.kind.kill(); } catch {} }\n  if (process.env.TESTBENCH_DIE_AFTER_REPORT === name) process.exit(9);\n",
-    expected: 'Der Treiber sieht den Rueckgabewert — 0.34.4'
+    expected: 'Der Treiber sieht den Rueckgabewert'
   },
   {
     nr: '1222', name: 'verify() prueft alg nicht',
@@ -8618,7 +8597,7 @@ const REGRESSIONS = [
   {
     nr: '1248', name: 'Der Import liest den Haken nicht',
     file: 'server.js',
-    search: "        if (a2.editAll) putEditAll.run(added.lastInsertRowid, 1);\n",
+    search: "        fileFactsBack(added.lastInsertRowid, a2);\n",
     replacement: "",
     expected: 'Bearbeiten: Export und Papierkorb'
   },
@@ -8639,7 +8618,7 @@ const REGRESSIONS = [
   {
     nr: '1251', name: 'Status 2 beendet die Sitzung nicht',
     file: 'server.js',
-    search: "    countSave.run(id, sessionEnds && current ? 1 : 0);",
+    search: "    countSave.run(id, (current ? sessionEnds : first) ? 1 : 0);",
     replacement: "    countSave.run(id, 0);",
     expected: 'Bearbeiten: der Rueckweg'
   },
@@ -8697,7 +8676,7 @@ const REGRESSIONS = [
     file: 'server.js',
     search: "  // Wie express.static; ohne den Kopf nimmt der Browser nach einem Update eine Weile die alte Datei.\n  res.set('Cache-Control', 'public, max-age=0');\n",
     replacement: "",
-    expected: 'Die Auslieferung geht gezippt hinaus — 0.35.0'
+    expected: 'Die Auslieferung geht gezippt hinaus'
   },
   {
     nr: '1260', name: 'Der Name fehlt wieder an Dateien des Verfassers',
@@ -8898,7 +8877,7 @@ const REGRESSIONS = [
   {
     nr: '1289', name: 'Der erste Abruf legt die Kachel nicht ab',
     file: 'server.js',
-    search: "    if (current) putFileTile.run(id, row.thumb);\n",
+    search: "    if (current) keepCopy(() => putFileTile.run(id, row.thumb));\n",
     replacement: "",
     expected: 'Verweise auf Dateien: die Kachel einer Bilddatei'
   },
@@ -8975,8 +8954,8 @@ const REGRESSIONS = [
   {
     nr: '1303', name: 'Der Name steht wieder hinter dem Pfad',
     file: 'public/app.js',
-    search: "      const bottom = search ? '<span class=\"snames\"></span>'\n                          : (path ? `<span class=\"path\">${esc(path)}</span>` : '');\n      row.innerHTML = `${mayEdit() ? `<span class=\"grip\" title=\"${esc(t('entry.dragToSort'))}\">⣿</span>` : ''}\n        <span class=\"lnum\">${Number(n + 1)}</span>\n        <span class=\"lurl\"><span class=\"dom\">${esc(top)}</span>${\n          bottom ? `<span class=\"lbottom\">${bottom}</span>` : ''\n        }</span>\n        ${showFrom ? `<span class=\"lfrom\">(${esc(authorName(l.author))})</span>` : ''}\n",
-    replacement: "      const bottom = (search ? '<span class=\"snames\"></span>'\n                          : (path ? `<span class=\"path\">${esc(path)}</span>` : '')) + (showFrom\n        ? `<span class=\"lfrom\">(${esc(authorName(l.author))})</span>` : '');\n      row.innerHTML = `${mayEdit() ? `<span class=\"grip\" title=\"${esc(t('entry.dragToSort'))}\">⣿</span>` : ''}\n        <span class=\"lnum\">${Number(n + 1)}</span>\n        <span class=\"lurl\"><span class=\"dom\">${esc(top)}</span>${\n          bottom ? `<span class=\"lbottom\">${bottom}</span>` : ''\n        }</span>\n",
+    search: "      const bottom = search ? '<span class=\"snames\"></span>'\n                          : (path ? `<span class=\"path\">${esc(path)}</span>` : '');\n      row.innerHTML = `${mayEdit() ? `<span class=\"grip\" title=\"${esc(t('entry.dragToSort'))}\">⣿</span>` : ''}\n        <span class=\"lnum\">${Number(n + 1)}</span>\n        <span class=\"lurl\">${address ? `<a href=\"${esc(address)}\" target=\"_blank\" rel=\"noopener noreferrer\" draggable=\"false\">` : ''}<span\n          class=\"dom\">${esc(top)}</span>${address && search ? '</a>' : ''}${\n          bottom ? `<span class=\"lbottom\">${bottom}</span>` : ''\n        }${address && !search ? '</a>' : ''}</span>\n        ${showFrom ? `<span class=\"lfrom\">(${esc(authorName(l.author))})</span>` : ''}\n",
+    replacement: "      const bottom = (search ? '<span class=\"snames\"></span>'\n                          : (path ? `<span class=\"path\">${esc(path)}</span>` : '')) + (showFrom\n        ? `<span class=\"lfrom\">(${esc(authorName(l.author))})</span>` : '');\n      row.innerHTML = `${mayEdit() ? `<span class=\"grip\" title=\"${esc(t('entry.dragToSort'))}\">⣿</span>` : ''}\n        <span class=\"lnum\">${Number(n + 1)}</span>\n        <span class=\"lurl\">${address ? `<a href=\"${esc(address)}\" target=\"_blank\" rel=\"noopener noreferrer\" draggable=\"false\">` : ''}<span\n          class=\"dom\">${esc(top)}</span>${address && search ? '</a>' : ''}${\n          bottom ? `<span class=\"lbottom\">${bottom}</span>` : ''\n        }${address && !search ? '</a>' : ''}</span>\n",
     expected: 'Der Name an der Linkzeile'
   },
   {
@@ -9192,8 +9171,8 @@ const REGRESSIONS = [
   {
     nr: '1334', name: "Der Export traegt keine Ordner",
     file: 'server.js',
-    search: "    o.folders = folders.map(f => ({ name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
-    replacement: "    o.folders = funnel.blobs ? [] : folders.map(f => ({ name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
+    search: "    o.folders = folders.map(f => ({ id: f.id, name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
+    replacement: "    o.folders = funnel.stream ? [] : folders.map(f => ({ id: f.id, name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
     expected: "Ordner: Export, Import und Papierkorb"
   },
   {
@@ -9213,8 +9192,8 @@ const REGRESSIONS = [
   {
     nr: '1337', name: "Der Papierkorb vergisst die Ordner",
     file: 'server.js',
-    search: "    o.folders = folders.map(f => ({ name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
-    replacement: "    o.folders = !funnel.blobs ? [] : folders.map(f => ({ name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
+    search: "    o.folders = folders.map(f => ({ id: f.id, name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
+    replacement: "    o.folders = !funnel.blobs ? [] : folders.map(f => ({ id: f.id, name: f.name, author: authorName(f.user_id), created_at: f.created_at,\n",
     expected: "Ordner: Export, Import und Papierkorb"
   },
   {
@@ -9494,8 +9473,8 @@ const REGRESSIONS = [
   {
     nr: '1388', name: "Wiederherstellen prueft nicht, ob die Datei noch zur Zeile in trash gehoert",
     file: 'server.js',
-    search: "        const fromTrash = a2.stored ? qTrashDisk.get(a2.stored, trashId) : null;\n        if (a2.stored && !fromTrash) throw trashGone();\n        const size = a2.disk ? a2.disk.size : fromTrash ? fromTrash.size : a2.buf.length;\n        const added = iAttachmentAdd().run(id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose);\n        if (a2.disk) addDiskFile.run(a2.disk.name, a2.disk.size, CHUNK, a2.disk.key, added.lastInsertRowid, null);\n        if (a2.stored && diskFromTrash.run(added.lastInsertRowid, a2.stored, trashId).changes !== 1) throw trashGone();",
-    replacement: "        const fromTrash = a2.stored ? qTrashDisk.get(a2.stored, trashId) : null;\n        const size = a2.disk ? a2.disk.size : fromTrash ? fromTrash.size : a2.buf ? a2.buf.length : 0;\n        const added = iAttachmentAdd().run(id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose);\n        if (a2.disk) addDiskFile.run(a2.disk.name, a2.disk.size, CHUNK, a2.disk.key, added.lastInsertRowid, null);\n        if (a2.stored) diskFromTrash.run(added.lastInsertRowid, a2.stored, trashId);",
+    search: "        const fromTrash = a2.stored ? qTrashDisk.get(a2.stored, trashId) : null;\n        if (a2.stored && !fromTrash) throw trashGone();\n        const size = a2.disk ? a2.disk.size : fromTrash ? fromTrash.size : a2.buf.length;\n        const added = iAttachmentAdd().run(back('f', a2.old), id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose,\n          a2.createdAt ?? null);\n        refs?.number('f', a2.old, added.lastInsertRowid);\n        if (a2.disk) addDiskFile.run(a2.disk.name, a2.disk.size, CHUNK, a2.disk.key, added.lastInsertRowid, null);\n        if (a2.stored && diskFromTrash.run(added.lastInsertRowid, a2.stored, trashId).changes !== 1) throw trashGone();",
+    replacement: "        const fromTrash = a2.stored ? qTrashDisk.get(a2.stored, trashId) : null;\n        const size = a2.disk ? a2.disk.size : fromTrash ? fromTrash.size : a2.buf ? a2.buf.length : 0;\n        const added = iAttachmentAdd().run(back('f', a2.old), id, a2.name, a2.mime, size, a2.buf || NO_BYTES, i, whose,\n          a2.createdAt ?? null);\n        refs?.number('f', a2.old, added.lastInsertRowid);\n        if (a2.disk) addDiskFile.run(a2.disk.name, a2.disk.size, CHUNK, a2.disk.key, added.lastInsertRowid, null);\n        if (a2.stored) diskFromTrash.run(added.lastInsertRowid, a2.stored, trashId);",
     expected: "Platte: unbekannte Dateien und Wiederherstellen"
   },
   {
@@ -9522,8 +9501,8 @@ const REGRESSIONS = [
   {
     nr: '1392', name: "Die Sperre des Backups gilt nur im Speicher",
     file: 'backup.js',
-    search: "      fs.writeFileSync(lock, note, { flag: 'wx' });",
-    replacement: "      fs.writeFileSync(lock, note);",
+    search: "      const fd = fs.openSync(lock, 'wx');",
+    replacement: "      const fd = fs.openSync(lock, 'w');",
     expected: "Platte: Backup mit Dateien"
   },
   {
@@ -9606,8 +9585,8 @@ const REGRESSIONS = [
   {
     nr: '1404', name: "sweepDisk vergleicht checkpointed nicht mit log",
     file: 'server.js',
-    search: "  if (!mark || mark.checkpointed !== mark.log) return;",
-    replacement: "  if (!mark) return;",
+    search: "    return Boolean(mark) && mark.checkpointed === mark.log;",
+    replacement: "    return Boolean(mark);",
     expected: "Platte: Checkpoint und FULL"
   },
   {
@@ -9879,8 +9858,8 @@ const REGRESSIONS = [
   {
     nr: '1444', name: "Ein Bild vom Stand vor dem Speichern wird gespeichert",
     file: 'server.js',
-    search: "  if (!now || now.has_tile || now.saves !== a.saves || now.size !== a.size || now.filename !== a.filename) return;",
-    replacement: "  if (!now || now.has_tile) return;",
+    search: "  if (!now || (now.has_tile && !old) || now.saves !== a.saves || now.size !== a.size || now.filename !== a.filename) return;",
+    replacement: "  if (!now || (now.has_tile && !old)) return;",
     expected: "Dateien: ein neuer Stand bekommt ein neues Vorschaubild"
   },
   {
@@ -9900,8 +9879,8 @@ const REGRESSIONS = [
   {
     nr: '1447', name: "Das Image hat keine Schrift",
     file: 'Dockerfile',
-    search: " && apt-get install -y --no-install-recommends fonts-dejavu-core libx264-164",
-    replacement: " && apt-get install -y --no-install-recommends libx264-164",
+    search: " && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig-config",
+    replacement: " && apt-get install -y --no-install-recommends fontconfig-config",
     expected: "Dateien: Stilblatt, Dockerfile und Quelltext"
   },
   {
@@ -9977,15 +9956,15 @@ const REGRESSIONS = [
   {
     nr: '1458', name: "Der Browser fragt auch nach dem Verlassen nach",
     file: 'public/app.js',
-    search: "      tileTries++;\n      if (!attsBox.isConnected) return;\n",
-    replacement: "      tileTries++;\n",
+    search: "if (!attsBox.isConnected || document.visibilityState === 'hidden') return;\n",
+    replacement: "if (document.visibilityState === 'hidden') return;\n",
     expected: "Dateien: Vorschaubild und Nachladen im Browser"
   },
   {
     nr: '1459', name: "Der Pfad fuer NPMplus traegt wieder {32}",
     file: 'README-de.md',
-    search: "  `^/api/(import|uploads/[0-9a-f]+|(items|comments)/[0-9]+/(photos|videos|audio|comments|images))$`",
-    replacement: "  `^/api/(import|uploads/[0-9a-f]{32}|(items|comments)/[0-9]+/(photos|videos|audio|comments|images))$`",
+    search: "`^/api/(import|uploads/[0-9a-f]+|(items|comments)/[0-9]+/(photos|videos|audio|comments|images))$`",
+    replacement: "`^/api/(import|uploads/[0-9a-f]{32}|(items|comments)/[0-9]+/(photos|videos|audio|comments|images))$`",
     expected: "Reverse Proxy: die Pfade fuer NPMplus in der README"
   },
   /* ---- 0.50.0: ein Weg fuer Dateien, Umlagerung, Videostelle, Ordnerzustand, Auswahl ---- */
@@ -10335,7 +10314,7 @@ const REGRESSIONS = [
   {
     nr: '1509', name: "Die Rueckfrage der Auswahl bekommt keine Groesse",
     file: 'server.js',
-    search: "    ? { freed: copiesFreed(root, req.query.freed.split('|').slice(0, 1000)) } : {};",
+    search: "    ? { freed: folder ? copiesFreed(folder, req.query.freed.split('|').slice(0, 1000)) : 0 } : {};",
     replacement: "    ? { freed: 0 } : {};",
     expected: "Alte Backups: mehrere auswaehlen und loeschen"
   },
@@ -10881,8 +10860,8 @@ const REGRESSIONS = [
   {
     nr: '1587', name: "Nach der Frist bleibt die Datei auf der Platte",
     file: 'server.js',
-    search: "  if (cleanupTrash()) sweepSoon();\n",
-    replacement: "  cleanupTrash();\n",
+    search: "  if (tidy(cleanupTrash)) sweepSoon();\n",
+    replacement: "  tidy(cleanupTrash);\n",
     expected: "Papierkorb fuer Dateien: Frist, Grenze und geloeschter Eintrag"
   },
   {
@@ -11063,8 +11042,8 @@ const REGRESSIONS = [
   {
     nr: '1613', name: "Die englische README weicht im Codeblock ab",
     file: 'README.md',
-    search: "docker compose logs --tail 30 kriterion",
-    replacement: "docker compose logs --tail 50 kriterion",
+    search: "docker compose pull && docker compose up -d\n",
+    replacement: "docker compose up -d\n",
     expected: "README und Anleitung in drei Sprachen"
   },
   {
@@ -11462,8 +11441,8 @@ const REGRESSIONS = [
   {
     nr: '1670', name: "Die englische README nennt `exif-reader` nicht",
     file: 'README.md',
-    search: "`sharp`, `nodemailer`, `mediainfo.js` and `exif-reader`. The frontend uses no",
-    replacement: "`sharp`, `nodemailer` and `mediainfo.js`. The frontend uses no",
+    search: "`mediainfo.js`, `exif-reader` and ffmpeg.",
+    replacement: "`mediainfo.js` and ffmpeg.",
     expected: "Anleitung, README und Namen"
   },
   {
@@ -11532,8 +11511,8 @@ const REGRESSIONS = [
   {
     nr: '1680', name: "Bei den Wiederherstellungscodes fehlt der Hinweis auf einen Admin",
     file: 'public/app.js',
-    search: " ||\n        `<p class=\"desc\" style=\"margin:8px 0 0\">${tH('card.twoFactorAskAdmin')}</p>`}`;",
-    replacement: "}`;",
+    search: "      <p class=\"desc\" style=\"margin:8px 0 0\">${tH('card.allCodesUsed')}</p>\n",
+    replacement: "",
     expected: "Der Systembereich nach Rolle"
   },
   {
@@ -11548,13 +11527,13 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: "              ${serverBox(t('card.restartHint'), 'docker compose up -d')}\n            </div>` : '')}",
     replacement: "              ${serverBox(t('card.restartHint'), 'docker compose up -d')}\n            </div>` : `<div class=\"warn-box\">${tH('card.keyBesideHint')}</div>`)}",
-    expected: "Die Rollenweichen — 0.22.0"
+    expected: "Die Rollenweichen"
   },
   {
     nr: '1683', name: "„Vokabular“ ist wieder eine schmale Karte",
     file: 'public/app.js',
-    search: "function cardVocabulary() {\n  return `<div class=\"sys-card wide\" data-watch>",
-    replacement: "function cardVocabulary() {\n  return `<div class=\"sys-card\" data-watch>",
+    search: "function cardVocabulary() {\n  return `<div class=\"sys-card wide\" data-watch=",
+    replacement: "function cardVocabulary() {\n  return `<div class=\"sys-card\" data-watch=",
     expected: "Der Systembereich nach Rolle"
   },
   {
@@ -11994,8 +11973,8 @@ const REGRESSIONS = [
   {
     nr: '1746', name: "Nach dem Start fehlen Proxys ohne Datei weiter",
     file: 'server.js',
-    search: "    .then(r => { PROXY_HW = r; proxyFilesThere(); proxySoon(null, { start: true }); });",
-    replacement: "    .then(r => { PROXY_HW = r; proxySoon(null, { start: true }); });",
+    search: "    .then(r => { PROXY_HW = r; proxyFilesThere(); proxySoon(null, { start: true }); })\n",
+    replacement: "    .then(r => { PROXY_HW = r; proxySoon(null, { start: true }); })\n",
     expected: "Proxy: Fehler, Neustart und fehlende Datei"
   },
   {
@@ -12579,7 +12558,7 @@ const REGRESSIONS = [
     file: 'testbench.js',
     search: "times: [], red: [{ group: `Modul ${name}`, name: text }] });",
     replacement: "times: [] });",
-    expected: 'Der Treiber sieht den Rueckgabewert — 0.34.4'
+    expected: 'Der Treiber sieht den Rueckgabewert'
   },
   {
     nr: '1830', name: "Jeder Eintrag zaehlt mit dem Potenzial",
@@ -12746,8 +12725,8 @@ const REGRESSIONS = [
   {
     nr: '1853', name: "Die Testmail bekommt `title` statt `instanceTitle`",
     file: 'server.js',
-    search: "  const letter = mail.mailTest(locale, { instanceTitle: getSetting('title_public', TITLE_DEFAULT),",
-    replacement: "  const letter = mail.mailTest(locale, { title: getSetting('title_public', TITLE_DEFAULT),",
+    search: "  const letter = mail.mailTest(locale, { instanceTitle, username",
+    replacement: "  const letter = mail.mailTest(locale, { title: instanceTitle, username",
     expected: "Mail: der Titel der Installation in Betreff und Text"
   },
   {
@@ -12767,8 +12746,8 @@ const REGRESSIONS = [
   {
     nr: '1856', name: "Parallele Anmeldungen einer Adresse laufen gleichzeitig",
     file: 'server.js',
-    search: "app.post('/api/login', async (req, res) => {\n  const ip = auth.clientIp(req);\n  await brakeTurn(res, ip);\n",
-    replacement: "app.post('/api/login', async (req, res) => {\n  const ip = auth.clientIp(req);\n",
+    search: "app.post('/api/login', textOnly('user', 'password'), async (req, res) => {\n  const ip = auth.clientIp(req);\n  await brakeTurn(res, ip);\n",
+    replacement: "app.post('/api/login', textOnly('user', 'password'), async (req, res) => {\n  const ip = auth.clientIp(req);\n",
     expected: "Anmeldebremse: parallele Versuche, Kopf nur aus dem eigenen Netz"
   },
   {
@@ -12970,8 +12949,8 @@ const REGRESSIONS = [
   {
     nr: '1885', name: "Die Anmeldung laesst das Vollbild inert",
     file: 'public/app.js',
-    search: "  LIGHTBOX_CLOSE?.(true);\n",
-    replacement: "",
+    search: "  LINK_OPEN = false;\n  LIGHTBOX_CLOSE?.(true);\n",
+    replacement: "  LINK_OPEN = false;\n",
     expected: "Vollbild: Anmeldung, ein einzelnes Element; Infos aufklappbar"
   },
   {
@@ -13096,8 +13075,8 @@ const REGRESSIONS = [
   {
     nr: '1904', name: "Das Backup der .env kommt ins Image",
     file: '.dockerignore',
-    search: ".env.before-key-change-*\n",
-    replacement: "",
+    search: "kommt ins Image.\n*\n",
+    replacement: "kommt ins Image.\n",
     expected: "Werkzeuge, Image und Texte aus der Durchsicht"
   },
   {
@@ -13327,8 +13306,8 @@ const REGRESSIONS = [
   {
     nr: '1937', name: "Der helle Rand der Felder liegt unter 3 : 1",
     file: 'public/style.css',
-    search: "  --input-edge: #8a939d;\n",
-    replacement: "  --input-edge: #aab4bf;\n",
+    search: "  --input-edge: #808993;\n",
+    replacement: "  --input-edge: #8a939d;\n",
     expected: "Kontraste: Fokus, Eingabefelder, Zeichen auf Fotos, Tastatur"
   },
   {
@@ -13530,8 +13509,8 @@ const REGRESSIONS = [
   {
     nr: '1966', name: "Ohne Recht steht die Kategorie als Auswahl",
     file: 'public/app.js',
-    search: "            ${mayEdit() ? '<select class=\"select\" id=\"cat\"",
-    replacement: "            ${true ? '<select class=\"select\" id=\"cat\"",
+    search: "            ${mayEdit() ? `<select class=\"select\" id=\"cat\"",
+    replacement: "            ${true ? `<select class=\"select\" id=\"cat\"",
     expected: "Detailansicht ohne Recht: nur ansehen"
   },
   {
@@ -13621,14 +13600,14 @@ const REGRESSIONS = [
   {
     nr: '1979', name: "stars() ohne Auswahl reagiert auf die Maus",
     file: 'public/app.js',
-    search: "  if (!onPick) { w.classList.add('read'); return w; }\n",
+    search: "  if (!onPick) { w.classList.add('read'); say({ role: 'img', 'aria-label': `${label}: ${words}` }); return w; }\n",
     replacement: "",
     expected: "Detailansicht ohne Recht: nur ansehen"
   },
   {
     nr: '1980', name: "Nach einer Absage bleibt der abgelehnte Titel stehen",
     file: 'public/app.js',
-    search: "      catch (e) { toast(e.message, true); titleEl.value = item.title; titleFit(); }",
+    search: "      catch (e) { toast(e.message, true); if (e.status === 403) titleSet(item.title); }",
     replacement: "      catch (e) { toast(e.message, true); }",
     expected: "Detailansicht: nach einer Absage gilt der gespeicherte Stand"
   },
@@ -13649,8 +13628,8 @@ const REGRESSIONS = [
   {
     nr: '1983', name: "Der Worker raeumt die Adressen geloeschter Zugaenge beim Laden wieder auf",
     file: 'db.js',
-    search: "if (isMainThread) {\n  // Geloeschte Zugaenge",
-    replacement: "{\n  // Geloeschte Zugaenge",
+    search: "if (isMainThread) {\n  // Reste geloeschter",
+    replacement: "{\n  // Reste geloeschter",
     expected: "Worker: ohne die Startschritte von db.js"
   },
   {
@@ -13782,15 +13761,15 @@ const REGRESSIONS = [
   {
     nr: '2002', name: "Kriterien ordnet das Wiederherstellen wieder ueber den Namen zu",
     file: 'server.js',
-    search: "        const criterion = byIds ? kept(iCritThere, r.criterion_id, r.name, gone.criteria) : critByName(r.name);",
-    replacement: "        const criterion = critByName(r.name);",
+    search: "criterion: byIds ? kept(iCritThere, r.criterion_id, r.name, gone.criteria) : critByName(r.name) }));",
+    replacement: "criterion: critByName(r.name) }));",
     expected: "Papierkorb: Zuordnung ueber die Nummer, Geloeschtes faellt weg"
   },
   {
     nr: '2003', name: "Der Papierkorb legt alle Kriterien der Datei wieder an",
     file: 'server.js',
-    search: "    for (const name of byIds ? [] : Array.isArray(payload.criteria) ? payload.criteria : []) {",
-    replacement: "    for (const name of Array.isArray(payload.criteria) ? payload.criteria : []) {",
+    search: "new Set((byIds ? [] : Array.isArray(payload.criteria)",
+    replacement: "new Set((Array.isArray(payload.criteria)",
     expected: "Papierkorb: Zuordnung ueber die Nummer, Geloeschtes faellt weg"
   },
   {
@@ -13808,10 +13787,10 @@ const REGRESSIONS = [
     expected: "Entwurf: ungesendeter Kommentar bleibt im Tab"
   },
   {
-    nr: '2006', name: "Nach dem Senden bleibt der Entwurf gespeichert",
+    nr: '2006', name: "Ein von Hand geleertes Kommentarfeld laesst den Entwurf stehen",
     file: 'public/app.js',
-    search: "      draftWrite(`comment-${id}`, '');\n",
-    replacement: "",
+    search: "    draftWrite(`comment-${id}`, ctextField.value);",
+    replacement: "    if (ctextField.value) draftWrite(`comment-${id}`, ctextField.value);",
     expected: "Entwurf: ungesendeter Kommentar bleibt im Tab"
   },
   {
@@ -13852,7 +13831,7 @@ const REGRESSIONS = [
   {
     nr: '2012', name: "Der Vergleich ohne Auswahl legt wieder einen Eintrag im Verlauf an",
     file: 'public/app.js',
-    search: "    history.replaceState(null, '', '#/');\n    route();\n    toast(t('list.compareNone'));",
+    search: "    history.replaceState(null, '', '#/');\n    route();\n    toast(message);",
     replacement: "    location.hash = '#/';",
     expected: "Navigation: Loeschen, Vergleich, Adresse vor der Anmeldung"
   },
@@ -13866,15 +13845,15 @@ const REGRESSIONS = [
   {
     nr: '2014', name: "Nach der Anmeldung geht es wieder in die Uebersicht",
     file: 'public/app.js',
-    search: "      if (j.twoFactor) return showSecondFactor(j.ticket);\n      location.hash = afterLogin();",
-    replacement: "      if (j.twoFactor) return showSecondFactor(j.ticket);\n      location.hash = '#/';",
+    search: "      if (j.twoFactor) return showSecondFactor(j.ticket, u.value);\n      location.hash = afterLogin();",
+    replacement: "      if (j.twoFactor) return showSecondFactor(j.ticket, u.value);\n      location.hash = '#/';",
     expected: "Navigation: Loeschen, Vergleich, Adresse vor der Anmeldung"
   },
   {
     nr: '2015', name: "Ein falsches Passwort leert wieder den Benutzernamen",
     file: 'public/app.js',
-    search: "        showLogin(j.error || t('login.failed'), u.value, res.status === 429 ? Number(j.retryIn) || 0 : 0);",
-    replacement: "        showLogin(j.error || t('login.failed'));",
+    search: "      if (!ok) return showLogin(error, u.value, wait);",
+    replacement: "      if (!ok) return showLogin(error);",
     expected: "Anmeldung: Benutzername bleibt, Netzfehler, Ende der Sitzung"
   },
   {
@@ -13980,14 +13959,14 @@ const REGRESSIONS = [
     file: 'public/app.js',
     search: " &&\n        !(((VOCABULARY_DEFAULTS || {})[code] || {})[key])).length };",
     replacement: ").length };",
-    expected: "Die Karte sagt, wo Arbeit liegt — 0.25.0"
+    expected: "Die Karte sagt, wo Arbeit liegt"
   },
   {
     nr: '2031', name: "„ist jetzt Vorgabesprache“ steht bei jedem Besuch",
     file: 'public/app.js',
     search: "    return LANGUAGE_SWITCHED === code ? t('card.languageDefaultNow'",
     replacement: "    return true ? t('card.languageDefaultNow'",
-    expected: "Die Karte sagt, wo Arbeit liegt — 0.25.0"
+    expected: "Die Karte sagt, wo Arbeit liegt"
   },
   {
     nr: '2032', name: "Das Ergebnis des Imports steht ohne eigene Klasse",
@@ -14139,8 +14118,8 @@ const REGRESSIONS = [
   {
     nr: '2054', name: "Escape schliesst keinen Dialog",
     file: 'public/app.js',
-    search: "    if (e.key === 'Escape') done(cancel);",
-    replacement: "    if (false) done(cancel);",
+    search: "    if (e.key === 'Escape') leave();",
+    replacement: "    if (false) leave();",
     expected: "Dialoge: Escape, Import, Felder und „Kacheln · Liste“"
   },
   {
@@ -14204,7 +14183,7 @@ const REGRESSIONS = [
     file: 'testbench.js',
     search: "  if (report.abort) driverRed(name, `ist abgebrochen: ${report.abort}`);\n",
     replacement: "  if (report.abort) console.log(`\\n  ✗ Das Modul ${name} ist abgebrochen: ${report.abort}`);\n",
-    expected: "Der Treiber sieht den Rueckgabewert — 0.34.4"
+    expected: "Der Treiber sieht den Rueckgabewert"
   }
 ,
   {
@@ -14896,15 +14875,15 @@ const REGRESSIONS = [
   {
     nr: '2162', name: "Die Angabe des Ordners steht am Telefon neben dem Namen",
     file: 'public/style.css',
-    search: "  .afolder-meta { flex: 1 0 100%; margin-left: 46px; }",
+    search: "  .afolder-meta { flex: 1 1 calc(100% - 46px); margin-left: 46px; }",
     replacement: "",
     expected: "Dateien: Namen ohne Trennung mitten im Wort, in der Mitte gekuerzt"
   },
   {
     nr: '2163', name: "Die Spalte „Typ“ ist wieder 6rem breit",
     file: 'public/style.css',
-    search: ".alist { --acols: 32px minmax(0, 1fr) 10.7rem 4.6rem 5.8rem; }",
-    replacement: ".alist { --acols: 32px minmax(0, 1fr) 6rem 4.6rem 5.8rem; }",
+    search: ".alist { --acols: 32px minmax(7rem, 1fr) 10.7rem 4.6rem 5.8rem; }",
+    replacement: ".alist { --acols: 32px minmax(7rem, 1fr) 6rem 4.6rem 5.8rem; }",
     expected: "Dateien: Namen ohne Trennung mitten im Wort, in der Mitte gekuerzt"
   },
   {
@@ -14994,7 +14973,7 @@ const REGRESSIONS = [
   {
     nr: '2176', name: "Der Hinweis zum Bildausschnitt ist wieder eine Meldung",
     file: 'public/app.js',
-    search: "      v.insertAdjacentHTML('afterend', `<p class=\"hint hint-sm\" id=\"crop-hint\">${tH('entry.cropHint')}</p>`);",
+    search: "      v.insertAdjacentHTML('afterend', `<p class=\"hint hint-sm\" id=\"crop-hint\">${isTouch() ? tH('entry.cropTouch') : tH('entry.cropHint')}</p>`);",
     replacement: "      toast(t('entry.cropHint'));",
     expected: "Meldungen: ueber die Breite, oben ueber einem Dialog, Fehler bis ✕"
   },
@@ -15134,8 +15113,8 @@ const REGRESSIONS = [
   {
     nr: '2196', name: "Die Wahl geht nicht an den Server",
     file: 'public/app.js',
-    search: "body: JSON.stringify({ user: u.value, password: p1.value, ...(SETUP_LANGUAGE ? { language: SETUP_LANGUAGE } : {}) })",
-    replacement: "body: JSON.stringify({ user: u.value, password: p1.value })",
+    search: "{ user: u.value, password: p1.value, ...(SETUP_LANGUAGE ? { language: SETUP_LANGUAGE } : {}) }",
+    replacement: "{ user: u.value, password: p1.value }",
     expected: "Einrichtung: Sprache aus dem Browser, Leiste oder Auswahlliste"
   },
   {
@@ -15232,8 +15211,8 @@ const REGRESSIONS = [
   {
     nr: '2210', name: "Die Reihen der Karte „Darstellung“ bleiben lose Pillen",
     file: 'public/app.js',
-    search: "    fitBar(box);\n  };\n  draw();\n}",
-    replacement: "  };\n  draw();\n}",
+    search: "i) => setPressed(b, get() === levels[i]));\n    fitBar(box);",
+    replacement: "i) => setPressed(b, get() === levels[i]));",
     expected: "Darstellung: alle Reihen als Leisten, Zahlen ohne Einheit"
   },
   {
@@ -15274,8 +15253,8 @@ const REGRESSIONS = [
   {
     nr: '2216', name: "Der Wechsel der Sprache springt wieder nach oben",
     file: 'public/app.js',
-    search: "        await renderSystem({ keepScroll: true });\n        // Die Karten davor aendern mit der Sprache ihre Hoehe.\n",
-    replacement: "        await renderSystem();\n        // Die Karten davor aendern mit der Sprache ihre Hoehe.\n",
+    search: "        if (cardOpen('#lang')) await renderSystem({ keepScroll: true });\n",
+    replacement: "        if (cardOpen('#lang')) await renderSystem();\n",
     expected: "Darstellung: nach dem Wechsel der Sprache bleibt die Karte an ihrer Stelle"
   },
   {
@@ -15764,8 +15743,8 @@ const REGRESSIONS = [
   {
     nr: '2286', name: "Doppelte Leerzeichen im Titel bleiben stehen",
     file: 'server.js',
-    search: "  .replace(/\\s+/g, ' ').trim().slice(0, 40).replace(/[ .]+$/, '');",
-    replacement: "  .trim().slice(0, 40);",
+    search: "  .replace(/\\s+/g, ' ').trim()].slice(0, 40).join('').replace(/[ .]+$/, '');",
+    replacement: "  .trim()].slice(0, 40).join('');",
     expected: "Originalnamen: Ersatzname mit Titel und Nummern, im Vokabular und in der Sprache des Accounts"
   },
   {
@@ -16198,22 +16177,22 @@ const REGRESSIONS = [
   {
     nr: '2348', name: "Das Vollbild nennt den Grund nicht",
     file: 'public/app.js',
-    search: "    why.hidden = !(audio && flac32(photos[i]));",
-    replacement: "    why.hidden = true;",
+    search: "audio && flac32(photos[i]) ? t('entry.flac32Hint') : photos[i].proxySoon",
+    replacement: "photos[i].proxySoon",
     expected: "Audio bei den Fotos: Kachel, Bildleiste, Hauptbild und Vollbild"
   },
   {
     nr: '2349', name: "Im Vollbild fehlt bei Audio der Download",
     file: 'public/app.js',
-    search: "    link.hidden = photos[i].source !== 'file' && !audio;",
-    replacement: "    link.hidden = photos[i].source !== 'file';",
+    search: "      photos[i].source === 'file' || audio);",
+    replacement: "      photos[i].source === 'file');",
     expected: "Audio bei den Fotos: Kachel, Bildleiste, Hauptbild und Vollbild"
   },
   {
     nr: '2350', name: "Der Streifen im Vollbild zeigt bei Audio ▶",
     file: 'public/app.js',
-    search: "        + (isVideo(p) ? `<span class=\"play-badge\">▶</span>` : isAudio(p) ? `<span class=\"play-badge\">♪</span>` : '');\n      tile.onclick",
-    replacement: "        + (isVideo(p) || isAudio(p) ? `<span class=\"play-badge\">▶</span>` : '');\n      tile.onclick",
+    search: "        + (isVideo(p) ? `<span class=\"play-badge\">▶</span>` : isAudio(p) ? `<span class=\"play-badge\">♪</span>` : '');\n      const picture",
+    replacement: "        + (isVideo(p) || isAudio(p) ? `<span class=\"play-badge\">▶</span>` : '');\n      const picture",
     expected: "Audio bei den Fotos: Kachel, Bildleiste, Hauptbild und Vollbild"
   },
   {
@@ -16313,83 +16292,6 @@ const REGRESSIONS = [
     search: "position: relative; margin: 0; padding: 14px 0 4px 16px;",
     replacement: "position: relative; margin: 0; padding: 14px 0 4px;",
     expected: "Zeitleiste: Beschriftung ueber dem Rahmen, „Alles zeigen“, Notenskala"
-  },
-  {
-    nr: '2365', name: "Das Werkzeug rechnet ohne videoproxy.js",
-    file: 'tools/publish.js',
-    search: "  'videoproxy.js'];",
-    replacement: "  ];",
-    expected: "Veroeffentlichen: dieselben Dateien und derselbe Fingerprint wie der Server"
-  },
-  {
-    nr: '2366', name: "tools/ux geht mit hinaus",
-    file: 'tools/publish.js',
-    search: "  'tools/ux'                  // Testumgebung fuer den Browser\n",
-    replacement: "",
-    expected: "Veroeffentlichen: dieselben Dateien und derselbe Fingerprint wie der Server"
-  },
-  {
-    nr: '2367', name: "Der zweite Commit hat keinen Elternteil",
-    file: 'tools/publish.js',
-    search: "  if (oben) args.push('-p', oben);\n",
-    replacement: "",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2368', name: "Dieselbe Version geht noch einmal hinaus",
-    file: 'tools/publish.js',
-    search: "  if (oeffentlich && !hoeher(version, oeffentlich))",
-    replacement: "  if (false)",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2369', name: "Ein falscher Fingerprint im CHANGELOG faellt nicht auf",
-    file: 'tools/publish.js',
-    search: "  if (oberster.fingerprint !== fp.value)",
-    replacement: "  if (false)",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2370', name: "Ein abweichender Zweig publish faellt nicht auf",
-    file: 'tools/publish.js',
-    search: "  if (lokal && lokal !== oben)",
-    replacement: "  if (false)",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2371', name: "Der Commit bekommt keinen Tag",
-    file: 'tools/publish.js',
-    search: "  git('tag', '-a', version, '-m', version, commit);\n",
-    replacement: "",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2372', name: "Die Notizen lassen die Kaesten weg",
-    file: 'tools/publish.js',
-    search: "    '## Before you update', kaesten.length ? kaesten.join('\\n\\n') : 'Nothing to do.',",
-    replacement: "    '## Before you update', 'Nothing to do.',",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2373', name: "Die Notizen nehmen die oeffentliche Version mit",
-    file: 'tools/publish.js',
-    search: "  const neu = alle.slice(0, bis);",
-    replacement: "  const neu = alle.slice(0, bis + 1);",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2374', name: "Ohne Gegenstelle laeuft das Werkzeug weiter",
-    file: 'tools/publish.js',
-    search: "  catch { abbruch(`keine Gegenstelle \"${GEGENSTELLE}\". Eintragen mit: git remote add ${GEGENSTELLE} <adresse>`); }",
-    replacement: "  catch { return null; }",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2375', name: "Der eigene Index bleibt unter TMPDIR liegen",
-    file: 'tools/publish.js',
-    search: "  } finally { fs.rmSync(ordner, { recursive: true, force: true }); }",
-    replacement: "  } finally { }",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
   },
   {
     nr: '2376', name: "Der Pfad fuer NPMplus laesst Audio aus",
@@ -16688,8 +16590,8 @@ const REGRESSIONS = [
   {
     nr: '2418', name: "`backupCleanupAt` nennt nur den Tag",
     file: 'server.js',
-    search: "  putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed }));",
-    replacement: "  putSetting.run('backupCleanupAt', JSON.stringify({ day }));",
+    search: "  try { putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed })); }",
+    replacement: "  try { putSetting.run('backupCleanupAt', JSON.stringify({ day })); }",
     expected: "Alte Backups: einmal am Tag um Mitternacht, nicht nach dem Backup"
   },
   {
@@ -16884,15 +16786,15 @@ const REGRESSIONS = [
   {
     nr: '2446', name: "„Mein Account“ speichert ohne Rückfrage",
     file: 'public/app.js',
-    search: "    const e = await confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false);\n    if (e === null) return;\n",
-    replacement: "    const e = { password: '' };\n",
+    search: "await confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false,\n      (e) => api('PUT', '/api/account', { oldPassword: e.password, username: name, email: address }));",
+    replacement: "await api('PUT', '/api/account', { oldPassword: '', username: name, email: address });",
     expected: "„Persönlich“: Karte „Passwort“, „Zweiter Faktor“ unter „Mein Account“"
   },
   {
     nr: '2447', name: "Die Rückfrage verlangt auch den Code",
     file: 'public/app.js',
-    search: "confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false)",
-    replacement: "confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), true)",
+    search: "confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), false,",
+    replacement: "confirmFieldFree(t('card.myAccount'), t('card.passwordNeeded'), true,",
     expected: "„Persönlich“: Karte „Passwort“, „Zweiter Faktor“ unter „Mein Account“"
   },
   {
@@ -16975,8 +16877,8 @@ const REGRESSIONS = [
   {
     nr: '2459', name: "Der Server liest /proc/self/mountinfo nicht",
     file: 'server.js',
-    search: "  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR, mounts);",
-    replacement: "  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR);",
+    search: "  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR, mounts, seen);",
+    replacement: "  return backup.backupState(BACKUP_DIR, DATA_DIR, APP_DIR, null, seen);",
     expected: "Backup-Ordner: die Antwort der Karte und kein Unterordner mehr"
   },
   {
@@ -17248,8 +17150,8 @@ const REGRESSIONS = [
   {
     nr: '2498', name: "Der Dialog liest die ganze Datei als Text",
     file: 'public/app.js',
-    search: "  scanExport(file).catch(() => null).then(found => { info = found; show(); });",
-    replacement: "  const reader = new FileReader();\n  reader.onload = () => { try { info = JSON.parse(reader.result); } catch { info = null; } show(); };\n  reader.readAsText(file);",
+    search: "  scanExport(file).catch(() => null).then(async (found) => {\n    info = found;\n    const known = await users;\n    if (info && known) unknown = [...info.authors].filter(name => !known.has(nameFold(name))).sort((a, b) => a.localeCompare(b, LOCALE));\n    // Mit dem Ende der Sitzung steht dort die Anmeldeseite.\n    if (cardOpen('#imp-drop')) show();\n  });\n",
+    replacement: "  const reader = new FileReader();\n  reader.onload = () => { try { info = JSON.parse(reader.result); } catch { info = null; } show(); };\n  reader.readAsText(file);\n",
     expected: "Dialog beim Import: die Datei wird stueckweise gelesen"
   },
   {
@@ -17276,15 +17178,15 @@ const REGRESSIONS = [
   {
     nr: '2502', name: "Ein Punkt im CHANGELOG ist wieder ein Absatz",
     file: 'CHANGELOG.md',
-    search: "- The pause button of the audio player has shorter, thicker bars.\n",
-    replacement: "- The pause button of the audio player has shorter, thicker bars: they are 10 instead of 14 units long and 3 instead of 1.7 wide, so the button no longer looks stretched next to the play button.\n",
+    search: "- 0.44.0: The address of a file or photo in a text becomes a reference.\n",
+    replacement: "- 0.44.0: The address of a file or photo in a text becomes a reference: a file that the Document Server can show opens the viewer, an image opens in full screen, and every other file is downloaded.\n",
     expected: "Das CHANGELOG ist englisch und kurz"
   },
   {
-    nr: '2503', name: "0.41.0 steht wieder als eigener Abschnitt im CHANGELOG",
+    nr: '2503', name: "0.61.0 steht wieder als eigener Abschnitt im CHANGELOG",
     file: 'CHANGELOG.md',
-    search: "\n- 0.41.0: Comments take videos;",
-    replacement: "\n## [0.41.0] - 2026-09-24\n\n- Comments take videos;",
+    search: "\n- 0.61.0: Exports and imports take entries of any size;",
+    replacement: "\n## [0.61.0] - 2026-10-09\n\n- Exports and imports take entries of any size;",
     expected: "Das CHANGELOG ist englisch und kurz"
   },
   {
@@ -17423,8 +17325,8 @@ const REGRESSIONS = [
   {
     nr: '2523', name: "Die Spalte „Art“ bleibt 150 px breit",
     file: 'public/style.css',
-    search: ".alist { --acols: 32px minmax(0, 1fr) 10.7rem 4.6rem 5.8rem; }",
-    replacement: ".alist { --acols: 32px minmax(0, 1fr) 10rem 4.6rem 5.8rem; }",
+    search: ".alist { --acols: 32px minmax(7rem, 1fr) 10.7rem 4.6rem 5.8rem; }",
+    replacement: ".alist { --acols: 32px minmax(7rem, 1fr) 10rem 4.6rem 5.8rem; }",
     expected: "Spalte „Art“: Aufloesung und Bildrate, etwa „H.264 · 1080p30 · 2:41“"
   },
   {
@@ -17447,48 +17349,6 @@ const REGRESSIONS = [
     search: "  const rate = Math.round((Number(a.frameRate) || 0) * (fields ? 2 : 1)) || '';",
     replacement: "  const rate = Number(a.frameRate) > 0 ? Math.round(a.frameRate * (fields ? 2 : 1)) : '';",
     expected: "Spalte „Art“: Aufloesung und Bildrate, etwa „H.264 · 1080p30 · 2:41“"
-  },
-  {
-    nr: '2527', name: "Im veroeffentlichten Stand melden die Gegenproben die fehlenden Ziele",
-    file: 'test/selfcheck.js',
-    search: "if (!published) fail.push(",
-    replacement: "fail.push(",
-    expected: "Die Gegenproben greifen"
-  },
-  {
-    nr: '2528', name: "Vor dem Commit laeuft kein npm test im Export",
-    file: 'tools/publish.js',
-    search: "    rot = pruefstand(index, path.join(ordner, 'export'));\n",
-    replacement: "",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2529', name: "Ein roter npm test im Export bricht nicht ab",
-    file: 'tools/publish.js',
-    search: "  if (rot) abbruch(rot);",
-    replacement: "  if (false) abbruch(rot);",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2530', name: "Der Export hat kein node_modules",
-    file: 'tools/publish.js',
-    search: "  if (fs.existsSync(module)) fs.symlinkSync(module, path.join(ziel, 'node_modules'), 'dir');\n",
-    replacement: "",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2531', name: "Der Tag traegt wieder ein v vor der Version",
-    file: 'tools/publish.js',
-    search: "  git('tag', '-a', version, '-m', version, commit);",
-    replacement: "  git('tag', '-a', `v${version}`, '-m', version, commit);",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
-  },
-  {
-    nr: '2532', name: "Nach npm test im Export stehen die letzten 12 Zeilen statt der Summe",
-    file: 'tools/publish.js',
-    search: "  const schluss = (ab < 0 ? zeilen.slice(-12) : zeilen.slice(ab, ab + 12)).join('\\n');",
-    replacement: "  const schluss = zeilen.slice(-12).join('\\n');",
-    expected: "Veroeffentlichen: Gegenstelle, Version, CHANGELOG, Tag und Notizen"
   },
   {
     nr: '2533', name: "Freischalten schreibt ohne Transaktion",
@@ -17542,8 +17402,8 @@ const REGRESSIONS = [
   {
     nr: '2540', name: "Die englische README nennt die GPL von ffmpeg nicht",
     file: 'README.md',
-    search: "GPL** (`--enable-gpl` in the `Dockerfile`).",
-    replacement: "GPL**.",
+    search: "ffmpeg and `libx264` (GPL)",
+    replacement: "ffmpeg and `libx264`",
     expected: "Die Lizenz geht mit hinaus"
   },
   {
@@ -17601,6 +17461,2970 @@ const REGRESSIONS = [
     search: "        for (const c of t.extra) db.exec(`ALTER TABLE \"${fresh}\" ADD COLUMN ${c}`);",
     replacement: "",
     expected: "Alte Vorgabewerte: der Start legt die Tabelle nach dem Schema neu an"
+  },
+  /* ---- Server: Absturz, Start, volle Platte ---- */
+  { nr: '2601', name: "Ein Fehler in einer async-Route erreicht den Fehler-Handler nicht",
+    file: 'server.js',
+    search: "handler(req, res, next)?.catch?.(next);",
+    replacement: "handler(req, res, next);",
+    expected: "Server: ein Fehler in einer async-Route ergibt 500, der Server laeuft weiter" },
+  { nr: '2602', name: "Die Anmeldung nimmt ein Objekt statt Text",
+    file: 'server.js',
+    search: "app.post('/api/login', textOnly('user', 'password'), async",
+    replacement: "app.post('/api/login', async",
+    expected: "Anmelden: ein Objekt statt Text beendet den Server nicht" },
+  { nr: '2603', name: "Der Titel im Dateinamen wird nach UTF-16-Einheiten gekuerzt",
+    file: 'server.js',
+    search: ".trim()].slice(0, 40).join('')",
+    replacement: ".trim().slice(0, 40)].join('')",
+    expected: "Dateiname aus dem Titel: ein Emoji an Stelle 40" },
+  { nr: '2604', name: "Ein halbes Emoji im Dateinamen wirft",
+    file: 'attachments.js',
+    search: "encodeURIComponent(raw.toWellFormed())",
+    replacement: "encodeURIComponent(raw)",
+    expected: "Dateiname aus dem Titel: ein Emoji an Stelle 40" },
+  { nr: '2605', name: "Neben einer Datenbank ohne Schluessel entsteht ein neuer Schluessel",
+    file: 'keys.js',
+    search: "if (fs.statSync(database, { throwIfNoEntry: false })?.size)",
+    replacement: "if (false)",
+    expected: "Start: ein falscher oder fehlender Schluessel neben einer Datenbank" },
+  { nr: '2606', name: "Ein falscher Schluessel endet mit einem Stacktrace",
+    file: 'db.js',
+    search: ": e?.code === 'SQLITE_NOTADB' ? wrongKey() : null;",
+    replacement: ": null;",
+    expected: "Start: ein falscher oder fehlender Schluessel neben einer Datenbank" },
+  { nr: '2607', name: "Jede Anfrage schreibt last_seen",
+    file: 'auth.js',
+    search: "if (stale && Date.now() >= seenAgainAt) try {",
+    replacement: "if (Date.now() >= seenAgainAt) try {",
+    expected: "Anmeldung: „zuletzt gesehen“ hoechstens alle fuenf Minuten" },
+  { nr: '2608', name: "Die volle Platte ergibt 500 statt 507",
+    file: 'server.js',
+    search: "  if (noSpace(err)) {",
+    replacement: "  if (false) {",
+    expected: "Volle Platte: Lesen geht, Anmelden nennt den Grund" },
+  { nr: '2609', name: "Eine volle Platte im Fehlertext einer Route ergibt 400",
+    file: 'server.js',
+    search: "  if (noSpace(e)) throw e;\n  if (!(e && e.key))",
+    replacement: "  if (!(e && e.key))",
+    expected: "Volle Platte: Lesen geht, Anmelden nennt den Grund" },
+  { nr: '2610', name: "Scheitert das Aufraeumen, scheitert auch das Lesen",
+    file: 'server.js',
+    search: "  try { return cleanup(); }\n",
+    replacement: "  return cleanup();\n  try {}\n",
+    expected: "Volle Platte: Lesen geht, Anmelden nennt den Grund" },
+  { nr: '2611', name: "Laesst sich die Kachel einer Datei nicht ablegen, kommt sie nicht an",
+    file: 'server.js',
+    search: "catch (e) { if (!noSpace(e)) throw e; } };",
+    replacement: "catch (e) { throw e; } };",
+    expected: "Volle Platte: Lesen geht, Anmelden nennt den Grund" },
+  { nr: '2612', name: "Der Start belegt die WAL-Datei nicht vor",
+    file: 'server.js',
+    search: "  tidy(reserveWal);\n",
+    replacement: "",
+    expected: "Volle Platte: Lesen geht, Anmelden nennt den Grund" },
+  { nr: '2613', name: "Nach dem Loeschen eines Fotos ist die WAL-Datei leer",
+    file: 'server.js',
+    search: "db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(RESTART)');",
+    replacement: "db.pragma('incremental_vacuum'); db.pragma('wal_checkpoint(TRUNCATE)');",
+    expected: "Volle Platte: geloeschte Dateien geben ihren Platz frei" },
+  { nr: '2614', name: "Ohne Checkpoint bleibt eine geloeschte Datei auf voller Platte liegen",
+    file: 'server.js',
+    search: "    if (!noSpace(e)) throw e;\n    const fd",
+    replacement: "    throw e;\n    const fd",
+    expected: "Volle Platte: geloeschte Dateien geben ihren Platz frei" },
+  { nr: '2615', name: "Eine volle Platte um Mitternacht beendet den Server",
+    file: 'server.js',
+    search: "  try { putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed })); }\n",
+    replacement: "  putSetting.run('backupCleanupAt', JSON.stringify({ day, at: sqlTime(now), removed, failed }));\n  try {}\n",
+    expected: "Volle Platte: Aufraeumen um Mitternacht und Start nennen den Grund" },
+  { nr: '2616', name: "Der Start auf voller Platte endet mit einem Stacktrace",
+    file: 'db.js',
+    search: "    : noSpace(e) ? `No space left",
+    replacement: "    : false ? `No space left",
+    expected: "Volle Platte: Aufraeumen um Mitternacht und Start nennen den Grund" },
+  { nr: '2617', name: "backuptool.js setzt disk_files voraus",
+    file: 'backuptool.js',
+    search: "    if (!present.has(name)) db.exec(",
+    replacement: "    if (false) db.exec(",
+    expected: "backuptool.js: ein Backup aus einer Version ohne data/files/" },
+  { nr: '2618', name: "Das Backup davor setzt disk_files voraus",
+    file: 'backup.js',
+    search: "    if (!tablesIn(probe).has('disk_files')) return [];\n",
+    replacement: "",
+    expected: "backuptool.js: ein Backup aus einer Version ohne data/files/" },
+  { nr: '2619', name: "Eine geloeschte Kategorie ergibt 500",
+    file: 'server.js',
+    search: "  if (b.productCategoryId != null &&",
+    replacement: "  if (false &&",
+    expected: "Eintrag: geloeschte Kategorie, geloeschtes Kriterium, geloeschter Eintrag" },
+  { nr: '2620', name: "Ein geloeschtes Kriterium ergibt 500",
+    file: 'server.js',
+    search: "  if (!crit) return res.status(404).json({ error: t(localeOf(req), 'server.criterionGone')});\n  /* 0 nimmt",
+    replacement: "  /* 0 nimmt",
+    expected: "Eintrag: geloeschte Kategorie, geloeschtes Kriterium, geloeschter Eintrag" },
+  { nr: '2621', name: "Eine Zahl als Name ergibt 500",
+    file: 'server.js',
+    search: "const bodyText = (value) => (typeof value === 'string' ? value.trim() : '');",
+    replacement: "const bodyText = (value) => (value || '').trim();",
+    expected: "Titel und Name: eine Zahl statt Text ergibt 400" },
+  { nr: '2622', name: "Der Kachellauf liest beim Start jedes Foto ganz",
+    file: 'batchrun.js',
+    search: "'SELECT thumb FROM photos WHERE id = ?'",
+    replacement: "'SELECT data, thumb FROM photos WHERE id = ?'",
+    expected: "Kachellauf beim Start: gelesen wird zuerst nur die Kachel" },
+  { nr: '2623', name: "Der Export laesst andere Anfragen warten",
+    file: 'server.js',
+    search: "    await new Promise(setImmediate);\n",
+    replacement: "",
+    expected: "Export: nach jedem Stueck kommen andere Anfragen an die Reihe" },
+  { nr: '2624', name: "Der Rest eines Backups mit -journal bleibt liegen",
+    file: 'backup.js',
+    search: "\\.sqlite\\.wird(-journal)?$/",
+    replacement: "\\.sqlite\\.wird$/",
+    expected: "Backup: Rest eines abgebrochenen Laufs samt -journal, Sperre auf voller Platte" },
+  { nr: '2625', name: "Auf voller Platte gibt es keine Sperre zum Aufraeumen",
+    file: 'backup.js',
+    search: "catch (e) { if (e.code !== 'ENOSPC') throw e; } finally { fs.closeSync(fd); }",
+    replacement: "finally { fs.closeSync(fd); }",
+    expected: "Backup: Rest eines abgebrochenen Laufs samt -journal, Sperre auf voller Platte" },
+
+  /* ---- Papierkorb, Import, Verweise ---- */
+  {
+    nr: '2651', name: "Ein Eintrag kommt aus dem Papierkorb mit neuen Nummern",
+    file: 'server.js',
+    search: "const back = (sign, id) => (trashId == null ? null : numberBack(sign, id));",
+    replacement: "const back = () => null;",
+    expected: "Papierkorb: ein Eintrag kommt mit allen Nummern zurueck"
+  },
+  {
+    nr: '2652', name: "Eine belegte Nummer wird trotzdem verlangt",
+    file: 'server.js',
+    search: " && !REF_HOME[sign].get(id) ? id : null);",
+    replacement: " ? id : null);",
+    expected: "Papierkorb: ein Eintrag kommt mit allen Nummern zurueck"
+  },
+  {
+    nr: '2653', name: "Ordner kommen mit neuer Nummer zurueck",
+    file: 'server.js',
+    search: "iFolderAdd.run(back('o', f.id), id, name,",
+    replacement: "iFolderAdd.run(null, id, name,",
+    expected: "Papierkorb: ein Eintrag kommt mit allen Nummern zurueck"
+  },
+  {
+    nr: '2654', name: "Eine einzeln geholte Datei bekommt eine neue Nummer",
+    file: 'server.js',
+    search: "addFileBack().run(numberBack('f', f.id), itemId,",
+    replacement: "addFileBack().run(null, itemId,",
+    expected: "Papierkorb: eine einzeln geloeschte Datei behaelt ihre Nummer"
+  },
+  {
+    nr: '2655', name: "Die Zaehler des Document Servers beginnen fuer die alte Nummer von vorn",
+    file: 'server.js',
+    search: "f.editAll ? 1 : 0, revision, f.saves || 0);",
+    replacement: "f.editAll ? 1 : 0, 0, 0);",
+    expected: "Papierkorb: eine einzeln geloeschte Datei behaelt ihre Nummer"
+  },
+  {
+    nr: '2656', name: "Beim Speichern bleibt die eigene Adresse stehen",
+    file: 'server.js',
+    search: "(all, run, address) => (address ? all.slice(address.length) : all)));",
+    replacement: "all => all));",
+    expected: "Verweise: beim Speichern faellt die eigene Adresse weg"
+  },
+  {
+    nr: '2657', name: "PUBLIC_ADDRESS zaehlt nicht als eigene Adresse",
+    file: 'server.js',
+    search: "[req.headers.host, PUBLIC.address].map",
+    replacement: "[req.headers.host].map",
+    expected: "Verweise: beim Speichern faellt die eigene Adresse weg"
+  },
+  {
+    nr: '2658', name: "Der Import laesst die Verweise, wie sie sind",
+    file: 'server.js',
+    search: "    refs?.write();\n",
+    replacement: "",
+    expected: "Import: Verweise zeigen auf die neuen Nummern"
+  },
+  {
+    nr: '2659', name: "Ein Verweis auf einen fehlenden Eintrag behaelt seine alte Nummer",
+    file: 'server.js',
+    search: "if (!to) return `${front}${waiting}${sign}${old}`;",
+    replacement: "if (!to) return all;",
+    expected: "Import: Verweise zeigen auf die neuen Nummern"
+  },
+  {
+    nr: '2660', name: "Im Block „Links“ wird auch eine Adresse umgeschrieben, die nicht hierher fuehrt",
+    file: 'server.js',
+    search: "refPattern(addresses.filter(a => own.includes(a)), false)",
+    replacement: "refPattern(addresses, false)",
+    expected: "Import: Verweise zeigen auf die neuen Nummern"
+  },
+  {
+    nr: '2661', name: "Die Exportdatei traegt keine Nummer am Eintrag",
+    file: 'server.js',
+    search: "    id: it.id,\n",
+    replacement: "",
+    expected: "Import: Verweise zeigen auf die neuen Nummern"
+  },
+  {
+    nr: '2662', name: "Ein spaeterer Teil loest wartende Verweise nicht auf",
+    file: 'server.js',
+    search: "for (const { put: write, find } of REF_TEXTS) for (",
+    replacement: "for (const { put: write, find } of []) for (",
+    expected: "Import: Verweise zwischen den Teilen eines Exports"
+  },
+  {
+    nr: '2663', name: "Die Bewertung eines unbekannten Verfassers ersetzt die eigene",
+    file: 'server.js',
+    search: "if (ratingFits(r)) iRatingAdd",
+    replacement: "if (true) iRatingAdd",
+    expected: "Import: der Beitrag eines bekannten Verfassers gewinnt gegen einen unbekannten"
+  },
+  {
+    nr: '2664', name: "Der Testtag eines unbekannten Verfassers ersetzt den eigenen",
+    file: 'server.js',
+    search: "        if (!dayFits(date)) { authorSkipped.testDays++; continue; }\n",
+    replacement: "",
+    expected: "Import: der Beitrag eines bekannten Verfassers gewinnt gegen einen unbekannten"
+  },
+  {
+    nr: '2665', name: "Weggelassene Bewertungen fehlen in der Antwort",
+    file: 'server.js',
+    search: "        else authorSkipped.ratings++;\n",
+    replacement: "",
+    expected: "Import: der Beitrag eines bekannten Verfassers gewinnt gegen einen unbekannten"
+  },
+  {
+    nr: '2666', name: "„Ersetzen“ laesst fremde Kriterien stehen",
+    file: 'server.js',
+    search: "      for (const { id } of iCritAll.all()) if (!fileCriteria.has(id)) iDropCrit.run(id);",
+    replacement: "      ;",
+    expected: "Import „Ersetzen“: Kriterien, die nicht in der Datei stehen"
+  },
+  {
+    nr: '2667', name: "„Ersetzen“ loescht alle Kriterien, wenn die Datei keine nennt",
+    file: 'server.js',
+    search: "if (mode2 === 'replace' && fileCriteria.size)",
+    replacement: "if (mode2 === 'replace')",
+    expected: "Import „Ersetzen“: Kriterien, die nicht in der Datei stehen"
+  },
+  {
+    nr: '2668', name: "Ein zweiter Import laeuft neben dem ersten",
+    file: 'server.js',
+    search: "(IMPORTING ? importBusy(req, res) : next())",
+    replacement: "(next())",
+    expected: "Import: ein zweiter waehrend eines laufenden"
+  },
+  {
+    nr: '2669', name: "Nach einem abgewiesenen Import bleibt der Weg gesperrt",
+    file: 'server.js',
+    search: "        reply = () => res.json(response);\n      }\n    }\n  } catch (e) {\n    /* denial: 400 mit Meldung zur Datei statt 500 ueber den Fehler-Handler. */\n    reply = e && e.denial ? () => res.status(400).json({ error: errorText(req, e) }) : () => next(e);\n  } finally {\n    if (mine) IMPORTING = false;\n",
+    replacement: "        IMPORTING = false;\n        reply = () => res.json(response);\n      }\n    }\n  } catch (e) {\n    /* denial: 400 mit Meldung zur Datei statt 500 ueber den Fehler-Handler. */\n    reply = e && e.denial ? () => res.status(400).json({ error: errorText(req, e) }) : () => next(e);\n  } finally {\n",
+    expected: "Import: ein zweiter waehrend eines laufenden"
+  },
+  {
+    nr: '2670', name: "Nach fuenf Minuten bricht der Server eine Anfrage wieder ab",
+    file: 'server.js',
+    search: "server.requestTimeout = 2 * HOUR_MS;",
+    replacement: "",
+    expected: "Server: Zeitlimit einer Anfrage"
+  },
+  {
+    nr: '2671', name: "Die Kurzform eines Verweises bleibt Rohtext",
+    file: 'public/app.js',
+    search: "(https?:\\/\\/|www\\.|#\\/item\\/(?=\\d))\\S+",
+    replacement: "(https?:\\/\\/|www\\.)\\S+",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2672', name: "Ein Ziel in Kurzform wird im Browser kein Link",
+    file: 'public/app.js',
+    search: "const MARKUP_TARGET = /^(?:https?:\\/\\/|#\\/item\\/\\d+(?:$|\\?|\\/(?:photo|folder)\\/\\d+$|\\/file\\/\\d+(?:\\/edit)?$))/i;",
+    replacement: "const MARKUP_TARGET = /^https?:\\/\\//i;",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2673', name: "Jede Seite dieser Instanz wird als Kurzform ein Link",
+    file: 'public/app.js',
+    search: "const MARKUP_TARGET = /^(?:https?:\\/\\/|#\\/item\\/\\d+(?:$|\\?|\\/(?:photo|folder)\\/\\d+$|\\/file\\/\\d+(?:\\/edit)?$))/i;",
+    replacement: "const MARKUP_TARGET = /^(?:https?:\\/\\/|#\\/)/i;",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2674', name: "Ein Verweis in einem Wort oder Pfad wird ein Link",
+    file: 'public/app.js',
+    search: "\n      || /[\\p{L}\\p{N}/]/u.test(text[matched.index - 1] || ''))) continue;",
+    replacement: ")) continue;",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2675', name: "Unter PUBLIC_ADDRESS erkennt der Browser keinen Verweis",
+    file: 'public/app.js',
+    search: "  if (SETTINGS.publicAddress) PUBLIC_BASE",
+    replacement: "  if (false) PUBLIC_BASE",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2676', name: "Ein Verweis in Kurzform oeffnet ein neues Fenster",
+    file: 'public/app.js',
+    search: "const outside = String(p.target)[0] !== '#';",
+    replacement: "const outside = true;",
+    expected: "Verweise anzeigen: Kurzform und beide Adressen"
+  },
+  {
+    nr: '2677', name: "Nach dem Papierkorb gilt ein Verweis weiter als geloescht",
+    file: 'public/app.js',
+    search: "/restore`);\n          COMMENT_REFS.clear();\n",
+    replacement: "/restore`);\n",
+    expected: "Nach dem Zurueckholen gilt ein Verweis nicht mehr als geloescht"
+  },
+  {
+    nr: '2678', name: "Nach dem Holen einer Datei gilt ihr Verweis weiter als geloescht",
+    file: 'public/app.js',
+    search: "          COMMENT_REFS.clear();\n          drawDesc();\n",
+    replacement: "          drawDesc();\n",
+    expected: "Nach dem Zurueckholen gilt ein Verweis nicht mehr als geloescht"
+  },
+  {
+    nr: '2679', name: "Eine Datei ohne Eintraege faellt erst nach dem Hochladen auf",
+    file: 'public/app.js',
+    search: ": !info.items ? t('server.exportEmpty')\n      :",
+    replacement: "\n      :",
+    expected: "Dialog beim Import: Ablehnung vor dem Passwort"
+  },
+  {
+    nr: '2680', name: "Ein zu altes Format faellt erst nach dem Hochladen auf",
+    file: 'public/app.js',
+    search: "!(Number(info.version || NaN) >= oldest)",
+    replacement: "false",
+    expected: "Dialog beim Import: Ablehnung vor dem Passwort"
+  },
+  {
+    nr: '2681', name: "Unbekannte Verfasser stehen erst im Ergebnis",
+    file: 'public/app.js',
+    search: "${unknown.length ? `<p class",
+    replacement: "${false ? `<p class",
+    expected: "Dialog beim Import: unbekannte Verfasser vor dem Start"
+  },
+  {
+    nr: '2682', name: "Gross und Klein macht aus einem bekannten Verfasser einen unbekannten",
+    file: 'public/app.js',
+    search: "const nameFold = (name) => name.replace(/[A-Z]/g, c => c.toLowerCase());",
+    replacement: "const nameFold = (name) => name;",
+    expected: "Dialog beim Import: unbekannte Verfasser vor dem Start"
+  },
+  {
+    nr: '2683', name: "Das Ergebnis verschweigt Weggelassenes",
+    file: 'public/app.js',
+    search: "const notes = [skippedLine(r.authorSkipped),",
+    replacement: "const notes = [",
+    expected: "Dialog beim Import: Antwort und Ergebnis"
+  },
+  {
+    nr: '2684', name: "Im Ergebnis steht deleted-3 statt eines geloeschten Benutzers",
+    file: 'public/app.js',
+    search: "names: open.map(authorLabel).join(', ')",
+    replacement: "names: open.join(', ')",
+    expected: "Dialog beim Import: Antwort und Ergebnis"
+  },
+  {
+    nr: '2685', name: "Nach einem Zeitlimit des Proxys steht nur ein Fehler da",
+    file: 'public/app.js',
+    search: "[502, 504, 524].includes(e.status)",
+    replacement: "[].includes(e.status)",
+    expected: "Dialog beim Import: Antwort und Ergebnis"
+  },
+  {
+    nr: '2686', name: "413 vom Proxy bleibt ohne Rat",
+    file: 'public/app.js',
+    search: "e.status === 413 && !e.data ? t('card.importTooLarge') : e.message",
+    replacement: "e.message",
+    expected: "Dialog beim Import: Antwort und Ergebnis"
+  },
+
+  /* ---- Eintrag ---- */
+  { nr: '2701', name: "Ein veralteter Ausgangstext wird wieder ueberschrieben",
+    file: 'server.js',
+    search: "      it.description !== b.descriptionBefore && it.description !== shortRefs(req, b.description))",
+    replacement: "      false)",
+    expected: "Beschreibung: ein neuerer Stand wird nicht still ueberschrieben" },
+  { nr: '2702', name: "Derselbe Text ein zweites Mal gilt als Widerspruch",
+    file: 'server.js',
+    search: " && it.description !== shortRefs(req, b.description))\n    return res.status(409)",
+    replacement: ")\n    return res.status(409)",
+    expected: "Beschreibung: ein neuerer Stand wird nicht still ueberschrieben" },
+  { nr: '2703', name: "Ein gekuerzter Verweis macht aus demselben Text einen Widerspruch",
+    file: 'server.js',
+    search: "it.description !== shortRefs(req, b.description))",
+    replacement: "it.description !== b.description)",
+    expected: "Beschreibung: ein neuerer Stand wird nicht still ueberschrieben" },
+  { nr: '2704', name: "Ohne Ausgangstext wird die Beschreibung abgelehnt",
+    file: 'server.js',
+    search: "b.description !== undefined && typeof b.descriptionBefore === 'string' &&",
+    replacement: "b.description !== undefined &&",
+    expected: "Beschreibung: ein neuerer Stand wird nicht still ueberschrieben" },
+  { nr: '2705', name: "Eine Datei ohne Bildtyp bricht die ganze Anfrage ab",
+    file: 'server.js',
+    search: "    if (!good) (req.unreadable ||= []).push(file.originalname);\n    cb(null, good);",
+    replacement: "    if (!good) return cb(new Message('server.imagesOnly'));\n    cb(null, true);",
+    expected: "Fotos: lesbare werden gespeichert, die uebrigen genannt" },
+  { nr: '2706', name: "Unlesbare Fotos verschwinden ohne Namen",
+    file: 'server.js',
+    search: "...(unreadable.length ? { unreadable } : {}) });",
+    replacement: "});",
+    expected: "Fotos: lesbare werden gespeichert, die uebrigen genannt" },
+  { nr: '2707', name: "Ohne ein lesbares Foto meldet der Server Erfolg",
+    file: 'server.js',
+    search: "    if (unreadable.length && !ready.length)\n",
+    replacement: "    if (false)\n",
+    expected: "Fotos: lesbare werden gespeichert, die uebrigen genannt" },
+  { nr: '2708', name: "Ein Testtag im Jahr 26 geht wieder durch",
+    file: 'server.js',
+    search: "  if (dayTooEarly(day)) return res.status(400)",
+    replacement: "  if (false) return res.status(400)",
+    expected: "Faelligkeit und Testtag: Jahre vor 1970 werden mit Text abgelehnt" },
+  { nr: '2709', name: "Der 31. Februar geht als Testtag wieder durch",
+    file: 'server.js',
+    search: "  if (!dueValue(day).value) return res.status(400).json({ error: t(localeOf(req), 'server.dateInvalid')});",
+    replacement: "  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)) return res.status(400).json({ error: t(localeOf(req), 'server.dateInvalid')});",
+    expected: "Faelligkeit und Testtag: Jahre vor 1970 werden mit Text abgelehnt" },
+  { nr: '2710', name: "Eine geaenderte Faelligkeit im Jahr 202 geht wieder durch",
+    file: 'server.js',
+    search: "    due = dueInput(req.body.dueDate);",
+    replacement: "    due = dueValue(req.body.dueDate);",
+    expected: "Faelligkeit und Testtag: Jahre vor 1970 werden mit Text abgelehnt" },
+  { nr: '2711', name: "Auch der Import lehnt Daten vor 1970 ab",
+    file: 'server.js',
+    search: "    return { error: 'server.dueInvalid' };\n  return { value: text };",
+    replacement: "    return { error: 'server.dueInvalid' };\n  return text < '1970-01-01' ? { error: 'server.dueInvalid' } : { value: text };",
+    expected: "Faelligkeit und Testtag: Jahre vor 1970 werden mit Text abgelehnt" },
+  { nr: '2712', name: "Der Browser schickt den Ausgangstext nicht mit",
+    file: 'public/app.js',
+    search: "{ description: value, descriptionBefore: descFrom.before }",
+    replacement: "{ description: value }",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2713', name: "Nach dem Speichern gilt der getippte statt des gelieferten Textes",
+    file: 'public/app.js',
+    search: "      descFrom = { clean: value, before: saved.description };",
+    replacement: "      descFrom = { clean: value, before: value };",
+    expected: "Beschreibung: der Browser nennt den Text, den der Server zuletzt geliefert hat" },
+  { nr: '2714', name: "Waehrend des Speicherns Getipptes bleibt ungespeichert liegen",
+    file: 'public/app.js',
+    search: "      return descAgain && descEl.value !== value ? descSave() : undefined;",
+    replacement: "      return undefined;",
+    expected: "Beschreibung: der Browser nennt den Text, den der Server zuletzt geliefert hat" },
+  { nr: '2715', name: "Ein neuerer Text aus einer anderen Antwort wird nicht gezeichnet",
+    file: 'public/app.js',
+    search: "    if (item.description !== descShown) drawDesc();\n",
+    replacement: "",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2716', name: "Beim Widerspruch fehlt der neuere Text ueber dem Feld",
+    file: 'public/app.js',
+    search: "    if (on) { drawDesc(); descView.hidden = false; }\n",
+    replacement: "",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2717', name: "Beim Widerspruch speichert das Verlassen des Feldes",
+    file: 'public/app.js',
+    search: "    if (!descClash.hidden) return;\n",
+    replacement: "",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2718', name: "„Trotzdem speichern“ nennt weiter den alten Ausgangstext",
+    file: 'public/app.js',
+    search: "    descFrom.before = descShown;   // `item` kann schon neuer sein als die Anzeige\n",
+    replacement: "",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2719', name: "Beim Wechsel der Ansicht verschwindet die Meldung",
+    file: 'public/app.js',
+    search: "    document.removeEventListener('paste', onPaste);\n    if (viewKey(location.hash) !== `#/item/${id}`) descKept();\n",
+    replacement: "    document.removeEventListener('paste', onPaste);\n",
+    expected: "Beschreibung: neuerer Stand, eigener Text bleibt im Feld" },
+  { nr: '2720', name: "Der Entwurf der Beschreibung merkt sich den Ausgangstext nicht",
+    file: 'public/app.js',
+    search: "    descFill(descLeft.before);\n",
+    replacement: "    descFill(item.description);\n",
+    expected: "Beschreibung und Titel: Entwurf im Tab" },
+  { nr: '2721', name: "Die Beschreibung hat keinen Entwurf",
+    file: 'public/app.js',
+    search: "  descEl.addEventListener('input', descTrack);\n",
+    replacement: "",
+    expected: "Beschreibung und Titel: Entwurf im Tab" },
+  { nr: '2722', name: "Der Titel hat keinen Entwurf",
+    file: 'public/app.js',
+    search: "    titleEl.addEventListener('input', titleTrack);\n",
+    replacement: "",
+    expected: "Beschreibung und Titel: Entwurf im Tab" },
+  { nr: '2723', name: "Ein Titelentwurf ueberschreibt einen neueren Titel",
+    file: 'public/app.js',
+    search: "    if (left && left.before === titleClean) {",
+    replacement: "    if (left) {",
+    expected: "Beschreibung und Titel: Entwurf im Tab" },
+  { nr: '2724', name: "Ein neuerer Titel aus einer Antwort kommt nicht ins Feld",
+    file: 'public/app.js',
+    search: "    titleFollow();\n    return saved;",
+    replacement: "    return saved;",
+    expected: "Beschreibung und Titel: Entwurf im Tab" },
+  { nr: '2725', name: "Nach einem Fehler verschwindet der getippte Titel",
+    file: 'public/app.js',
+    search: "if (e.status === 403) titleSet(item.title); }",
+    replacement: "titleSet(item.title); }",
+    expected: "Titel, Beschreibung und Ablehnungsgrund: die Eingabe uebersteht einen Fehler" },
+  { nr: '2726', name: "Nach einem Fehler verschwindet der getippte Ablehnungsgrund",
+    file: 'public/app.js',
+    search: "          if (e.status !== 403) { field.dataset.changed = '1'; return; }",
+    replacement: "          field.value = item.rejected_reason || '';",
+    expected: "Titel, Beschreibung und Ablehnungsgrund: die Eingabe uebersteht einen Fehler" },
+  { nr: '2727', name: "Ein Paket darf beliebig gross werden",
+    file: 'public/app.js',
+    search: " && bytes <= PHOTO_BUNDLE_BYTES)",
+    replacement: ")",
+    expected: "Fotos: Pakete bis 50 MB und 40 Stueck, ein Fehler haelt die folgenden nicht auf" },
+  { nr: '2728', name: "Ein Fehler in einem Paket haelt die folgenden auf",
+    file: 'public/app.js',
+    search: "        if (err.message === SESSION_GONE) throw err;",
+    replacement: "        throw err;",
+    expected: "Fotos: Pakete bis 50 MB und 40 Stueck, ein Fehler haelt die folgenden nicht auf" },
+  { nr: '2729', name: "Unlesbare Fotos aus einem teils gelungenen Paket fehlen in der Meldung",
+    file: 'public/app.js',
+    search: "        unreadable.push(...(item.unreadable || []));\n",
+    replacement: "",
+    expected: "Fotos: Pakete bis 50 MB und 40 Stueck, ein Fehler haelt die folgenden nicht auf" },
+  { nr: '2730', name: "Der Hinweis auf JPEG fehlt",
+    file: 'public/app.js',
+    search: "        unreadable.some(n => HEIC_NAME.test(n)) ? t('entry.heicHint') : '',\n",
+    replacement: "",
+    expected: "Fotos: Pakete bis 50 MB und 40 Stueck, ein Fehler haelt die folgenden nicht auf" },
+  { nr: '2731', name: "Der erste von zwei Uploads raeumt die Anzeige weg",
+    file: 'public/app.js',
+    search: "    if (!MEDIA_UPLOADS.has(Number(id))) atElement('drop-text',",
+    replacement: "    atElement('drop-text',",
+    expected: "Fotos: laufende Uploads werden gezaehlt" },
+  { nr: '2732', name: "Beim Schliessen des Tabs fragt ein laufender Fotoupload nicht nach",
+    file: 'public/app.js',
+    search: " && !MEDIA_UPLOADS.size && !unsentText()",
+    replacement: " && !unsentText()",
+    expected: "Fotos: laufende Uploads werden gezaehlt" },
+  { nr: '2733', name: "Nur der Kasten nimmt Fotos an",
+    file: 'public/app.js',
+    search: "fileDrop(document.getElementById('media'), ",
+    replacement: "fileDrop(document.getElementById('drop'), ",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2734', name: "Eine nicht passende Datei verschwindet ohne Meldung",
+    file: 'public/app.js',
+    search: "    files.filter(f => !isMediaFile(f)).map(f => f.name), folder));",
+    replacement: "    [], folder));",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2735', name: "Ein Ordner neben Fotos verschwindet ohne Meldung",
+    file: 'public/app.js',
+    search: "    take(files, files.length < e.dataTransfer.files.length);",
+    replacement: "    take(files, false);",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2736', name: "Das eigene Bild der Seite wird als Foto hochgeladen",
+    file: 'public/app.js',
+    search: " || DRAG_OWN?.isConnected) return;",
+    replacement: ") return;",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2737', name: "Der Rand der Spalte flackert beim Wechsel der Elemente",
+    file: 'public/app.js',
+    search: "depth = Math.max(0, depth - 1);",
+    replacement: "depth = 0;",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2738', name: "Am Kommentarfeld laesst sich nichts ablegen",
+    file: 'public/app.js',
+    search: "  fileDrop(document.querySelector('.cmt-form'), onlyImages(takeImages));\n",
+    replacement: "",
+    expected: "Ablegen: ganze linke Spalte und Kommentar, andere Dateien mit Meldung" },
+  { nr: '2739', name: "Art und Anheften fehlen im Entwurf",
+    file: 'public/app.js',
+    search: "JSON.stringify({ kind: newKind, pinned: newPinned, images, own })",
+    replacement: "JSON.stringify({ images })",
+    expected: "Kommentar-Entwurf: Art, Anheften und fehlende Bilder" },
+  { nr: '2740', name: "Fehlende Bilder werden verschwiegen",
+    file: 'public/app.js',
+    search: "imagesGone && !COMMENTS_SENDING.has(Number(id)) ? `<span class=\"hint\">${tH('entry.draftImagesGone')}</span>` : ''",
+    replacement: "''",
+    expected: "Kommentar-Entwurf: Art, Anheften und fehlende Bilder" },
+  { nr: '2741', name: "Nur angehaengte Bilder: der Tab schliesst ohne Frage",
+    file: 'public/app.js',
+    search: "'[data-changed], #cnew-imgs .cmt-img'",
+    replacement: "'[data-changed]'",
+    expected: "Kommentar-Entwurf: Art, Anheften und fehlende Bilder" },
+  { nr: '2742', name: "Jede getippte Ziffer der Faelligkeit wird gespeichert",
+    file: 'public/app.js',
+    search: "          field.onchange = () => { if (!typed) close(true); };",
+    replacement: "          field.onchange = () => close(true);",
+    expected: "Faelligkeit: Auswahl im Kalender sofort, Getipptes bei Enter oder beim Verlassen" },
+  { nr: '2743', name: "Die Auswahl im Kalender wartet auf das Verlassen",
+    file: 'public/app.js',
+    search: "          field.onchange = () => { if (!typed) close(true); };\n",
+    replacement: "",
+    expected: "Faelligkeit: Auswahl im Kalender sofort, Getipptes bei Enter oder beim Verlassen" },
+  { nr: '2744', name: "Escape speichert die getippte Faelligkeit",
+    file: 'public/app.js',
+    search: "            close(e.key === 'Enter');",
+    replacement: "            close(true);",
+    expected: "Faelligkeit: Auswahl im Kalender sofort, Getipptes bei Enter oder beim Verlassen" },
+  { nr: '2745', name: "Ein halb getipptes Datum loescht die Faelligkeit",
+    file: 'public/app.js',
+    search: "            if (half) return toast(t('server.dueInvalid'), true);\n",
+    replacement: "",
+    expected: "Faelligkeit: Auswahl im Kalender sofort, Getipptes bei Enter oder beim Verlassen" },
+  { nr: '2746', name: "Escape waehrend des Speicherns schreibt den alten Text zurueck",
+    file: 'public/app.js',
+    search: "    if (descSaving) descEl.value = descSent; else descFill(item.description);",
+    replacement: "    descFill(item.description);",
+    expected: "Beschreibung und Titel: was waehrend des Speicherns geschieht" },
+  { nr: '2747', name: "Beim Wechsel des Fensters waehrend des Speicherns bleibt der zweite Text liegen",
+    file: 'public/app.js',
+    search: "    if (descSaving) { descAgain = true; return; }",
+    replacement: "    if (descSaving) return;",
+    expected: "Beschreibung und Titel: was waehrend des Speicherns geschieht" },
+  { nr: '2748', name: "Ein Widerspruch nimmt dem Kommentarfeld den Fokus",
+    file: 'public/app.js',
+    search: "descWrite(true, !elsewhere);",
+    replacement: "descWrite(true);",
+    expected: "Beschreibung und Titel: was waehrend des Speicherns geschieht" },
+  { nr: '2749', name: "Ein Widerspruch ausserhalb des Blicks bleibt ohne Meldung",
+    file: 'public/app.js',
+    search: "      if (error.status !== 409 || elsewhere) toast",
+    replacement: "      if (error.status !== 409) toast",
+    expected: "Beschreibung und Titel: was waehrend des Speicherns geschieht" },
+  { nr: '2750', name: "„Trotzdem speichern“ ersetzt einen Stand, der nie zu sehen war",
+    file: 'public/app.js',
+    search: "    descFrom.before = descShown;",
+    replacement: "    descFrom.before = item.description;",
+    expected: "Beschreibung: „Trotzdem speichern“ ersetzt nur den gezeigten Stand" },
+  { nr: '3102', name: "Der Eintrag laedt, waehrend sein Text noch gespeichert wird",
+    file: 'public/app.js',
+    search: "    await Promise.all([spotsSettled(), settledWithin(ENTRY_SAVES, ENTRY_WAIT_MS)]);",
+    replacement: "    await spotsSettled();",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist" },
+  { nr: '3103', name: "Ein haengendes Speichern haelt den Eintrag endlos auf",
+    file: 'public/app.js',
+    search: "const ENTRY_WAIT_MS = 4000;",
+    replacement: "const ENTRY_WAIT_MS = 400000;",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist" },
+  { nr: '3104', name: "Die Antwort einer verlassenen Ansicht loescht den neuen Entwurf",
+    file: 'public/app.js',
+    search: "{ if (here() || draftParse(what)?.text === field.value) track(); }",
+    replacement: "{ track(); }",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist" },
+  { nr: '3105', name: "„Nicht gespeichert“ steht auch nach dem Speichern da",
+    file: 'public/app.js',
+    search: "    if (descError && draftParse(DESC_DRAFT)?.text === descEl.value)",
+    replacement: "    if (descError)",
+    expected: "Beschreibung: „nicht gespeichert“ nur, wenn der Text noch offen ist" },
+  { nr: '3106', name: "Getippte Faelligkeit zeichnet die Liste neu und verschluckt den naechsten Klick",
+    file: 'public/app.js',
+    search: "saveDue(value || null);",
+    replacement: "flip('dueDate', value || null);",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an" },
+  { nr: '3107', name: "Der Entwurf eines gesendeten Kommentars kommt zurueck",
+    file: 'public/app.js',
+    search: "      if (draftRead(`comment-${id}`).trim() === v) [`comment-${id}`, `marks-${id}`].forEach(what => draftWrite(what, ''));\n",
+    replacement: "",
+    expected: "Kommentar senden und weggehen" },
+  { nr: '3108', name: "Ein gesendeter Kommentar loescht den Entwurf des naechsten",
+    file: 'public/app.js',
+    search: "      if (draftRead(`comment-${id}`).trim() === v) [",
+    replacement: "      if (true) [",
+    expected: "Kommentar senden und weggehen" },
+  { nr: '3109', name: "Ein gesendeter Kommentar leert das Feld mit dem naechsten",
+    file: 'public/app.js',
+    search: "      if (ctextField.value.trim() === sent.text) {",
+    replacement: "      if (true) {",
+    expected: "Kommentar senden und weggehen" },
+  { nr: '3110', name: "Ein Kommentar, der unterwegs ist, laesst sich noch einmal senden",
+    file: 'public/app.js',
+    search: "  commentButton.disabled = COMMENTS_SENDING.has(Number(id));\n",
+    replacement: "",
+    expected: "Kommentar senden und weggehen" },
+  { nr: '3111', name: "Die Bilder gelten als fehlend, waehrend der Kommentar gesendet wird",
+    file: 'public/app.js',
+    search: "imagesGone && !COMMENTS_SENDING.has(Number(id)) ?",
+    replacement: "imagesGone ?",
+    expected: "Kommentar senden und weggehen" },
+  { nr: '3112', name: "Beim Bearbeiten verschwindet die Meldung ueber abgelehnte Dateien",
+    file: 'public/app.js',
+    search: "    take(good, refusal);",
+    replacement: "    take(good);",
+    expected: "Kommentar bearbeiten: abgelehnte Dateien stehen in der Schlussmeldung" },
+  { nr: '3113', name: "Nach neuer Anmeldung laedt ein eingefuegtes Bild doppelt hoch",
+    file: 'public/app.js',
+    search: "    if (!here() || !mayEdit()) return;",
+    replacement: "    if (!mayEdit()) return;",
+    expected: "Fotos: neue Anmeldung und Rueckkehr waehrend des Hochladens" },
+  { nr: '3114', name: "Nach neuer Anmeldung wirkt eine Pfeiltaste doppelt",
+    file: 'public/app.js',
+    search: "  const keyNav = e => {\n    if (!here()) return;\n",
+    replacement: "  const keyNav = e => {\n",
+    expected: "Fotos: neue Anmeldung und Rueckkehr waehrend des Hochladens" },
+  { nr: '3115', name: "Ein Foto fehlt nach der Rueckkehr in der Leiste",
+    file: 'public/app.js',
+    search: "UPLOAD_VIEW.mediaDone(!here() && finished > 0);",
+    replacement: "UPLOAD_VIEW.mediaDone(false);",
+    expected: "Fotos: neue Anmeldung und Rueckkehr waehrend des Hochladens" },
+  { nr: '3116', name: "Der Kasten zeigt nach der Rueckkehr keinen laufenden Upload",
+    file: 'public/app.js',
+    search: "tH(MEDIA_UPLOADS.has(Number(id)) ? 'entry.uploading' : 'entry.addMediaHint')",
+    replacement: "tH('entry.addMediaHint')",
+    expected: "Fotos: neue Anmeldung und Rueckkehr waehrend des Hochladens" },
+  { nr: '3117', name: "Wieder im Eintrag heisst es, der Text stehe beim naechsten Oeffnen im Feld",
+    file: 'public/app.js',
+    search: "        if (viewKey(location.hash) !== `#/item/${id}`) descKept();\n        else if",
+    replacement: "        if (true) descKept();\n        else if",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist" },
+
+  /* ---- Dateien und Dokumente ---- */
+  {
+    nr: '2751', name: "Eine 502 des Reverse Proxys beim Beginn laesst die Datei wieder scheitern",
+    file: 'public/app.js',
+    search: "    if (e.status === undefined || serverAway(e.status, e.data)) return uploadLost(u);\n    u.final",
+    replacement: "    if (e.status === undefined) return uploadLost(u);\n    u.final",
+    expected: "Upload: eine Antwort des Reverse Proxys ab 502 ist eine weggefallene Verbindung"
+  },
+  {
+    nr: '2752', name: "Eine 502 fuer ein Stueck beendet den Upload wieder",
+    file: 'public/app.js',
+    search: "  if (serverAway(xhr.status, data)) { u.ownLost = true; return uploadLost(u); }\n",
+    replacement: "",
+    expected: "Upload: eine Antwort des Reverse Proxys ab 502 ist eine weggefallene Verbindung"
+  },
+  {
+    nr: '2753', name: "Nach einer 502 gilt die eigene Anfrage als zweiter Sender",
+    file: 'public/app.js',
+    search: "  if (serverAway(xhr.status, data)) { u.ownLost = true; return uploadLost(u); }\n",
+    replacement: "  if (serverAway(xhr.status, data)) return uploadLost(u);\n",
+    expected: "Upload: eine Antwort des Reverse Proxys ab 502 ist eine weggefallene Verbindung"
+  },
+  {
+    nr: '2754', name: "Auch die 507 des Servers gilt als weggefallene Verbindung",
+    file: 'public/app.js',
+    search: "status >= 502 && typeof data?.error !== 'string'",
+    replacement: "status >= 502",
+    expected: "Upload: eine Antwort des Reverse Proxys ab 502 ist eine weggefallene Verbindung"
+  },
+  {
+    nr: '2755', name: "Das Menue einer gescheiterten Datei zeigt wieder den Countdown",
+    file: 'public/app.js',
+    search: "[{ label: t('entry.uploadAgain'), run: () => uploadRetry(u) }]",
+    replacement: "[{ label: t('entry.uploadRetry'), run: () => uploadRetry(u) }]",
+    expected: "Upload: „Erneut versuchen“ im Menue einer gescheiterten Datei"
+  },
+  {
+    nr: '2756', name: "Die Liste zeigt bei einem laufenden Upload nur Prozent",
+    file: 'public/app.js',
+    search: "note: [state, paused || failed ? '' : runLine].filter(Boolean).join(' · '),",
+    replacement: "note: state,",
+    expected: "Upload: Restzeit, neuer Versuch und Verfall sind in Kachel und Liste lesbar"
+  },
+  {
+    nr: '2757', name: "Restzeit und Verfall enden wieder mit „…“",
+    file: 'public/style.css',
+    search: ".atile.busy .ameta, .alist .atile.busy .anote:not(:empty) { white-space: normal; overflow-wrap: anywhere; }\n",
+    replacement: "",
+    expected: "Upload: Restzeit, neuer Versuch und Verfall sind in Kachel und Liste lesbar"
+  },
+  {
+    nr: '2758', name: "Die Antwort auf eine Wellenform ersetzt wieder den ganzen Eintrag",
+    file: 'public/app.js',
+    search: "  if (fresh && UPLOAD_VIEW?.itemId === itemId) UPLOAD_VIEW.tookFile(fresh);\n",
+    replacement: "  if (fresh && UPLOAD_VIEW?.itemId === itemId) UPLOAD_VIEW.took(answer);\n",
+    expected: "Upload: eine spaete Antwort macht eine fertige Datei nicht wieder unfertig"
+  },
+  {
+    nr: '2759', name: "Ein verfallener Upload bleibt nach „Upload abbrechen“ stehen",
+    file: 'public/app.js',
+    search: "      if (e.status === 404) reloadFiles();\n",
+    replacement: "",
+    expected: "Upload: eine spaete Antwort macht eine fertige Datei nicht wieder unfertig"
+  },
+  {
+    nr: '2760', name: "Ein Ordner vom Rechner geht wieder als leere Datei hoch",
+    file: 'public/app.js',
+    search: "  const isFolder = (x) => !!x.webkitGetAsEntry?.()?.isDirectory;",
+    replacement: "  const isFolder = () => false;",
+    expected: "Dateien: ein Ordner vom Rechner wird mit einem Satz abgelehnt"
+  },
+  {
+    nr: '2761', name: "Der Fokus geht vor dem Sprung im Verlauf zum neuen Ordner",
+    file: 'public/app.js',
+    search: "    await dialogSettled();\n    if (fresh) groupBox(fresh.id)",
+    replacement: "    if (fresh) groupBox(fresh.id)",
+    expected: "Dateien: der neue Ordner liegt nach dem Speichern im Fenster"
+  },
+  {
+    nr: '2762', name: "„Hochgeladen von“ nimmt dem Namen am Tablet wieder den Platz",
+    file: 'public/style.css',
+    search: "  .alist .afrom, .afrom-on .acol-from { display: none; }\n",
+    replacement: "",
+    expected: "Dateiliste am Tablet: der Name behaelt seinen Platz"
+  },
+  {
+    nr: '2763', name: "„Typ“ bleibt bei wenig Platz stehen",
+    file: 'public/style.css',
+    search: "  .alist .akind, .acol[data-sort=\"type\"] { display: none; }\n",
+    replacement: "",
+    expected: "Dateiliste am Tablet: der Name behaelt seinen Platz"
+  },
+  {
+    nr: '2764', name: "Nach dem Drehen bleiben die Namen gekuerzt wie zuvor",
+    file: 'public/app.js',
+    search: "  if (!box || box.clientWidth === NAMES_WIDTH) return;\n",
+    replacement: "  if (box || !box) return;\n",
+    expected: "Dateiliste am Tablet: der Name behaelt seinen Platz"
+  },
+  {
+    nr: '2765', name: "Die Angabe unter dem Ordnernamen ist wieder breiter als die Zeile",
+    file: 'public/style.css',
+    search: "  .afolder-meta { flex: 1 1 calc(100% - 46px); margin-left: 46px; }",
+    replacement: "  .afolder-meta { flex: 1 0 100%; margin-left: 46px; }",
+    expected: "Dateiliste am Tablet: der Name behaelt seinen Platz"
+  },
+  {
+    nr: '2766', name: "Der Eintrag nennt keinen ausstehenden Proxy",
+    file: 'server.js',
+    search: "      ...(proxyWork && proxyComing(a2) ? { proxySoon: true } : {}),\n",
+    replacement: "",
+    expected: "Proxy: der Eintrag nennt einen ausstehenden Proxy"
+  },
+  {
+    nr: '2767', name: "Auch mit ausgeschaltetem Proxy gilt er als ausstehend",
+    file: 'server.js',
+    search: "const proxyWork = proxyOn() && !DATABASE_INCOMPLETE",
+    replacement: "const proxyWork = !DATABASE_INCOMPLETE",
+    expected: "Proxy: der Eintrag nennt einen ausstehenden Proxy"
+  },
+  {
+    nr: '2768', name: "Nach vier Anfragen wartet die Seite nicht mehr auf den Proxy",
+    file: 'public/app.js',
+    search: "if (!waiting || tileTimer || (!proxy && tileTries >= TILE_WAITS.length)) return;",
+    replacement: "if (!waiting || tileTimer || tileTries >= TILE_WAITS.length) return;",
+    expected: "Proxy: die offene Seite wartet auf ihn und zeigt ihn"
+  },
+  {
+    nr: '2769', name: "Auch eine verdeckte Seite fragt nach dem Proxy",
+    file: 'public/app.js',
+    search: "if (!attsBox.isConnected || document.visibilityState === 'hidden') return;",
+    replacement: "if (!attsBox.isConnected) return;",
+    expected: "Proxy: die offene Seite wartet auf ihn und zeigt ihn"
+  },
+  {
+    nr: '2770', name: "Das offene Vollbild erfaehrt nichts vom fertigen Proxy",
+    file: 'public/app.js',
+    search: "      LIGHTBOX_FRESH?.(item.attachments);\n",
+    replacement: "",
+    expected: "Proxy: die offene Seite wartet auf ihn und zeigt ihn"
+  },
+  {
+    nr: '2771', name: "Der fertige Proxy unterbricht das laufende Original",
+    file: 'public/app.js',
+    search: "      if (note.hidden) { original = true; markOriginal(); markWhole(); } else show();",
+    replacement: "      show();",
+    expected: "Proxy: die offene Seite wartet auf ihn und zeigt ihn"
+  },
+  {
+    nr: '2772', name: "Text aus Windows-1252 zeigt wieder Ersatzzeichen",
+    file: 'attachments.js',
+    search: "return isBinary(buf) ? buf.toString('utf8') : new TextDecoder('windows-1252').decode(buf);",
+    replacement: "return buf.toString('utf8');",
+    expected: "Textdateien aus Windows: Umlaute in Vorschau und Kachel"
+  },
+  {
+    nr: '2773', name: "Die Kennung von UTF-16 zaehlt nicht",
+    file: 'attachments.js',
+    search: "  if (mark === 0xfffe || mark === 0xfeff)\n",
+    replacement: "  if (mark === 1)\n",
+    expected: "Textdateien aus Windows: Umlaute in Vorschau und Kachel"
+  },
+  {
+    nr: '2774', name: "Ein Schnitt mitten im Umlaut macht aus UTF-8 Windows-1252",
+    file: 'attachments.js',
+    search: "new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: cut })",
+    replacement: "new TextDecoder('utf-8', { fatal: true }).decode(buf)",
+    expected: "Textdateien aus Windows: Umlaute in Vorschau und Kachel"
+  },
+  {
+    nr: '2775', name: "Ein langer Name verliert beim Hochladen seine Endung",
+    file: 'server.js',
+    search: "  const filename = cutFileName(path.basename(String(b.filename || 'datei'))) || 'datei';",
+    replacement: "  const filename = path.basename(String(b.filename || 'datei')).slice(0, 200) || 'datei';",
+    expected: "Dateinamen: Endung und Namensteile bleiben"
+  },
+  {
+    nr: '2776', name: "Beim Umbenennen faellt alles vor „/“ weg",
+    file: 'server.js',
+    search: "  let stem = raw.replace(/\\//g, '-').trim();",
+    replacement: "  let stem = path.basename(raw).trim();",
+    expected: "Dateinamen: Endung und Namensteile bleiben"
+  },
+  {
+    nr: '2777', name: "Das Vorschaubild zeigt wieder die Mitte der Seite",
+    file: 'server.js',
+    search: "const PAGE_CROP = { ...DEFAULT_CROP, fy: 0 };",
+    replacement: "const PAGE_CROP = DEFAULT_CROP;",
+    expected: "Vorschaubild aus dem Document Server: die Seite ab dem Kopf, Folien ganz"
+  },
+  {
+    nr: '2778', name: "Eine Folie wird wieder zum Quadrat geschnitten",
+    file: 'server.js',
+    search: "page && page.height > page.width ? PAGE_CROP : null",
+    replacement: "PAGE_CROP",
+    expected: "Vorschaubild aus dem Document Server: die Seite ab dem Kopf, Folien ganz"
+  },
+  {
+    nr: '2779', name: "Die Kachel schneidet Folien wieder links und rechts ab",
+    file: 'public/style.css',
+    search: ".apic img.adoc { object-fit: contain; }",
+    replacement: ".apic img.adoc { object-position: top; }",
+    expected: "Vorschaubild aus dem Document Server: die Seite ab dem Kopf, Folien ganz"
+  },
+  {
+    nr: '2780', name: "Der Bestand behaelt seine alten Vorschaubilder",
+    file: 'server.js',
+    search: "  tilesOld = new Set(stored || qTilesMade.all().filter(r => docTileKind(r.filename)).map(r => r.id));",
+    replacement: "  tilesOld = new Set(stored || []);",
+    expected: "Vorschaubilder von Dokumenten: der Bestand wird einmal erneuert"
+  },
+  {
+    nr: '2781', name: "Ein abgelehntes Dokument verliert sein altes Vorschaubild",
+    file: 'server.js',
+    search: "  if (tile || !now.has_tile) putFileTile.run(id, tile);",
+    replacement: "  putFileTile.run(id, tile);",
+    expected: "Vorschaubilder von Dokumenten: der Bestand wird einmal erneuert"
+  },
+  {
+    nr: '2782', name: "Vorschaubilder entstehen bei jedem Start neu",
+    file: 'server.js',
+    search: "const tileRenewed = (id) => { if (oldTiles().delete(id)) saveOldTiles(); };",
+    replacement: "const tileRenewed = (id) => { oldTiles().delete(id); };",
+    expected: "Vorschaubilder von Dokumenten: der Bestand wird einmal erneuert"
+  },
+  {
+    nr: '2783', name: "Ein unlesbares Bild laesst die Buehne im Vollbild leer",
+    file: 'public/app.js',
+    search: "    notShown(t('entry.imageUnreadable'));\n",
+    replacement: "",
+    expected: "Vollbild: ein Bild, das der Browser nicht lesen kann"
+  },
+  {
+    nr: '2784', name: "Der Streifen zeigt das kaputte Bildsymbol des Browsers",
+    file: 'public/app.js',
+    search: "      if (picture) picture.onerror = () => { picture.outerHTML = sign; };\n",
+    replacement: "",
+    expected: "Vollbild: ein Bild, das der Browser nicht lesen kann"
+  },
+  {
+    nr: '2785', name: "Ohne Weg zum Document Server gibt der Betrachter der Datei die Schuld",
+    file: 'public/app.js',
+    search: ".catch(e => { throw Object.assign(e, { officeHost: v.host }); })",
+    replacement: "",
+    expected: "Document Server: der Browser erreicht ihn nicht"
+  },
+  {
+    nr: '2786', name: "Unter dem Fehler steht weiter „Angezeigt vom Document Server“",
+    file: 'public/app.js',
+    search: "    foot.hidden = true;\n",
+    replacement: "",
+    expected: "Document Server: der Browser erreicht ihn nicht"
+  },
+  {
+    nr: '2787', name: "„Verbindung prüfen“ prueft den Weg des Browsers nicht",
+    file: 'public/app.js',
+    search: "const reached = !ready || !r.script || await inTime(officeScript(r.script), 20000);",
+    replacement: "const reached = true;",
+    expected: "Document Server: der Browser erreicht ihn nicht"
+  },
+  {
+    nr: '2788', name: "Die Karte nennt nur angesehene Dateien als unverschluesselt",
+    file: 'public/languages/de.json',
+    search: "Jede Office-Datei und jedes PDF geht an den Document Server und liegt danach ganz oder teilweise unverschlüsselt in seinem Zwischenspeicher, auch wenn niemand sie öffnet.",
+    replacement: "Jede angesehene Datei liegt danach unverschlüsselt im Zwischenspeicher des Document Servers.",
+    expected: "Document Server: der Browser erreicht ihn nicht"
+  },
+  {
+    nr: '2789', name: "Die Pruefung nennt dem Browser keine Adresse",
+    file: 'server.js',
+    search: "res.json({ ...await docserver.check(), script: docserver.apiScript(), host: docserver.scriptHost() });",
+    replacement: "res.json(await docserver.check());",
+    expected: "Document Server: der Browser erreicht ihn nicht"
+  },
+
+  /* ---- Einstellungen ---- */
+  {
+    nr: '2801', name: "Escape beim Umbenennen speichert ueber das blur des entfernten Felds",
+    file: 'public/app.js',
+    search: "if (e.key === 'Escape') { inp.onblur = null; inp.blur(); adminNew(fetched); }",
+    replacement: "if (e.key === 'Escape') adminNew(fetched);",
+    expected: "Bestand: Escape verwirft, zwei Namen nacheinander, gleicher Name in zwei Sprachen"
+  },
+  {
+    nr: '2802', name: "Die Liste zeichnet neu, waehrend ein zweiter Name bearbeitet wird",
+    file: 'public/app.js',
+    search: "afterClick(() => { if (!document.querySelector('.medit:focus')) drawAdmin(fetched); });",
+    replacement: "afterClick(() => drawAdmin(fetched));",
+    expected: "Bestand: Escape verwirft, zwei Namen nacheinander, gleicher Name in zwei Sprachen"
+  },
+  {
+    nr: '2803', name: "Die Liste zeichnet zwischen mousedown und click neu",
+    file: 'public/app.js',
+    search: "afterClick(() => { if (!document.querySelector('.medit:focus')) drawAdmin(fetched); });",
+    replacement: "if (!document.querySelector('.medit:focus')) drawAdmin(fetched);",
+    expected: "Bestand: Escape verwirft, zwei Namen nacheinander, gleicher Name in zwei Sprachen"
+  },
+  {
+    nr: '2804', name: "Ein in zwei Sprachen gleicher Name gilt als unveraendert",
+    file: 'public/app.js',
+    search: "if (!name || (!entry.nameFallback && name === entry.name)) return adminNew(fetched);",
+    replacement: "if (!name || name === entry.name) return adminNew(fetched);",
+    expected: "Bestand: Escape verwirft, zwei Namen nacheinander, gleicher Name in zwei Sprachen"
+  },
+  {
+    nr: '2805', name: "Das Neuzeichnen verwirft geaenderte Felder anderer Karten",
+    file: 'public/app.js',
+    search: "  keepInput(before);\n",
+    replacement: "",
+    expected: "Neuzeichnen: geaenderte Felder anderer Karten bleiben stehen, die gespeicherte Karte ist neu"
+  },
+  {
+    nr: '2806', name: "Das Neuzeichnen verwirft die Wiederherstellungscodes",
+    file: 'public/app.js',
+    search: "  if (codes) showAgainCodes(codes.split('\\n'));\n",
+    replacement: "",
+    expected: "Neuzeichnen: geaenderte Felder anderer Karten bleiben stehen, die gespeicherte Karte ist neu"
+  },
+  {
+    nr: '2807', name: "Nach dem Passwortwechsel kommen die getippten Passwoerter wieder in die Felder",
+    file: 'public/app.js',
+    search: "      watchReset(document.getElementById('pw-save'));\n",
+    replacement: "",
+    expected: "Neuzeichnen: geaenderte Felder anderer Karten bleiben stehen, die gespeicherte Karte ist neu"
+  },
+  {
+    nr: '2808', name: "Das Codefeld des zweiten Faktors markiert „Mein Account“ als nicht gespeichert",
+    file: 'public/app.js',
+    search: "f.matches?.('.input:not(#two-factor-check), textarea')",
+    replacement: "f.matches?.('.input, textarea')",
+    expected: "Neuzeichnen: geaenderte Felder anderer Karten bleiben stehen, die gespeicherte Karte ist neu"
+  },
+  {
+    nr: '2809', name: "Der Wechsel der Vokabularsprache verwirft ohne Rueckfrage",
+    file: 'public/app.js',
+    search: " && box.closest('.sys-card.unsaved') && !await discardBox()) return;",
+    replacement: " && false) return;",
+    expected: "Vokabular: die Karte Titel bleibt stehen, der Wechsel der Sprache fragt"
+  },
+  {
+    nr: '2810', name: "Woerter einer Sprache landen beim Neuzeichnen in den Feldern einer anderen",
+    file: 'public/app.js',
+    search: "      if (field?.closest('.sys-card')?.dataset.watch !== card.dataset.watch) continue;",
+    replacement: "      if (!field) continue;",
+    expected: "Vokabular: die Karte Titel bleibt stehen, der Wechsel der Sprache fragt"
+  },
+  {
+    nr: '2811', name: "„Suchmaschinen“ zeichnet die Felder nach jedem Klick in die Liste neu",
+    file: 'public/app.js',
+    search: "      if (body.searchOwn) { drawOwn();",
+    replacement: "      { drawOwn();",
+    expected: "Suchmaschinen: Eingetipptes bleibt bei einem Fehler und beim Klick in die Liste"
+  },
+  {
+    nr: '2812', name: "„Suchmaschinen“ leert die Felder nach einem Fehler",
+    file: 'public/app.js',
+    search: "    } catch (e) { drawProvider(); toast(e.message, true); }",
+    replacement: "    } catch (e) { drawProvider(); drawOwn(); toast(e.message, true); }",
+    expected: "Suchmaschinen: Eingetipptes bleibt bei einem Fehler und beim Klick in die Liste"
+  },
+  {
+    nr: '2813', name: "Ein falsches Passwort schliesst den Dialog der Bestaetigung",
+    file: 'public/app.js',
+    search: "[undefined, 403, 429].includes(e.status))",
+    replacement: "false)",
+    expected: "Bestaetigung: ein falsches Passwort steht am Feld, der Dialog bleibt offen"
+  },
+  {
+    nr: '2814', name: "Ein falscher Code steht am Passwortfeld",
+    file: 'public/app.js',
+    search: "fieldError(e.data?.twoFactor && codeField ? codeField : field, e.message);",
+    replacement: "fieldError(field, e.message);",
+    expected: "Bestaetigung: ein falsches Passwort steht am Feld, der Dialog bleibt offen"
+  },
+  {
+    nr: '2815', name: "Ein vergebener Name bleibt im Dialog des Passworts stehen",
+    file: 'public/app.js',
+    search: "[undefined, 403, 429].includes(e.status))",
+    replacement: "true)",
+    expected: "Bestaetigung: ein falsches Passwort steht am Feld, der Dialog bleibt offen"
+  },
+  {
+    nr: '2816', name: "Ein zu kurzes Passwort faellt erst nach der Passwortfrage auf",
+    file: 'public/app.js',
+    search: "    const take = () => (field.value.length < MIN_PASSWORD\n",
+    replacement: "    const take = () => (false\n",
+    expected: "Einstellungen: Felder werden vor der Passwortfrage geprueft"
+  },
+  {
+    nr: '2817', name: "„Mailzugang“ fragt nach dem Passwort, ehe die Felder geprueft sind",
+    file: 'public/app.js',
+    search: "      const errors = fieldErrors(body);",
+    replacement: "      const errors = [];",
+    expected: "Einstellungen: Felder werden vor der Passwortfrage geprueft"
+  },
+  {
+    nr: '2818', name: "„Mailzugang“ verlangt das gespeicherte Passwort noch einmal",
+    file: 'public/app.js',
+    search: "!body.password && !(same && mailStatus.passwordSet) &&",
+    replacement: "!body.password &&",
+    expected: "Einstellungen: Felder werden vor der Passwortfrage geprueft"
+  },
+  {
+    nr: '2819', name: "„Mein Account“ fragt bei falscher Adresse nach dem Passwort",
+    file: 'public/app.js',
+    search: "    if (address && !ADDRESS_FORM.test(address)) return fieldError(document.getElementById('acc-mail'), t('login.emailInvalid'));\n",
+    replacement: "",
+    expected: "Einstellungen: Felder werden vor der Passwortfrage geprueft"
+  },
+  {
+    nr: '2820', name: "Der zweite Faktor fragt bei leerem Codefeld nach dem Passwort",
+    file: 'public/app.js',
+    search: "      if (!field.value.trim()) return fieldError(field, t('login.codeWrong'));\n",
+    replacement: "",
+    expected: "Einstellungen: Felder werden vor der Passwortfrage geprueft"
+  },
+  {
+    nr: '2821', name: "Ein falsches Passwort in „Mein Account“ antwortet wie eine falsche Angabe",
+    file: 'server.js',
+    search: "    return res.status(wrong ? 403 : 400).json({ error: errorText(req, e) });",
+    replacement: "    return res.status(400).json({ error: errorText(req, e) });",
+    expected: "Server: falsches Passwort und falscher Code sind an der Antwort zu erkennen"
+  },
+  {
+    nr: '2822', name: "Der falsche Code beim zweiten Faktor ist vom falschen Passwort nicht zu unterscheiden",
+    file: 'server.js',
+    search: "auth.twoFactorDenial(req.user.id, code)), twoFactor: true });",
+    replacement: "auth.twoFactorDenial(req.user.id, code)) });",
+    expected: "Server: falsches Passwort und falscher Code sind an der Antwort zu erkennen"
+  },
+  {
+    nr: '2823', name: "Nach „Backup anlegen“ zeichnet nur die Karte „Backup“ neu",
+    file: 'public/app.js',
+    search: "        // Der ganze Reiter: „Alte Backups\" nennt das neue Backup ebenfalls.\n        if (cardOpen('#backup-box')) renderSystem({ keepScroll: true });",
+    replacement: "        fetched.backup = { ...fetched.backup, reachable: r.reachable, last: r.last, number: r.number, copy: r.copy };\n        drawBackup(fetched);",
+    expected: "Backup: die Liste nach „Backup anlegen“, „prüfen“ nennt den Namen, die Abfrage übersteht einen Aussetzer"
+  },
+  {
+    nr: '2824', name: "„prüfen“ schickt wieder die Nummer der Zeile",
+    file: 'public/app.js',
+    search: "{ file: button.dataset.file });",
+    replacement: "{ nr: Number(button.dataset.nr) });",
+    expected: "Backup: die Liste nach „Backup anlegen“, „prüfen“ nennt den Namen, die Abfrage übersteht einen Aussetzer"
+  },
+  {
+    nr: '2825', name: "Die Abfrage waehrend der Dateikopie endet mit dem ersten Netzfehler",
+    file: 'public/app.js',
+    search: "return e.message === SESSION_GONE ? stop() : undefined; }",
+    replacement: "return stop(); }",
+    expected: "Backup: die Liste nach „Backup anlegen“, „prüfen“ nennt den Namen, die Abfrage übersteht einen Aussetzer"
+  },
+  {
+    nr: '2826', name: "Die Abfragen waehrend der Dateikopie ueberholen einander",
+    file: 'public/app.js',
+    search: "    if (asking) return;\n",
+    replacement: "",
+    expected: "Backup: die Liste nach „Backup anlegen“, „prüfen“ nennt den Namen, die Abfrage übersteht einen Aussetzer"
+  },
+  {
+    nr: '2827', name: "Jeder Reiter der Einstellungen liest den Backup-Ordner",
+    file: 'public/app.js',
+    search: "OWNER && desired === 'backup' ? api('GET', '/api/backup')",
+    replacement: "OWNER ? api('GET', '/api/backup')",
+    expected: "Backup-Ordner: nur für seinen Reiter, einmal je Anfrage und ohne den Server anzuhalten"
+  },
+  {
+    nr: '2828', name: "Ein langsamer Backup-Ordner haelt den Server beim Nachsehen an",
+    file: 'server.js',
+    search: "  const situation = backupState(await backup.lookLater(BACKUP_DIR));",
+    replacement: "  const situation = backupState();",
+    expected: "Backup-Ordner: nur für seinen Reiter, einmal je Anfrage und ohne den Server anzuhalten"
+  },
+  {
+    nr: '2829', name: "Zwei Anfragen lesen den Backup-Ordner gleichzeitig",
+    file: 'backup.js',
+    search: "const inTurn = (read) => (READING = READING.then(read, read));",
+    replacement: "const inTurn = (read) => read();",
+    expected: "Backup-Ordner: nur für seinen Reiter, einmal je Anfrage und ohne den Server anzuhalten"
+  },
+  {
+    nr: '2830', name: "„prüfen“ nimmt einen Namen, der nicht in der Liste steht",
+    file: 'server.js',
+    search: "  const file = files.find(d => d.name === req.body?.file);",
+    replacement: "  const file = { name: String(req.body?.file), time: 0, bytes: 0 };",
+    expected: "Backup-Ordner: nur für seinen Reiter, einmal je Anfrage und ohne den Server anzuhalten"
+  },
+  {
+    nr: '2831', name: "Der Abgleich nennt den vollen Namen nicht mehr im `title`",
+    file: 'public/app.js',
+    search: "<span class=\"mname\" title=\"${esc(f.name)}\">",
+    replacement: "<span class=\"mname\">",
+    expected: "Abgleich und Papierkorb: Namen sind zu lesen"
+  },
+  {
+    nr: '2832', name: "Die Exportdatei verliert die Umlaute aus dem Titel",
+    file: 'server.js',
+    search: "title.replace(/[äöüßı]/g, c => LATIN[c]).normalize('NFD').replace(/\\p{M}/gu, '')",
+    replacement: "title",
+    expected: "Exportdatei: der Name schreibt Umlaute um und nennt den Tag in Ortszeit"
+  },
+  {
+    nr: '2833', name: "Die Rueckfrage nennt drei Namen, verschweigt aber die weiteren",
+    file: 'public/app.js',
+    search: "...(rest ? [t('entry.sumOthers', { n: rest })] : [])",
+    replacement: "...[]",
+    expected: "Abgleich und Papierkorb: Namen sind zu lesen"
+  },
+  {
+    nr: '2834', name: "Der Grund steht beim Abgleich wieder neben dem Namen",
+    file: 'public/style.css',
+    search: "#cleanup-list .mrow, #maint-out .mrow { flex-wrap: wrap;",
+    replacement: "#cleanup-list .mrow { flex-wrap: wrap;",
+    expected: "Abgleich und Papierkorb: Namen sind zu lesen"
+  },
+  {
+    nr: '2835', name: "Der Name im Papierkorb teilt sich die Zeile mit den Knoepfen",
+    file: 'public/style.css',
+    search: ".mrow.trash .mname { flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere;",
+    replacement: ".mrow.trash .mname { white-space: normal;",
+    expected: "Abgleich und Papierkorb: Namen sind zu lesen"
+  },
+  {
+    nr: '2836', name: "Die Pillen werden nach dem Klick neu gebaut, der Fokus ist weg",
+    file: 'public/app.js',
+    search: "    [...box.children].forEach((b, i) => setPressed(b, get() === levels[i]));",
+    replacement: "    box.replaceChildren(...[...box.children].map(b => Object.assign(b.cloneNode(true), { onclick: b.onclick })));\n    [...box.children].forEach((b, i) => setPressed(b, get() === levels[i]));",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
+  },
+  {
+    nr: '2837', name: "Nach dem Neuzeichnen der Einstellungen ist der Fokus weg",
+    file: 'public/app.js',
+    search: "  focusAgain(place);\n",
+    replacement: "",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
+  },
+  {
+    nr: '2838', name: "Die Beschriftungen in „Passwort“ gehoeren zu keinem Feld",
+    file: 'public/app.js',
+    search: "<label for=\"acc-old\">",
+    replacement: "<label>",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
+  },
+  {
+    nr: '2839', name: "Enter im Vokabular speichert nicht",
+    file: 'public/app.js',
+    search: "  enterClicks('vsave', ...VOCABULARY_FIELDS.map(([id]) => id));\n",
+    replacement: "",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
+  },
+  {
+    nr: '2840', name: "Enter in den eigenen Suchmaschinen speichert nicht",
+    file: 'public/app.js',
+    search: "      enterClicks('se-save', nm.id, vl.id);\n",
+    replacement: "",
+    expected: "Karten: Enter speichert, Beschriftungen sind verknuepft, der Fokus bleibt"
+  },
+  {
+    nr: '2841', name: "Das Dateifeld ist mit der Tastatur nicht zu erreichen",
+    file: 'public/style.css',
+    search: ".drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }",
+    replacement: ".drop input { display: none; }",
+    expected: "Ablagefelder: mit der Tastatur erreichbar, der Import nimmt eine abgelegte Datei an"
+  },
+  {
+    nr: '2842', name: "Der Import nimmt keine abgelegte Datei an, der Browser oeffnet sie",
+    file: 'public/app.js',
+    search: "  atElement('imp-drop', drop => dropZone(drop, files => files[0] && askImport(files[0], fetched.stats)));\n",
+    replacement: "",
+    expected: "Ablagefelder: mit der Tastatur erreichbar, der Import nimmt eine abgelegte Datei an"
+  },
+  {
+    nr: '2843', name: "Nach dem Klick auf das Ablagefeld der Fotos blaettern die Pfeiltasten nicht mehr",
+    file: 'public/app.js',
+    search: "(document.activeElement?.type === 'file' ? '' : document.activeElement?.tagName)",
+    replacement: "(document.activeElement?.tagName)",
+    expected: "Ablagefelder: mit der Tastatur erreichbar, der Import nimmt eine abgelegte Datei an"
+  },
+  {
+    nr: '2844', name: "„Zuletzt erfolgreich getestet“ zeigt den Rohwert in UTC",
+    file: 'public/app.js',
+    search: "? fmtDate(mailStatus.testedAt) :",
+    replacement: "? esc(mailStatus.testedAt) :",
+    expected: "Mailversand: nach der Testmail stimmen beide Karten, der Erfolg steht gruen"
+  },
+  {
+    nr: '2845', name: "Nach der Testmail bleibt „Anfragen“ auf dem alten Stand",
+    file: 'public/app.js',
+    search: "          await requestsFresh(fetched);\n",
+    replacement: "",
+    expected: "Mailversand: nach der Testmail stimmen beide Karten, der Erfolg steht gruen"
+  },
+  {
+    nr: '2846', name: "Der Erfolg der Testmail steht im roten Kasten",
+    file: 'public/app.js',
+    search: "class=\"${good ? 'ok-box' : 'warn-box'}\"",
+    replacement: "class=\"warn-box\"",
+    expected: "Mailversand: nach der Testmail stimmen beide Karten, der Erfolg steht gruen"
+  },
+  {
+    nr: '2847', name: "Das Protokoll bleibt nach eigenen Vorgaengen auf dem alten Stand",
+    file: 'public/app.js',
+    search: "  const usersFresh = () => { drawUsers(); logFresh(); };",
+    replacement: "  const usersFresh = () => { drawUsers(); };",
+    expected: "Sicherheitsprotokoll: frisch nach eigenen Vorgaengen, Zeilen auf einer Hoehe"
+  },
+  {
+    nr: '2848', name: "Eine spaete Antwort ueberschreibt die neuere Ansicht des Protokolls",
+    file: 'public/app.js',
+    search: "    if (run === logRun) drawLog(d);",
+    replacement: "    drawLog(d);",
+    expected: "Sicherheitsprotokoll: frisch nach eigenen Vorgaengen, Zeilen auf einer Hoehe"
+  },
+  {
+    nr: '2849', name: "„Titel speichern“ laesst den alten Titel in der Kopfzeile",
+    file: 'public/app.js',
+    search: "      document.querySelector('.masthead .brand h1').textContent = TITLE_APP;\n",
+    replacement: "",
+    expected: "Titel, Regeln zum Aufraeumen und Importergebnis"
+  },
+  {
+    nr: '2850', name: "Ein abgelehnter Wert beim Aufraeumen bleibt im Feld stehen",
+    file: 'public/app.js',
+    search: "            el.value = el.defaultValue;\n",
+    replacement: "",
+    expected: "Titel, Regeln zum Aufraeumen und Importergebnis"
+  },
+
+  /* ---- Anmeldung und Mail ---- */
+  {
+    nr: '2851', name: "STARTTLS ist wieder nur ein Angebot",
+    file: 'mail.js',
+    search: ", requireTLS: z.secure !== true",
+    replacement: "",
+    expected: "Mailversand: STARTTLS verlangt TLS"
+  },
+  {
+    nr: '2852', name: "Ohne STARTTLS steht wieder nur der Text des Mailservers da",
+    file: 'mail.js',
+    search: "  [/upgrading connection with STARTTLS|required STARTTLS/, 'mail.errNoTls'],\n",
+    replacement: "",
+    expected: "Mailversand: STARTTLS verlangt TLS"
+  },
+  {
+    nr: '2853', name: "Der Absender ist wieder die blanke Adresse",
+    file: 'mail.js',
+    search: "from: { name: senderName, address: z.sender }",
+    replacement: "from: z.sender",
+    expected: "Mailversand: Absendername, Testmail ohne PUBLIC_ADDRESS, Umbrueche"
+  },
+  {
+    nr: '2854', name: "Die Testmail kuendigt Links an, die nie hinausgehen",
+    file: 'server.js',
+    search: "PUBLIC.address ? 'mail.testLinks' : 'server.noPublicAddress') });",
+    replacement: "'mail.testLinks') });",
+    expected: "Mailversand: Absendername, Testmail ohne PUBLIC_ADDRESS, Umbrueche"
+  },
+  {
+    nr: '2855', name: "Die englische Mail bricht mitten im Satz um",
+    file: 'public/languages/en.json',
+    search: "your current password stays valid",
+    replacement: "your current password stays\\nvalid",
+    expected: "Mailversand: Absendername, Testmail ohne PUBLIC_ADDRESS, Umbrueche"
+  },
+  {
+    nr: '2856', name: "Eine gescheiterte Bestaetigungsmail bleibt unbemerkt",
+    file: 'server.js',
+    search: "      .then(e => recordConfirm(plain, e))\n",
+    replacement: "",
+    expected: "Registrierung: eine gescheiterte Bestaetigungsmail steht im Protokoll und in „Anfragen“"
+  },
+  {
+    nr: '2857', name: "Auch nach einer Ablehnung des Empfaengers faellt die Anfrage",
+    file: 'server.js',
+    search: "kept: !(e.unsent && auth.dropRequest(plain))",
+    replacement: "kept: !auth.dropRequest(plain)",
+    expected: "Registrierung: eine gescheiterte Bestaetigungsmail steht im Protokoll und in „Anfragen“"
+  },
+  {
+    nr: '2858', name: "Die Anfrage sperrt 24 Stunden, obwohl keine Mail hinausging",
+    file: 'server.js',
+    search: "kept: !(e.unsent && auth.dropRequest(plain))",
+    replacement: "kept: true",
+    expected: "Registrierung: eine gescheiterte Bestaetigungsmail steht im Protokoll und in „Anfragen“"
+  },
+  {
+    nr: '2859', name: "Im Protokoll steht der Text des Mailservers samt Adresse",
+    file: 'server.js',
+    search: "confirmation mail not sent: ${confirmWhy(failed, 'en')}`",
+    replacement: "confirmation mail not sent: ${e.reason}`",
+    expected: "Registrierung: eine gescheiterte Bestaetigungsmail steht im Protokoll und in „Anfragen“"
+  },
+  {
+    nr: '2860', name: "Ein Leerzeichen am Ende des Benutzernamens sperrt die Anmeldung",
+    file: 'auth.js',
+    search: "  const name = String(typed || '').trim();",
+    replacement: "  const name = String(typed || '');",
+    expected: "Anmeldung: Leerzeichen am Rand des Benutzernamens"
+  },
+  {
+    nr: '2861', name: "Das Cookie laeuft wieder 30 Tage nach der Anmeldung ab",
+    file: 'auth.js',
+    search: "  if (renew) res.append('Set-Cookie', sessionCookie(req, token));\n",
+    replacement: "",
+    expected: "Anmeldung: das Cookie wird einmal am Tag erneuert"
+  },
+  {
+    nr: '2862', name: "Der Start der Seite verbraucht den Tag, ohne das Cookie zu erneuern",
+    file: 'server.js',
+    search: "  if (user && user.renew) res.append('Set-Cookie', auth.sessionCookie(req, token));\n",
+    replacement: "",
+    expected: "Anmeldung: das Cookie wird einmal am Tag erneuert"
+  },
+  {
+    nr: '2863', name: "Jede Antwort setzt das Cookie neu",
+    file: 'auth.js',
+    search: "s.last_seen < date('now') AS renew",
+    replacement: "1 AS renew",
+    expected: "Anmeldung: das Cookie wird einmal am Tag erneuert"
+  },
+  {
+    nr: '2864', name: "Nach dem eigenen Passwortwechsel gilt der alte Link weiter",
+    file: 'auth.js',
+    search: "  if (changes) delOpenTokens().run(u.id);\n",
+    replacement: "",
+    expected: "Links zum Zuruecksetzen enden mit einem Passwortwechsel"
+  },
+  {
+    nr: '2865', name: "Schon eine neue Adresse entwertet den Link",
+    file: 'auth.js',
+    search: "  if (changes) delOpenTokens().run(u.id);",
+    replacement: "  delOpenTokens().run(u.id);",
+    expected: "Links zum Zuruecksetzen enden mit einem Passwortwechsel"
+  },
+  {
+    nr: '2866', name: "Setzt ein Admin das Passwort, gilt der alte Link weiter",
+    file: 'auth.js',
+    search: "  delOpenTokens().run(u.id);\n  log('user.password',",
+    replacement: "  log('user.password',",
+    expected: "Links zum Zuruecksetzen enden mit einem Passwortwechsel"
+  },
+  {
+    nr: '2867', name: "Der Passwortwechsel loescht auch eingeloeste Links",
+    file: 'auth.js',
+    search: "lateStatement('DELETE FROM tokens WHERE user_id = ? AND used_at IS NULL')",
+    replacement: "lateStatement('DELETE FROM tokens WHERE user_id = ?')",
+    expected: "Links zum Zuruecksetzen enden mit einem Passwortwechsel"
+  },
+  {
+    nr: '2868', name: "„123 456“ gilt nicht als Code",
+    file: 'twofactor.js',
+    search: "String(input || '').replace(/\\s/g, '');",
+    replacement: "String(input || '').trim();",
+    expected: "Zweiter Faktor: Leerzeichen im Code, abgelaufenes Ticket, Wartezeit"
+  },
+  {
+    nr: '2869', name: "Ein abgelaufenes Ticket zaehlt als Fehlversuch",
+    file: 'server.js',
+    search: "    if (id === null) auth.noteFailure(ip, null);",
+    replacement: "    auth.noteFailure(ip, null);",
+    expected: "Zweiter Faktor: Leerzeichen im Code, abgelaufenes Ticket, Wartezeit"
+  },
+  {
+    nr: '2870', name: "Ein abgelaufenes Ticket wird sofort vergessen",
+    file: 'auth.js',
+    search: "if (a.until + TICKET_TRACE_MS <= now)",
+    replacement: "if (a.until <= now)",
+    expected: "Zweiter Faktor: Leerzeichen im Code, abgelaufenes Ticket, Wartezeit"
+  },
+  {
+    nr: '2871', name: "Vor der Anmeldung geht wieder die Sprache des Browsers mit",
+    file: 'public/app.js',
+    search: "  const opts = requestOptions('POST');\n  opts.headers['Content-Type'] = 'application/json';\n",
+    replacement: "  const opts = { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } };\n",
+    expected: "Vor der Anmeldung: jede Anfrage schickt die angezeigte Sprache"
+  },
+  {
+    nr: '2872', name: "Ohne JSON steht kein Grund da",
+    file: 'public/app.js',
+    search: "error: res.ok ? '' : j.error || statusText(res.status),",
+    replacement: "error: j.error || '',",
+    expected: "Vor der Anmeldung: eine Antwort des Reverse Proxy ohne JSON"
+  },
+  {
+    nr: '2873', name: "Ein Ausfall im zweiten Schritt verlangt das Passwort erneut",
+    file: 'public/app.js',
+    search: "        if (j.ticket || !j.error) return",
+    replacement: "        if (j.ticket) return",
+    expected: "Vor der Anmeldung: eine Antwort des Reverse Proxy ohne JSON"
+  },
+  {
+    nr: '2874', name: "„Zurück zur Anmeldung“ leert den Benutzernamen",
+    file: 'public/app.js',
+    search: "e.preventDefault(); showLogin('', name); };",
+    replacement: "e.preventDefault(); showLogin(); };",
+    expected: "Zweiter Schritt: zurueck zur Anmeldung, der Benutzername bleibt, die Wartezeit laeuft"
+  },
+  {
+    nr: '2875', name: "Die Sperre im zweiten Schritt zaehlt nicht herunter",
+    file: 'public/app.js',
+    search: "        return showLogin(error, name, wait);",
+    replacement: "        return showLogin(error, name);",
+    expected: "Zweiter Schritt: zurueck zur Anmeldung, der Benutzername bleibt, die Wartezeit laeuft"
+  },
+  {
+    nr: '2876', name: "Ein benutzter Link zeigt trotz Sitzung die Anmeldeseite",
+    file: 'public/app.js',
+    search: "  if (!await signedIn().catch(() => false)) return showLogin(errMsg);",
+    replacement: "  return showLogin(errMsg);",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '2877', name: "Ein Link im offenen Tab der Anmeldeseite tut nichts",
+    file: 'public/app.js',
+    search: "  if (openLink()) return e.stopImmediatePropagation();\n",
+    replacement: "  if (false) return e.stopImmediatePropagation();\n",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '2878', name: "Ein Link im offenen Tab fuehrt angemeldet in die Uebersicht",
+    file: 'public/app.js',
+    search: "  if (openLink()) return;\n  // Die Anmeldeseite hat Layout",
+    replacement: "  // Die Anmeldeseite hat Layout",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '2879', name: "Enter tut in „Mein Account“ nichts",
+    file: 'public/app.js',
+    search: "  enterClicks('acc-save', 'acc-user', 'acc-mail');\n",
+    replacement: "",
+    expected: "Enter speichert in „Mein Account“, „Passwort“, „Neuer Benutzer“ und im Codefeld"
+  },
+  {
+    nr: '2880', name: "Enter tut in „Passwort“ nichts",
+    file: 'public/app.js',
+    search: "  enterClicks('pw-save', 'acc-old', 'acc-new', 'acc-new2');\n",
+    replacement: "",
+    expected: "Enter speichert in „Mein Account“, „Passwort“, „Neuer Benutzer“ und im Codefeld"
+  },
+  {
+    nr: '2881', name: "Enter tut in „Neuer Benutzer“ nichts",
+    file: 'public/app.js',
+    search: "  enterClicks('user-create', 'user-name', 'user-mail', 'user-pass');\n",
+    replacement: "",
+    expected: "Enter speichert in „Mein Account“, „Passwort“, „Neuer Benutzer“ und im Codefeld"
+  },
+  {
+    nr: '2882', name: "Enter tut im Codefeld der Einrichtung nichts",
+    file: 'public/app.js',
+    search: "    enterClicks('two-factor-done', 'two-factor-check');\n",
+    replacement: "",
+    expected: "Enter speichert in „Mein Account“, „Passwort“, „Neuer Benutzer“ und im Codefeld"
+  },
+  {
+    nr: '2883', name: "Das Codefeld schneidet „123 456“ ab",
+    file: 'public/app.js',
+    search: "spellcheck=\"false\" maxlength=\"8\">",
+    replacement: "spellcheck=\"false\" maxlength=\"6\">",
+    expected: "Enter speichert in „Mein Account“, „Passwort“, „Neuer Benutzer“ und im Codefeld"
+  },
+  {
+    nr: '2884', name: "Der Grund am Link endet mit zwei Punkten",
+    file: 'public/app.js',
+    search: ".replace(/([^.!?…])$/, '$1.');",
+    replacement: " + '.';",
+    expected: "Karten: Hinweis in „Anfragen“, Satzende am Link, ein Hinweis unter den Wiederherstellungscodes"
+  },
+  {
+    nr: '2885', name: "„Anfragen“ verschweigt die gescheiterte Mail",
+    file: 'public/app.js',
+    search: "    const failed = status.an && status.mailFailed;",
+    replacement: "    const failed = null;",
+    expected: "Karten: Hinweis in „Anfragen“, Satzende am Link, ein Hinweis unter den Wiederherstellungscodes"
+  },
+  {
+    nr: '2886', name: "Tuerkisch heisst die Karte wieder „Kullanıcı“",
+    file: 'public/languages/tr.json',
+    search: "\"card.users\": \"Kullanıcılar\",",
+    replacement: "\"card.users\": \"Kullanıcı\",",
+    expected: "Karten: Hinweis in „Anfragen“, Satzende am Link, ein Hinweis unter den Wiederherstellungscodes"
+  },
+  {
+    nr: '2887', name: "Der Dialog kuendigt das Ende des alten Links zu frueh an",
+    file: 'public/languages/de.json',
+    search: "Ein früher erzeugter Link gilt nicht mehr, sobald der neue eingelöst ist.",
+    replacement: "Ein früher erzeugter Link gilt danach nicht mehr.",
+    expected: "Karten: Hinweis in „Anfragen“, Satzende am Link, ein Hinweis unter den Wiederherstellungscodes"
+  },
+  {
+    nr: '2888', name: "Eine stehende Meldung deckt die Knoepfe des Dialogs ab",
+    file: 'public/style.css',
+    search: "body .toast.top, body:has(.backdrop) .toast {",
+    replacement: "body .toast.top {",
+    expected: "Eine stehende Meldung rueckt nach oben, sobald ein Dialog aufgeht"
+  },
+
+  /* ---- Uebersicht, Dialoge, Tastatur ---- */
+  {
+    nr: '2901', name: "Die Suche verlangt nicht mehr jedes Wort, das erste genuegt",
+    file: 'server.js',
+    search: "  for (const word of words) {\n    const ids",
+    replacement: "  for (const word of words.slice(0, 1)) {\n    const ids",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '2902', name: "Ein einzelnes Zeichen wird wieder fuer sich gesucht",
+    file: 'server.js',
+    search: "    if (joins && (short || single)) words.push(`${words.pop()} ${part}`);",
+    replacement: "    if (false) words.push(`${words.pop()} ${part}`);",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '2903', name: "Die Fundzeile zeigt das erste Wort, auch wenn es im Titel steht",
+    file: 'server.js',
+    search: "    const at = Math.max(0, list.findIndex(r => r.f_title == null));",
+    replacement: "    const at = 0;",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '2904', name: "Hervorgehoben wird nur das erste Wort",
+    file: 'public/app.js',
+    search: "    for (const word of words) {\n      const k = flat.indexOf(word, at);",
+    replacement: "    for (const word of words.slice(0, 1)) {\n      const k = flat.indexOf(word, at);",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '2905', name: "Anfuehrungszeichen halten die Folge nicht mehr zusammen",
+    file: 'public/app.js',
+    search: "const SEARCH_PART = /[\"„“”«»]([^\"„“”«»]*)(?:[\"„“”«»](?!\\S)|$)|\\S+/gu;",
+    replacement: "const SEARCH_PART = /()(?!)|\\S+/gu;",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '2906', name: "Enter im Feld laeuft bis zum Knopf der Rueckfrage durch",
+    file: 'public/app.js',
+    search: "    if (keys && keys(e, done)) return e.preventDefault();",
+    replacement: "    if (keys && keys(e, done)) return;",
+    expected: "Ansicht speichern: Enter oeffnet die Rueckfrage und bestaetigt sie nicht"
+  },
+  {
+    nr: '2907', name: "Ein leerer Name schliesst den Dialog wieder still",
+    file: 'public/app.js',
+    search: "      if (!w) return fieldError(field, t('dialog.viewNameMissing'));",
+    replacement: "      if (!w) return done(null);",
+    expected: "Ansicht speichern: Enter oeffnet die Rueckfrage und bestaetigt sie nicht"
+  },
+  {
+    nr: '2908', name: "Die Seite hinter dem Dialog bleibt bedienbar",
+    file: 'public/app.js',
+    search: "  DIALOG_INERT.forEach(el => el.setAttribute('inert', ''));",
+    replacement: "",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2909', name: "Der Dialog gibt den Fokus nicht zurueck",
+    file: 'public/app.js',
+    search: "    if (opener?.isConnected) opener.focus({ preventScroll: true });\n",
+    replacement: "",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2910', name: "Der Dialog sperrt auch die Meldungen",
+    file: 'public/app.js',
+    search: "el !== top && !el.hasAttribute('inert') && !el.classList.contains('toast'));",
+    replacement: "el !== top && !el.hasAttribute('inert'));",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2911', name: "Die Anmeldeseite bleibt nach einem Dialog gesperrt",
+    file: 'public/app.js',
+    search: "  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());\n  dialogsInert();",
+    replacement: "  document.querySelectorAll('.lightbox, .backdrop, .cmp-bar').forEach(e => e.remove());",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2912', name: "Der Dialog traegt keine Rolle",
+    file: 'public/app.js',
+    search: "      modal?.setAttribute('role', 'dialog');\n",
+    replacement: "",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2913', name: "Auch die rechte Taste zieht und oeffnet",
+    file: 'public/app.js',
+    search: "    if (e.button) return;\n    if (handle &&",
+    replacement: "    if (handle &&",
+    expected: "Maus: nur die linke Taste oeffnet, sortiert und schiebt"
+  },
+  {
+    nr: '2914', name: "Die Zeitleiste schiebt auch mit der rechten Taste",
+    file: 'public/app.js',
+    search: "    if (!line || e.button) return;",
+    replacement: "    if (!line) return;",
+    expected: "Maus: nur die linke Taste oeffnet, sortiert und schiebt"
+  },
+  {
+    nr: '2915', name: "Nach dem Loslassen ausserhalb schiebt die Maus die Zeitleiste weiter",
+    file: 'public/app.js',
+    search: "    if (e.pointerType === 'mouse' && e.buttons === 0) end(e);\n",
+    replacement: "",
+    expected: "Maus: nur die linke Taste oeffnet, sortiert und schiebt"
+  },
+  {
+    nr: '2916', name: "Die Suchanbieter haben keine Adresse",
+    file: 'public/app.js',
+    search: "          s.href = searchAddress(a.template, l.url);\n",
+    replacement: "",
+    expected: "Maus: nur die linke Taste oeffnet, sortiert und schiebt"
+  },
+  {
+    nr: '2917', name: "Ein Klick auf den Link oeffnet auch die Zeile",
+    file: 'public/app.js',
+    search: "ignore: '.mact, a',",
+    replacement: "ignore: '.mact',",
+    expected: "Maus: nur die linke Taste oeffnet, sortiert und schiebt"
+  },
+  {
+    nr: '2918', name: "Die Suche baut die Liste schon beim Start neu",
+    file: 'public/app.js',
+    search: "  document.querySelector('#body .grid')?.classList.add('searching');\n  drawCount(visibleItems());",
+    replacement: "  drawBody();",
+    expected: "Suche: die Liste bleibt stehen, bis das Ergebnis da ist"
+  },
+  {
+    nr: '2919', name: "Die Karten blenden sich wieder ein",
+    file: 'public/style.css',
+    search: ".card {\n  background: var(--surface);",
+    replacement: ".card {\n  animation: fade .3s var(--ease) both;\n  background: var(--surface);",
+    expected: "Suche: die Liste bleibt stehen, bis das Ergebnis da ist"
+  },
+  {
+    nr: '2920', name: "Nach der Rueckkehr steht erst der ganze Bestand da",
+    file: 'public/app.js',
+    search: "  else if (matched) state.items = matched;",
+    replacement: "  else if (matched) setTimeout(() => { state.items = matched; drawBody(); });",
+    expected: "Suche: die Liste bleibt stehen, bis das Ergebnis da ist"
+  },
+  {
+    nr: '2921', name: "Der Suchfehler steht nicht ueber der Liste",
+    file: 'public/app.js',
+    search: "  body.prepend(row);",
+    replacement: "",
+    expected: "Suche: die Liste bleibt stehen, bis das Ergebnis da ist"
+  },
+  {
+    nr: '2922', name: "Die Filterreihen springen an den Anfang",
+    file: 'public/app.js',
+    search: "p.scrollLeft = rolled[p.id] || 0; ",
+    replacement: "",
+    expected: "Filterleiste: Rollstand und Fokus bleiben beim Neuzeichnen"
+  },
+  {
+    nr: '2923', name: "Der Fokus geht mit der Filterleiste verloren",
+    file: 'public/app.js',
+    search: "  refocus();\n  // Zuletzt",
+    replacement: "  // Zuletzt",
+    expected: "Filterleiste: Rollstand und Fokus bleiben beim Neuzeichnen"
+  },
+  {
+    nr: '2924', name: "„Keine Treffer“ bietet kein Zuruecksetzen",
+    file: 'public/app.js',
+    search: "    atElement('empty-reset', b => b.onclick = resetFilters);\n",
+    replacement: "",
+    expected: "Keine Treffer: Filter zuruecksetzen"
+  },
+  {
+    nr: '2925', name: "Die Einstellungen nennen keine offenen Aufgaben",
+    file: 'server.js',
+    search: "  openTasks: qOpenCount.get().n,\n",
+    replacement: "",
+    expected: "Offene Aufgaben: die Zahl in der Kopfzeile stimmt ueberall"
+  },
+  {
+    nr: '2926', name: "Nach dem Direktaufruf fehlt die Zahl offener Aufgaben",
+    file: 'public/app.js',
+    search: "  if (SETTINGS.openTasks !== undefined) OPEN_TASKS = SETTINGS.openTasks;\n",
+    replacement: "",
+    expected: "Offene Aufgaben: die Zahl in der Kopfzeile stimmt ueberall"
+  },
+  {
+    nr: '2927', name: "Abhaken laesst die Zahl in der Kopfzeile stehen",
+    file: 'public/app.js',
+    search: "    OPEN_TASKS = rows.filter(z => !z.done).length;\n",
+    replacement: "",
+    expected: "Offene Aufgaben: die Zahl in der Kopfzeile stimmt ueberall"
+  },
+  {
+    nr: '2928', name: "Eine im Eintrag geaenderte Aufgabe zaehlt nicht mit",
+    file: 'public/app.js',
+    search: "OPEN_TASKS += tasks - tasksShown; drawHeadCounts();",
+    replacement: "",
+    expected: "Offene Aufgaben: die Zahl in der Kopfzeile stimmt ueberall"
+  },
+  {
+    nr: '2929', name: "Geloeschte Eintraege bleiben in der Auswahl zum Vergleich",
+    file: 'public/app.js',
+    search: "  [...state.compare].forEach(id => { if (!there.has(id)) state.compare.delete(id); });\n",
+    replacement: "",
+    expected: "Vergleich: ein geloeschter Eintrag haelt ihn nicht auf"
+  },
+  {
+    nr: '2930', name: "Ein fehlender Eintrag bricht den ganzen Vergleich ab",
+    file: 'public/app.js',
+    search: "if (e.status === 404) return null; throw e;",
+    replacement: "throw e;",
+    expected: "Vergleich: ein geloeschter Eintrag haelt ihn nicht auf"
+  },
+  {
+    nr: '2931', name: "Die Vergleichsleiste sagt nicht, dass zwei noetig sind",
+    file: 'public/app.js',
+    search: "${few ? ` · ${tH('list.compareMin')}` : ''}</span>",
+    replacement: "</span>",
+    expected: "Vergleich: ein geloeschter Eintrag haelt ihn nicht auf"
+  },
+  {
+    nr: '2932', name: "Ein geloeschter Eintrag bietet einen zweiten Versuch an",
+    file: 'public/app.js',
+    search: "viewFailed(loadFailed(e), {}, { term }, e.status !== 404);",
+    replacement: "viewFailed(loadFailed(e), {}, { term });",
+    expected: "Gibt es einen Eintrag nicht, hilft kein zweiter Versuch"
+  },
+  {
+    nr: '2933', name: "Hinweistext im hellen Schema liegt auf dem Seitengrund unter 4,5 : 1",
+    file: 'public/style.css',
+    search: "  --faint: #636c76;\n",
+    replacement: "  --faint: #68717b;\n",
+    expected: "Einstellungen: je Einstellung ein Satz, der Rest unter „Mehr“"
+  },
+  {
+    nr: '2934', name: "Die Kopfzeile bricht mit Maus zwischen 701 und 860 px um",
+    file: 'public/style.css',
+    search: "@media (max-width: 860px), (max-height: 500px) and (max-width: 960px),\n       (max-width: 1024px) and (pointer: coarse) {\n",
+    replacement: "@media (max-width: 700px), (max-height: 500px) and (max-width: 960px),\n       (max-width: 1024px) and (pointer: coarse) {\n  .masthead { gap: 12px; }\n",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2935', name: "Der Name bleibt in der engen Kopfzeile stehen",
+    file: 'public/style.css',
+    search: "  .masthead .who { display: none; }\n",
+    replacement: "",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2936', name: "Eine umgebrochene Filtergruppe steht eingerueckt",
+    file: 'public/style.css',
+    search: ".frow > :has(+ .fgroup) { margin-right: 12px; }",
+    replacement: ".fgroup { margin-left: 12px; }",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2937', name: "Lange Woerter im Kartentitel werden abgeschnitten",
+    file: 'public/style.css',
+    search: "line-height: 1.34; overflow-wrap: anywhere;",
+    replacement: "line-height: 1.34;",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2938', name: "Der Titel im Eintrag schrumpft am Tablett wieder auf 16 px",
+    file: 'public/style.css',
+    search: "  .input, .input-sm, .ta,\n",
+    replacement: "  .input, .input-sm, .ta, .title-in,\n",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2939', name: "Die Zahl in der Filterpille ist wieder durchscheinend",
+    file: 'public/style.css',
+    search: ".pill .n { margin-left: 4px;",
+    replacement: ".pill .n { opacity: .55; margin-left: 4px;",
+    expected: "Enge Breiten: Kopfzeile, Filterzeile, lange Woerter"
+  },
+  {
+    nr: '2940', name: "Ein direkt entfernter Dialog laesst die Seite gesperrt zurueck",
+    file: 'public/app.js',
+    search: "      if (m) setTimeout(() => {\n        dialogsInert();\n",
+    replacement: "      if (m) setTimeout(() => {\n",
+    expected: "Dialoge: Rolle, Name, Fokus"
+  },
+  {
+    nr: '2941', name: "Die Sterne hoeren nicht auf die Tastatur",
+    file: 'public/app.js',
+    search: "    if (next >= 1 && next <= 5 && next !== at) onPick(at = next);\n",
+    replacement: "",
+    expected: "Sterne: Pfeiltasten und 1 bis 5, Wert als Text"
+  },
+  {
+    nr: '2942', name: "Der Pfeil auf den Sternen blaettert auch die Fotos",
+    file: 'public/app.js',
+    search: "    e.stopPropagation();   // die Pfeile blaettern sonst die Fotos\n",
+    replacement: "",
+    expected: "Sterne: Pfeiltasten und 1 bis 5, Wert als Text"
+  },
+  {
+    nr: '2943', name: "Nach dem Setzen eines Sterns ist der Fokus weg",
+    file: 'public/app.js',
+    search: "      row.append(zz);\n      box.appendChild(row);\n    });\n    refocus();",
+    replacement: "      row.append(zz);\n      box.appendChild(row);\n    });",
+    expected: "Sterne: Pfeiltasten und 1 bis 5, Wert als Text"
+  },
+  {
+    nr: '2944', name: "Eine nur lesbare Sternreihe nennt keinen Wert",
+    file: 'public/app.js',
+    search: "say({ role: 'img', 'aria-label': `${label}: ${words}` }); ",
+    replacement: "",
+    expected: "Sterne: Pfeiltasten und 1 bis 5, Wert als Text"
+  },
+  {
+    nr: '2945', name: "Der Knopf im Blockkopf klappt nicht um",
+    file: 'public/app.js',
+    search: "'button:not(.bcaret), input, select, a, .bgrip'",
+    replacement: "'button, input, select, a, .bgrip'",
+    expected: "Eintrag: Blockkoepfe, Foto und Schalter per Tastatur"
+  },
+  {
+    nr: '2946', name: "Nach einem Sprung sagt der Blockkopf weiter zugeklappt",
+    file: 'public/app.js',
+    search: " caret.setAttribute('aria-expanded', 'true'); }",
+    replacement: " }",
+    expected: "Eintrag: Blockkoepfe, Foto und Schalter per Tastatur"
+  },
+  {
+    nr: '2947', name: "Das Hauptfoto oeffnet nicht per Tastatur",
+    file: 'public/app.js',
+    search: "      image.click();\n",
+    replacement: "",
+    expected: "Eintrag: Blockkoepfe, Foto und Schalter per Tastatur"
+  },
+  {
+    nr: '2948', name: "Ein Schalter sagt seinen Zustand nicht an",
+    file: 'public/app.js',
+    search: "  b.setAttribute('aria-pressed', String(!!on));\n}\n\n/* Sterne",
+    replacement: "}\n\n/* Sterne",
+    expected: "Uebersicht: Pillen und Felder sagen, was sie sind"
+  },
+  {
+    nr: '2950', name: "Bei beendeter Sitzung geht der Text des neuen Eintrags verloren",
+    file: 'public/app.js',
+    search: "      drafts.forEach(([name, field]) => draftWrite(name, field.value));\n",
+    replacement: "",
+    expected: "Eintrag anlegen: der Text uebersteht eine beendete Sitzung"
+  },
+  {
+    nr: '2951', name: "Ein verworfener neuer Eintrag kommt beim naechsten Oeffnen wieder",
+    file: 'public/app.js',
+    search: "    field.dispatchEvent(new Event('input', { bubbles: true }));\n    draftWrite(name, '');\n",
+    replacement: "    field.dispatchEvent(new Event('input', { bubbles: true }));\n",
+    expected: "Eintrag anlegen: der Text uebersteht eine beendete Sitzung"
+  },
+  {
+    nr: '2952', name: "Nach einem Klick auf einen Stern setzen die Pfeiltasten Sterne",
+    file: 'public/app.js',
+    search: "    w.removeAttribute('tabindex');\n",
+    replacement: "",
+    expected: "Sterne: Pfeiltasten und 1 bis 5, Wert als Text"
+  },
+
+  /* ---- Image, Release, Werkzeuge ---- */
+  {
+    nr: '2981', name: "keytool.sh kommt nicht ins Image",
+    file: '.dockerignore',
+    search: "!keytool.sh\n",
+    replacement: "",
+    expected: "Image: nur was der Betrieb braucht"
+  },
+  {
+    nr: '2982', name: "README und Anleitungen kommen wieder ins Image",
+    file: '.dockerignore',
+    search: "!public\n",
+    replacement: "!public\n!*.md\n",
+    expected: "Image: nur was der Betrieb braucht"
+  },
+  {
+    nr: '2983', name: "Die Bibliotheken fuer musl bleiben im Image",
+    file: 'Dockerfile',
+    search: "rm -rf node_modules/@img/*linuxmusl* ",
+    replacement: "rm -rf ",
+    expected: "Image: nur was der Betrieb braucht"
+  },
+  {
+    nr: '2984', name: "Die Pakete liegen in der Schicht ueber dem Quelltext",
+    file: 'Dockerfile',
+    search: "COPY --from=builder /app/node_modules ./node_modules\nCOPY . .\n",
+    replacement: "COPY . .\nCOPY --from=builder /app/node_modules ./node_modules\n",
+    expected: "Image: nur was der Betrieb braucht"
+  },
+  {
+    nr: '2985', name: "npm bleibt in der Laufzeit",
+    file: 'Dockerfile',
+    search: " /usr/local/lib/node_modules /opt/yarn-*",
+    replacement: "",
+    expected: "Image: nur was der Betrieb braucht"
+  },
+  {
+    nr: '2986', name: "Eine neue Version von ffmpeg fehlt in THIRD-PARTY.md",
+    file: 'Dockerfile',
+    search: "ARG FFMPEG=",
+    replacement: "ARG FFMPEG=1",
+    expected: "Fremde Programme im Image: Lizenzen, Quellen, Labels"
+  },
+  {
+    nr: '2987', name: "Die Lizenztexte von ffmpeg fehlen im Image",
+    file: 'Dockerfile',
+    search: "cp COPYING.GPLv2 COPYING.GPLv3 LICENSE.md /opt/ff/doc/",
+    replacement: "true",
+    expected: "Fremde Programme im Image: Lizenzen, Quellen, Labels"
+  },
+  {
+    nr: '2988', name: "Das Label nennt nur die MIT-Lizenz",
+    file: 'Dockerfile',
+    search: "MIT AND GPL-2.0-or-later AND LGPL-3.0-or-later",
+    replacement: "MIT",
+    expected: "Fremde Programme im Image: Lizenzen, Quellen, Labels"
+  },
+  {
+    nr: '2989', name: "Fontconfig hat keine Einstellungen",
+    file: 'Dockerfile',
+    search: " fontconfig-config",
+    replacement: "",
+    expected: "Fremde Programme im Image: Lizenzen, Quellen, Labels"
+  },
+  {
+    nr: '3012', name: "Fontconfig findet im schreibgeschuetzten Container keinen Cache",
+    file: 'Dockerfile',
+    search: " XDG_CACHE_HOME=/tmp",
+    replacement: "",
+    expected: "Fremde Programme im Image: Lizenzen, Quellen, Labels"
+  },
+  {
+    nr: '3013', name: "backuptool.sh verliert eine Antwort aus einer Pipe",
+    file: 'backuptool.sh',
+    search: " < /dev/null; then",
+    replacement: "; then",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '2990', name: "Die Compose-Datei baut wieder selbst",
+    file: 'docker-compose.example.yml',
+    search: "    image: fardem/kriterion:",
+    replacement: "    build: .\n    # image: fardem/kriterion:",
+    expected: "Beispieldateien: Image, Haertung, Englisch"
+  },
+  {
+    nr: '2991', name: "Der Container darf wieder ueberall schreiben",
+    file: 'docker-compose.example.yml',
+    search: "    read_only: true\n",
+    replacement: "",
+    expected: "Beispieldateien: Image, Haertung, Englisch"
+  },
+  {
+    nr: '2992', name: "Ohne KILL laeuft ffmpeg nach dem Ausschalten weiter",
+    file: 'docker-compose.example.yml',
+    search: "FOWNER, KILL, SETGID",
+    replacement: "FOWNER, SETGID",
+    expected: "Beispieldateien: Image, Haertung, Englisch"
+  },
+  {
+    nr: '2993', name: "Die .env.example ist wieder deutsch",
+    file: '.env.example',
+    search: "# Empty: Kriterion is reached directly (port 3100).",
+    replacement: "# Leer: Kriterion ist direkt erreichbar (Port 3100).",
+    expected: "Beispieldateien: Image, Haertung, Englisch"
+  },
+  {
+    nr: '2994', name: "Die Compose-Datei nennt eine Karte, die es nicht gibt",
+    file: 'docker-compose.example.yml',
+    search: "the \"Backup\" card",
+    replacement: "the \"Backups\" card",
+    expected: "Beispieldateien: Image, Haertung, Englisch"
+  },
+  {
+    nr: '2995', name: "Der Lauf wartet auf Tags mit v",
+    file: '.github/workflows/release.yml',
+    search: "tags: ['[0-9]+.[0-9]+.[0-9]+']",
+    replacement: "tags: ['v*']",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '2996', name: "Der Lauf startet auch in einem Fork",
+    file: '.github/workflows/release.yml',
+    search: "    if: github.repository == 'fardem/kriterion'\n",
+    replacement: "",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '2997', name: "Der Tag wird nicht mit package.json verglichen",
+    file: '.github/workflows/release.yml',
+    search: "[ \"$GITHUB_REF_TYPE\" != tag ] || [ \"$GITHUB_REF_NAME\" != \"$version\" ]",
+    replacement: "[ \"$GITHUB_REF_TYPE\" != tag ]",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '2998', name: "Der Bau wartet nicht auf den Pruefstand",
+    file: '.github/workflows/release.yml',
+    search: "    needs: test\n",
+    replacement: "    needs: check\n",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '2999', name: "Der Pruefstand laesst sich nicht aufrufen",
+    file: '.github/workflows/pruefstand.yml',
+    search: "  # Fuer release.yml.\n  workflow_call:\n",
+    replacement: "",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '3000', name: "Das Image bekommt seinen Namen vor dem Start im Container",
+    file: '.github/workflows/release.yml',
+    search: "push-by-digest=true,name-canonical=true,",
+    replacement: "",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '3001', name: "latest bleibt auf der vorigen Version",
+    file: '.github/workflows/release.yml',
+    search: " -t \"$IMAGE:latest\"",
+    replacement: "",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '3002', name: "Ein fehlendes Secret faellt erst bei der Anmeldung auf",
+    file: '.github/workflows/release.yml',
+    search: "if [ -z \"$TOKEN\" ]; then",
+    replacement: "if false; then",
+    expected: "Release: Tag, Pruefstand, zwei Architekturen, Docker Hub"
+  },
+  {
+    nr: '3003', name: "keytool.sh change wechselt ohne Rueckfrage",
+    file: 'keytool.sh',
+    search: "      *) echo \"Abgebrochen, nichts geaendert.\"; exit 0 ;;\n",
+    replacement: "      *) ;;\n",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3004', name: "backuptool.sh nimmt nur ja in Kleinbuchstaben",
+    file: 'backuptool.sh',
+    search: "      [jJ][aA]|[yY][eE][sS]|[eE][vV][eE][tT]) ;;",
+    replacement: "      ja) ;;",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3005', name: "usertool.js owner fragt nicht nach",
+    file: 'usertool.js',
+    search: "  const answer = (await ask('\\nWirklich zum Eigentümer machen? [ja/nein] ')).trim();\n",
+    replacement: "  const answer = 'ja';\n",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3006', name: "usertool.js remove nimmt nur ja",
+    file: 'usertool.js',
+    search: "Wirklich entfernen? [ja/nein] ')).trim();\n  if (!/^(ja|yes|evet)$/i.test(answer))",
+    replacement: "Wirklich entfernen? [ja/nein] ')).trim();\n  if (answer !== 'ja')",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3007', name: "usertool.js verweist auf die Karte „Zugang“",
+    file: 'usertool.js',
+    search: "in der Karte „Mein Account“.",
+    replacement: "in der Karte „Zugang“.",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3008', name: "keytool.js change nimmt nur ja",
+    file: 'keytool.js',
+    search: "    if (!/^(ja|yes|evet)$/i.test(answer))",
+    replacement: "    if (answer !== 'ja')",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3009', name: "Eine aeltere Version startet auf einem neueren Bestand ohne Warnung",
+    file: 'db.js',
+    search: "    if (String(from).localeCompare(APP_VERSION, 'en', { numeric: true }) > 0) warnOlderVersion(from);\n    else {",
+    replacement: "    {",
+    expected: "Start: eine aeltere Version auf einem neueren Bestand"
+  },
+  {
+    nr: '3010', name: "0.9 gilt als neuer als 0.63",
+    file: 'db.js',
+    search: "localeCompare(APP_VERSION, 'en', { numeric: true })",
+    replacement: "localeCompare(APP_VERSION, 'en')",
+    expected: "Start: eine aeltere Version auf einem neueren Bestand"
+  },
+
+  /* ---- Texte ---- */
+  {
+    nr: '3031', name: "Der Knopf je Exportteil heisst auf Tuerkisch wieder „Yükle“",
+    file: 'public/languages/tr.json',
+    search: "\"card.load\": \"↓ İndir\"",
+    replacement: "\"card.load\": \"↓ Yükle\"",
+    expected: "Export in Teilen: Türkisch „İndir“, nicht „Yükle“"
+  },
+  {
+    nr: '3032', name: "„If every criterion counted equals“",
+    file: 'public/languages/en.json',
+    search: "counted **equally**",
+    replacement: "counted **equals**",
+    expected: "Rechenweg: der Satz zur gleichen Gewichtung"
+  },
+  {
+    nr: '3033', name: "Die Uebersicht heisst auf Tuerkisch an einer Stelle wieder „Genel bakış“",
+    file: 'public/languages/tr.json',
+    search: "\"card.partialShareHint\": \"Genel görünüm filtrelerinde",
+    replacement: "\"card.partialShareHint\": \"Genel bakış filtrelerinde",
+    expected: "Türkisch: eine Sache heißt überall gleich, Anrede mit du"
+  },
+  {
+    nr: '3034', name: "„1 Backup … löscht sie nicht“",
+    file: 'public/languages/de.json',
+    search: "Das automatische Aufräumen löscht es nicht.",
+    replacement: "Das automatische Aufräumen löscht sie nicht.",
+    expected: "Einzahl: ein Backup, ein Name, ein Foto"
+  },
+  {
+    nr: '3035', name: "Der Hinweis zum Bildausschnitt nennt bei Touch wieder Ecke und Kante",
+    file: 'public/app.js',
+    search: "${isTouch() ? tH('entry.cropTouch') : tH('entry.cropHint')}",
+    replacement: "${tH('entry.cropHint')}",
+    expected: "Bildausschnitt: bei Touch ein eigener Hinweis"
+  },
+  {
+    nr: '3036', name: "„+ Kommentar“ rollt trotz reduzierter Bewegung weich",
+    file: 'public/app.js',
+    search: "field.scrollIntoView({ behavior: SOFT_OK() ? 'smooth' : 'auto', block: 'center' });",
+    replacement: "field.scrollIntoView({ behavior: 'smooth', block: 'center' });",
+    expected: "Reduzierte Bewegung: „+ Kommentar“ und der Sprung zum Benutzer rollen nicht weich"
+  },
+  {
+    nr: '3037', name: "Der Protokollfilter heisst auf Englisch wieder „User“",
+    file: 'public/app.js',
+    search: "    ['users', 'card.users'],",
+    replacement: "    ['users', 'card.user'],",
+    expected: "Einstellungen: Mailzugang, Protokollfilter, Benutzer löschen"
+  },
+  {
+    nr: '3038', name: "„Beiträge von „mara“ in Einträge anderer Benutzer“",
+    file: 'public/languages/de.json',
+    search: "Auch Beiträge von „{name}“ löschen ({thing} anderer Benutzer):",
+    replacement: "Beiträge von „{name}“ in {thing} anderer Benutzer mitlöschen:",
+    expected: "Einstellungen: Mailzugang, Protokollfilter, Benutzer löschen"
+  },
+  {
+    nr: '3039', name: "Die Karte „Dokumente“ sagt nicht mehr, dass das Farbschema am Rechner gilt",
+    file: 'public/languages/de.json',
+    search: "deine Dokumente am Rechner;",
+    replacement: "deine Dokumente;",
+    expected: "Kleine Texte: Dokumente am Rechner, Username, „z. B.“"
+  },
+  {
+    nr: '3040', name: "Der Knopf zum Mailzugang heisst auf Englisch wieder „Mail account change“",
+    file: 'public/languages/en.json',
+    search: "\"Change mail account\"",
+    replacement: "\"Mail account change\"",
+    expected: "Einstellungen: Mailzugang, Protokollfilter, Benutzer löschen"
+  },
+
+  {
+    nr: '3101', name: "Der Schieber „Zoom“ am Bildausschnitt steht wieder dunkel auf dunkel",
+    file: 'public/style.css',
+    search: ".vzoom label { color: var(--on-photo);",
+    replacement: ".vzoom label { color: var(--text-2);",
+    expected: "Bildausschnitt: bei Touch ein eigener Hinweis"
+  },
+
+  /* ---- README, Anleitung, Bilder ---- */
+  {
+    nr: '3041', name: "Die tuerkische README verliert einen Punkt",
+    file: 'README-tr.md',
+    search: "- Şifreleme diskteki dosyaları korur,",
+    replacement: "Şifreleme diskteki dosyaları korur,",
+    expected: "README: derselbe Aufbau in drei Sprachen"
+  },
+  {
+    nr: '3042', name: "Das Inhaltsverzeichnis der englischen README laesst die Proxys fuer Videos aus",
+    file: 'README.md',
+    search: "- [Proxies for videos](#proxies-for-videos)\n",
+    replacement: "",
+    expected: "README: derselbe Aufbau in drei Sprachen"
+  },
+  {
+    nr: '3043', name: "Die README nennt wieder eine deutsche Beispieladresse",
+    file: 'README-tr.md',
+    search: "server_name kriterion.example.com;",
+    replacement: "server_name kriterion.beispiel.de;",
+    expected: "README: derselbe Aufbau in drei Sprachen"
+  },
+  {
+    nr: '3044', name: "DOCKERHUB.md verweist auf eine Datei, die es nicht gibt",
+    file: 'DOCKERHUB.md',
+    search: "blob/main/THIRD-PARTY.md",
+    replacement: "blob/main/LICENSES.md",
+    expected: "README und Docker Hub: Dateien, Version, Namen"
+  },
+  {
+    nr: '3045', name: "Die deutsche README nennt ein aelteres Image",
+    file: 'README-de.md',
+    search: "image: fardem/kriterion:0.",
+    replacement: "image: fardem/kriterion:9.0.",
+    expected: "README und Docker Hub: Dateien, Version, Namen"
+  },
+  {
+    nr: '3046', name: "Die .env.example nennt eine andere Beispieladresse als die README",
+    file: '.env.example',
+    search: "DOCUMENT_SERVER_ADDRESS=https://office.example.com",
+    replacement: "DOCUMENT_SERVER_ADDRESS=https://docs.example.com",
+    expected: "README und Docker Hub: Dateien, Version, Namen"
+  },
+  {
+    nr: '3047', name: "Die README nennt die Karte anders als die Oberflaeche",
+    file: 'README-de.md',
+    search: "in der Karte „Mailversand“ SSL/TLS",
+    replacement: "in der Karte „Mailkonto“ SSL/TLS",
+    expected: "README und Docker Hub: Dateien, Version, Namen"
+  },
+  {
+    nr: '3048', name: "Die README nennt einen Befehl, den usertool.js nicht kennt",
+    file: 'README.md',
+    search: "node usertool.js twofactor <name>` |",
+    replacement: "node usertool.js factor <name>` |",
+    expected: "README: Befehle und der Block fuer nginx"
+  },
+  {
+    nr: '3049', name: "Der Block fuer nginx setzt X-Forwarded-Proto nicht",
+    file: 'README.md',
+    search: "        proxy_set_header X-Forwarded-Proto $scheme;\n",
+    replacement: "",
+    expected: "README: Befehle und der Block fuer nginx"
+  },
+  {
+    nr: '3050', name: "Der Block fuer nginx laesst nur 100 MB durch",
+    file: 'README.md',
+    search: "    client_max_body_size 4g;",
+    replacement: "    client_max_body_size 100m;",
+    expected: "README: Befehle und der Block fuer nginx"
+  },
+  {
+    nr: '3051', name: "Die README sagt nicht, dass Mail nur verschluesselt hinausgeht",
+    file: 'README-de.md',
+    search: "mit SSL/TLS oder STARTTLS;",
+    replacement: "mit SSL/TLS;",
+    expected: "README: Befehle und der Block fuer nginx"
+  },
+  {
+    nr: '3052', name: "Die README fuehrt wieder eine eigene Liste zum Fingerprint",
+    file: 'README-de.md',
+    search: "docker compose pull && docker compose up -d\n",
+    replacement: "docker compose pull && docker compose up -d\nsha256sum server.js db.js\n",
+    expected: "Der Versions-Fingerprint"
+  },
+  {
+    nr: '3053', name: "Die README nennt neben dem Image wieder eine Version",
+    file: 'README-de.md',
+    search: "Für eine Person oder",
+    replacement: "Seit 0.13.0 für eine Person oder",
+    expected: "Der Sprachwaechter"
+  },
+
+  /* ---- Unabhaengige Pruefung: Server, Daten, Werkzeuge ---- */
+  {
+    nr: '3061', name: "Eine stumme Verbindung sperrt den Upload bis zum Zeitlimit der Anfrage",
+    file: 'server.js',
+    search: "  req.setTimeout(UPLOAD_IDLE_MS, () => req.destroy());\n",
+    replacement: "",
+    expected: "Upload in Stuecken: eine stumme Verbindung sperrt ihn nicht, eine langsame bleibt"
+  },
+  {
+    nr: '3062', name: "Die Frist ohne Datenfluss laeuft nach dem Rumpf weiter",
+    file: 'server.js',
+    search: "    req.setTimeout(0);\n",
+    replacement: "",
+    expected: "Upload in Stuecken: eine stumme Verbindung sperrt ihn nicht, eine langsame bleibt"
+  },
+  {
+    nr: '3063', name: "Abgewiesene Anfragen zaehlen nicht zur Grenze",
+    file: 'auth.js',
+    search: "  if (gone) dropped.push(Date.now());\n",
+    replacement: "",
+    expected: "Registrierung: bei kaputtem Mailzugang zaehlen abgewiesene Anfragen zur Grenze"
+  },
+  {
+    nr: '3064', name: "Eine gelungene Testmail gibt abgewiesene Anfragen nicht frei",
+    file: 'server.js',
+    search: "  auth.forgetDropped();\n",
+    replacement: "",
+    expected: "Registrierung: bei kaputtem Mailzugang zaehlen abgewiesene Anfragen zur Grenze"
+  },
+  {
+    nr: '3065', name: "„Anfragen“ sagt auch an der Grenze, dass es sofort weitergeht",
+    file: 'public/app.js',
+    search: "failed.paused ? tH('card.signupMailPaused', { hours: status.hours }) : tH('card.signupMailGone')",
+    replacement: "tH('card.signupMailGone')",
+    expected: "Karten: Hinweis in „Anfragen“, Satzende am Link, ein Hinweis unter den Wiederherstellungscodes"
+  },
+  {
+    nr: '3066', name: "Jedes weitere Wort durchsucht wieder den ganzen Bestand",
+    file: 'server.js',
+    search: "all({ q: word, ids })",
+    replacement: "all({ q: word, ids: null })",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '3067', name: "Der Server sucht nach beliebig vielen Woertern",
+    file: 'server.js',
+    search: ".slice(0, SEARCH_WORDS_MAX)",
+    replacement: "",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '3068', name: "Die Hervorhebung zerlegt anders als die Suche",
+    file: 'public/app.js',
+    search: ".slice(0, SEARCH_WORDS_MAX)",
+    replacement: "",
+    expected: "Suche: jedes Wort muss vorkommen"
+  },
+  {
+    nr: '3069', name: "Die Kennung in Exportdateien kommt wieder aus dem Schluessel",
+    file: 'server.js',
+    search: "const EXCHANGE_SOURCE = getSetting('exchangeSource', '');",
+    replacement: "const EXCHANGE_SOURCE = crypto.createHmac('sha256', keyHex).update('exchange').digest('hex').slice(0, 12);",
+    expected: "Import: Umzug mit demselben Schluessel in eine leere Installation"
+  },
+  {
+    nr: '3070', name: "Jeder Start vergibt eine neue Kennung",
+    file: 'db.js',
+    search: "  setDefault.run('exchangeSource',",
+    replacement: "  db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('exchangeSource',",
+    expected: "Import: Umzug mit demselben Schluessel in eine leere Installation"
+  },
+  {
+    nr: '3071', name: "Eine beim Import neu vergebene Nummer gilt als die alte",
+    file: 'server.js',
+    search: "here.born <= written && !iNumberFresh.get(sign, old, written)",
+    replacement: "here.born <= written",
+    expected: "Import: ein Export von nach dem Backup, das zurueckgespielt wurde"
+  },
+  {
+    nr: '3072', name: "Eine zurueckgenommene Bewertung verdraengt beim Import eine andere",
+    file: 'server.js',
+    search: "(it.ratings || []).filter(r => Number(r.value) > 0).map(",
+    replacement: "(it.ratings || []).map(",
+    expected: "Import und Papierkorb: eine zurueckgenommene Bewertung belegt keinen Platz"
+  },
+  {
+    nr: '3073', name: "Beim Zurueckholen verschweigt die Meldung, was wegfiel",
+    file: 'public/app.js',
+    search: " + (skipped && ` ${skipped}`)",
+    replacement: "",
+    expected: "Papierkorb: die Meldung nennt, was beim Zurueckholen wegfiel"
+  },
+  {
+    nr: '3074', name: "keytool.js change nimmt dem Benutzer seine .env weg",
+    file: 'keys.js',
+    search: "    fs.chownSync(becoming, uid, gid);\n    fs.chmodSync(becoming, mode & 0o7777);\n",
+    replacement: "",
+    expected: "Schluesselwechsel: die neue .env behaelt Besitzer und Rechte"
+  },
+  {
+    nr: '3075', name: "Ohne das Recht dazu geht der neue Schluessel verloren",
+    file: 'keys.js',
+    search: "    fs.chmodSync(becoming, mode & 0o7777);\n  } catch {}",
+    replacement: "    fs.chmodSync(becoming, mode & 0o7777);\n  } finally {}",
+    expected: "Schluesselwechsel: die neue .env behaelt Besitzer und Rechte"
+  },
+  {
+    nr: '3076', name: "usertool.js nennt bei einer Absage den Schluessel der Sprachdatei",
+    file: 'usertool.js',
+    search: "String(DE[e.key] || e.message)",
+    replacement: "String(e.message)",
+    expected: "Werkzeuge: Rueckfrage vor change und owner, ja, yes und evet"
+  },
+  {
+    nr: '3077', name: "restore nennt auch bei unlesbarer Datenbank das Backup eines frueheren Laufs",
+    file: 'backuptool.js',
+    search: "} else if (verdict.same) before =",
+    replacement: "} else before =",
+    expected: "backuptool.js: ein Rueckweg steht nur da, wenn dieser Lauf ein Backup davor hat"
+  },
+  {
+    nr: '3078', name: "Die Fortsetzung nennt ein Backup von vor der unlesbaren Datenbank",
+    file: 'backuptool.js',
+    search: "if (!name || fs.readdirSync(DATA_DIR)",
+    replacement: "if (!name || [].concat(DATA_DIR)",
+    expected: "backuptool.js: ein Rueckweg steht nur da, wenn dieser Lauf ein Backup davor hat"
+  },
+
+  /* ---- Spaete Antworten, Dialoge, Upload ---- */
+  {
+    nr: '3081', name: "Eine spaete Antwort auf „Backup anlegen“ zeichnet die Einstellungen ueber die neue Ansicht",
+    file: 'public/app.js',
+    search: "        if (cardOpen('#backup-box')) renderSystem({ keepScroll: true });\n      } catch (err) {",
+    replacement: "        renderSystem({ keepScroll: true });\n      } catch (err) {",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3082', name: "Die Karte gilt als offen, solange sie dasteht, auch wenn die Adresse schon weiter ist",
+    file: 'public/app.js',
+    search: "location.hash === SYS_HERE && !!document.querySelector(selector)",
+    replacement: "!!document.querySelector(selector)",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3083', name: "Eine spaete Antwort zeichnet auch einen anderen Reiter neu",
+    file: 'public/app.js',
+    search: "location.hash === SYS_HERE && !!document.querySelector(selector)",
+    replacement: "location.hash === SYS_HERE",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3084', name: "Das geaenderte Passwort holt die Einstellungen zurueck",
+    file: 'public/app.js',
+    search: "      if (cardOpen('#pw-save')) renderSystem();",
+    replacement: "      renderSystem();",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3085', name: "Der Wechsel der Sprache holt die Einstellungen zurueck",
+    file: 'public/app.js',
+    search: "        if (cardOpen('#lang')) await renderSystem(",
+    replacement: "        if (true) await renderSystem(",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3086', name: "Nach dem Umbenennen zeigt die neue Liste weiter das alte Gewicht",
+    file: 'public/app.js',
+    search: "          if (!row.isConnected) adminNew(fetched);\n",
+    replacement: "",
+    expected: "Bestand: das Gewicht geht mit dem neuen Namen hinaus"
+  },
+  {
+    nr: '3087', name: "Das gewaehlte Bildformat holt die Einstellungen zurueck",
+    file: 'public/app.js',
+    search: "      } catch (e) { IMAGE_STORE = before; toast(e.message, true); }\n      if (cardOpen('[data-store-pick]')) renderSystem();",
+    replacement: "      } catch (e) { IMAGE_STORE = before; toast(e.message, true); }\n      renderSystem();",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3088', name: "Weg von einem Link bleibt dessen Seite stehen",
+    file: 'public/app.js',
+    search: "  if (!LINK_OPEN) return;\n  e.stopImmediatePropagation();\n",
+    replacement: "  return;\n  e.stopImmediatePropagation();\n",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3089', name: "Weg von einem Link fragt niemand nach der Sitzung",
+    file: 'public/app.js',
+    search: "  signedIn().then(yes => run === VIEW_RUN && (yes ? start() : showLogin()),\n",
+    replacement: "  signedIn().then(() => run === VIEW_RUN && start(),\n",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3090', name: "Escape, ein Klick daneben und Zurueck schliessen die Passwortfrage waehrend der Anfrage",
+    file: 'public/app.js',
+    search: "  const leave = () => { if (!bd.querySelector('[data-no]')?.disabled) done(cancel); };",
+    replacement: "  const leave = () => done(cancel);",
+    expected: "Bestaetigung: solange die Anfrage laeuft, bleibt der Dialog stehen"
+  },
+  {
+    nr: '3091', name: "„Abbrechen“ schliesst die Passwortfrage waehrend der Anfrage",
+    file: 'public/app.js',
+    search: "      yes.disabled = no.disabled = true;\n",
+    replacement: "      yes.disabled = true;\n",
+    expected: "Bestaetigung: solange die Anfrage laeuft, bleibt der Dialog stehen"
+  },
+  {
+    nr: '3092', name: "Nach einem falschen Passwort bleibt die Passwortfrage gesperrt",
+    file: 'public/app.js',
+    search: "      yes.disabled = no.disabled = false;\n",
+    replacement: "      yes.disabled = false;\n",
+    expected: "Bestaetigung: solange die Anfrage laeuft, bleibt der Dialog stehen"
+  },
+  {
+    nr: '3093', name: "Ein Klick daneben verwirft den wiederhergestellten Text eines neuen Eintrags",
+    file: 'public/app.js',
+    search: "    field.dispatchEvent(new Event('input', { bubbles: true }));\n    draftWrite(name, '');",
+    replacement: "    draftWrite(name, '');",
+    expected: "Eintrag anlegen: der Text uebersteht eine beendete Sitzung"
+  },
+  {
+    nr: '3094', name: "Der Dialog „Import“ legt sich ueber die Anmeldeseite",
+    file: 'public/app.js',
+    search: "    if (cardOpen('#imp-drop')) show();",
+    replacement: "    show();",
+    expected: "Import: ist die Sitzung zu Ende, bleibt die Anmeldeseite frei"
+  },
+  {
+    nr: '3095', name: "Das Gewicht macht die Umbenennung rueckgaengig",
+    file: 'public/app.js',
+    search: "          Object.assign(entry, { name, nameFallback: undefined });\n",
+    replacement: "",
+    expected: "Bestand: das Gewicht geht mit dem neuen Namen hinaus"
+  },
+  {
+    nr: '3096', name: "Nach einem abgelehnten Namen geht das Gewicht mit ihm hinaus",
+    file: 'public/app.js',
+    search: "          catch (e) { Object.assign(entry, before); toast(",
+    replacement: "          catch (e) { toast(",
+    expected: "Bestand: das Gewicht geht mit dem neuen Namen hinaus"
+  },
+  {
+    nr: '3097', name: "Ohne Antwort auf das letzte Stueck heisst ein fertiger Upload „abgebrochen“",
+    file: 'public/app.js',
+    search: "  if (xhr.status === 404) {\n    let entry = null;",
+    replacement: "  if (false) {\n    let entry = null;",
+    expected: "Upload: geht die Antwort auf das letzte Stueck verloren, gilt die gespeicherte Datei"
+  },
+  {
+    nr: '3098', name: "Eine gleiche Datei von vor dem Upload macht ihn fertig",
+    file: 'public/app.js',
+    search: "    if (uploadedFile(u, entry)?.id > u.newest) {",
+    replacement: "    if (uploadedFile(u, entry)) {",
+    expected: "Upload: geht die Antwort auf das letzte Stueck verloren, gilt die gespeicherte Datei"
+  },
+  {
+    nr: '3099', name: "Scheitert die Nachfrage an der Verbindung, gilt der Upload als abgebrochen",
+    file: 'public/app.js',
+    search: "      if (!u.gone && (e.status === undefined || serverAway(e.status, e.data))) return uploadLost(u);\n",
+    replacement: "",
+    expected: "Upload: geht die Antwort auf das letzte Stueck verloren, gilt die gespeicherte Datei"
+  },
+  {
+    nr: '3100', name: "Im Vollbild bleibt „Proxy wird erstellt“ unter der fehlenden Datei stehen",
+    file: 'public/app.js',
+    search: "      notShown(t('server.fileMissing'), '', false);\n",
+    replacement: "      note.querySelector('p').textContent = t('server.fileMissing');\n      note.querySelector('a').hidden = true;\n",
+    expected: "Vollbild: der Hinweis auf den Proxy bleibt nicht bei der naechsten Datei stehen"
+  },
+  {
+    nr: '3121', name: "Die Sperre einer toten Verbindung haelt laenger als die Versuche des Browsers",
+    file: 'server.js',
+    search: "const UPLOAD_IDLE_MS = 15000;",
+    replacement: "const UPLOAD_IDLE_MS = 60000;",
+    expected: "Upload in Stuecken: eine stumme Verbindung sperrt ihn nicht, eine langsame bleibt"
+  },
+  {
+    nr: '3122', name: "Eine 409 ohne eigenen Abriss gilt gleich als zweiter Sender",
+    file: 'public/app.js',
+    search: "if (u.ownLost || !moved || !u.again) {",
+    replacement: "if (u.ownLost) {",
+    expected: "Upload: eine Anfrage, die der Browser nach einem Abriss selbst wiederholt, ist kein zweiter Sender"
+  },
+  {
+    nr: '3123', name: "Ein zweiter Sender wird nie erkannt",
+    file: 'public/app.js',
+    search: "if (u.ownLost || !moved || !u.again) {",
+    replacement: "if (true) {",
+    expected: "Upload: eine Anfrage, die der Browser nach einem Abriss selbst wiederholt, ist kein zweiter Sender"
+  },
+  {
+    nr: '3124', name: "Am ersten Stueck wird ohne Pause wiederholt",
+    file: 'public/app.js',
+    search: "    if (moved && received === 0) return chunkPut(u);",
+    replacement: "    if (received === 0) return chunkPut(u);",
+    expected: "Upload: eine Anfrage, die der Browser nach einem Abriss selbst wiederholt, ist kein zweiter Sender"
+  },
+  {
+    nr: '3125', name: "Ein Verweis trifft einen Eintrag, der juenger ist als die Exportdatei",
+    file: 'server.js',
+    search: "here?.home === item && here.born <= written && ",
+    replacement: "here?.home === item && ",
+    expected: "Import: ein Export von nach dem Backup, das zurueckgespielt wurde"
+  },
+  {
+    nr: '3126', name: "Ein Foto aus dem Papierkorb gilt als juenger als die Exportdatei",
+    file: 'server.js',
+    search: "${'pf'.includes(sign) ? 'i' : 'z'}.created_at AS born",
+    replacement: "${'f'.includes(sign) ? 'i' : 'z'}.created_at AS born",
+    expected: "Import: ein Export von nach dem Backup, das zurueckgespielt wurde"
+  },
+  {
+    nr: '3127', name: "Das Bild des naechsten Kommentars geht mit dem gesendeten",
+    file: 'public/app.js',
+    search: "      newImages = newImages.filter(f => !sent.images.includes(f));",
+    replacement: "      newImages = [];",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3128', name: "Der naechste Kommentar erbt die Art des gesendeten",
+    file: 'public/app.js',
+    search: "      if (newKind === sent.kind) newKind = 'note';\n",
+    replacement: "",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3129', name: "Der naechste Kommentar erbt das Anheften des gesendeten",
+    file: 'public/app.js',
+    search: "      if (newPinned === sent.pinned) newPinned = false;\n",
+    replacement: "",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3130', name: "Die gesendeten Bilder gelten beim naechsten Kommentar als fehlend",
+    file: 'public/app.js',
+    search: "      imagesGone = Math.max(0, imagesGone - sent.count);\n",
+    replacement: "",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3131', name: "Die neue Ansicht erfaehrt nichts vom Speichern der alten",
+    file: 'public/app.js',
+    search: "      if (!here() && UPLOAD_VIEW?.itemId === Number(id)) UPLOAD_VIEW.descSaved(saved.description, value);\n",
+    replacement: "",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist"
+  },
+  {
+    nr: '3132', name: "Das Speichern der alten Ansicht ueberschreibt den Text, den die neue gerade speichert",
+    file: 'public/app.js',
+    search: "    if (descSaving) return;\n    item.description = text;",
+    replacement: "    item.description = text;",
+    expected: "Beschreibung und Titel: weg und zurueck, bevor gespeichert ist"
+  },
+  {
+    nr: '3133', name: "Nach dem Wechsel der Sprache bleibt die naechste Ansicht in der alten",
+    file: 'public/app.js',
+    search: "        else if (!document.body.classList.contains('login')) route();\n",
+    replacement: "",
+    expected: "Späte Antwort: sie holt die verlassenen Einstellungen nicht zurück"
+  },
+  {
+    nr: '3134', name: "Nach dem Bestaetigen einer Anfrage bleibt die Seite stehen",
+    file: 'public/app.js',
+    search: "  if (!LINK_OPEN) return;\n",
+    replacement: "  if (!/#\\/(invite|confirm)\\//.test(e.oldURL)) return;\n",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3135', name: "Hat ein zweites Fenster die Datei fertig, heisst der Upload hier „abgebrochen“",
+    file: 'public/app.js',
+    search: "  if (xhr.status === 404) {\n    let entry = null;",
+    replacement: "  if (xhr.status === 404 && u.size - u.received <= UPLOAD_PIECE) {\n    let entry = null;",
+    expected: "Upload: geht die Antwort auf das letzte Stueck verloren, gilt die gespeicherte Datei"
+  },
+  {
+    nr: '3136', name: "Eine vor der Datei vergebene Nummer gilt als neu vergeben",
+    file: 'server.js',
+    search: "WHERE sign = ? AND fresh = ? AND imported_at >= ?",
+    replacement: "WHERE sign = ? AND fresh = ? AND imported_at >= substr(?, 1, 0)",
+    expected: "Import: die eigene Datei nach einem frueheren Import"
+  },
+  {
+    nr: '3137', name: "Nur Nummern aus der eigenen Datei gelten als neu vergeben",
+    file: 'server.js',
+    search: "!iNumberFresh.get(sign, old, written)",
+    replacement: "!db.prepare('SELECT 1 FROM import_numbers WHERE source = ? AND sign = ? AND fresh = ? AND imported_at >= ?').get(source, sign, old, written)",
+    expected: "Import: die eigene Datei nach einem frueheren Import"
+  },
+  {
+    nr: '3138', name: "Ein Verweis trifft das Foto eines anderen Eintrags",
+    file: 'server.js',
+    search: "here?.home === item && here.born",
+    replacement: "here?.born",
+    expected: "Import: die eigene Datei nach einem frueheren Import"
+  },
+  {
+    nr: '3139', name: "Bis zur Antwort zeigt der Knopf das alte Datum",
+    file: 'public/app.js',
+    search: "          c.dueDate = value;\n          showDue();\n",
+    replacement: "",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3140', name: "Nach einem Fehler bleibt das nicht gespeicherte Datum stehen",
+    file: 'public/app.js',
+    search: "            if (c.dueDate === value) c.dueDate = savedDue;\n",
+    replacement: "",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3141', name: "Eine inzwischen neu gezeichnete Liste behaelt das alte Datum",
+    file: 'public/app.js',
+    search: "          if (!el.isConnected) afterClick(drawComments);\n",
+    replacement: "",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3142', name: "Ohne offenen Eintrag erbt der naechste Entwurf Art und Bilderhinweis",
+    file: 'public/app.js',
+    search: "      if (marks) {\n        if (marks.kind",
+    replacement: "      if (false) {\n        if (marks.kind",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3143', name: "Nach der Anmeldung in einem anderen Tab bleibt das Layout der Anmeldeseite",
+    file: 'public/app.js',
+    search: "    document.body.classList.remove('login');\n    applyFont();\n",
+    replacement: "    applyFont();\n",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3144', name: "Die spaete Antwort zur Einladung ueberschreibt die Ansicht",
+    file: 'public/app.js',
+    search: "    if (!here()) return;\n    status = answer.j;",
+    replacement: "    status = answer.j;",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3145', name: "Die spaete Antwort zum Bestaetigungslink ueberschreibt die Ansicht",
+    file: 'public/app.js',
+    search: "  if (!here()) return;\n  if (!answer.ok) return draw(",
+    replacement: "  if (!answer.ok) return draw(",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3146', name: "Ohne Netz ueberschreibt die Einladung die naechste Ansicht",
+    file: 'public/app.js',
+    search: "return here() && later(",
+    replacement: "return later(",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3147', name: "Ohne Netz ueberschreibt der Bestaetigungslink die naechste Ansicht",
+    file: 'public/app.js',
+    search: "return here() && draw(false,",
+    replacement: "return draw(false,",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3148', name: "Nach „Zurück“ und „Vor“ steht unter dem Link die Anmeldeseite",
+    file: 'public/app.js',
+    search: "run === VIEW_RUN && (yes ? start() : showLogin())",
+    replacement: "(yes ? start() : showLogin())",
+    expected: "Einladungs- und Bestaetigungslinks: benutzter Link, Link im offenen Tab"
+  },
+  {
+    nr: '3149', name: "Die erste von zwei gleichen Dateien gilt als die zweite",
+    file: 'public/app.js',
+    search: "  for (const v of UPLOADS) if (v.itemId === u.itemId) v.newest = Math.max(v.newest, id);\n",
+    replacement: "",
+    expected: "Upload: geht die Antwort auf das letzte Stueck verloren, gilt die gespeicherte Datei"
+  },
+  {
+    nr: '3150', name: "Fehlt das eigene Bild des naechsten Kommentars, sagt es niemand",
+    file: 'public/app.js',
+    search: "marks.images = marks.own || 0;",
+    replacement: "marks.images = Math.max(0, marks.images - sent.count);",
+    expected: "Kommentar senden und weggehen"
+  },
+  {
+    nr: '3151', name: "Nach zwei gescheiterten Aenderungen steht ein nie gespeichertes Datum da",
+    file: 'public/app.js',
+    search: "          c.dueDate = value;\n          showDue();\n",
+    replacement: "          savedDue = c.dueDate;\n          c.dueDate = value;\n          showDue();\n",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3152', name: "Nach einem Fehler zeigt eine neu gezeichnete Liste das nicht gespeicherte Datum",
+    file: 'public/app.js',
+    search: "            showDue();\n            toast(e.message, true);\n",
+    replacement: "            showDue();\n            return toast(e.message, true);\n",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3153', name: "Eine ueberholte Antwort zeichnet einen aelteren Stand",
+    file: 'public/app.js',
+    search: "if (now) now.dueDate = value; else item = fresh;",
+    replacement: "item = fresh;",
+    expected: "Faelligkeit: der Klick nach dem Tippen kommt an"
+  },
+  {
+    nr: '3154', name: "Der Start mit docker run legt die Backups in den Container",
+    file: 'DOCKERHUB.md',
+    search: ' -v "$PWD/kriterion-backup:/app/backup"',
+    replacement: '',
+    expected: "README und Docker Hub: Dateien, Version, Namen"
+  },
+  {
+    nr: '3155', name: "Ein geloeschter Account behaelt seine offenen Ordner",
+    file: 'auth.js',
+    search: "    db.prepare('DELETE FROM folder_open WHERE user_id = ?').run(u.id);\n",
+    replacement: "",
+    expected: "Account loeschen: offene Ordner und Stellen im Video gehen mit"
+  },
+  {
+    nr: '3156', name: "Ein geloeschter Account behaelt seine Stellen im Video",
+    file: 'auth.js',
+    search: "    db.prepare('DELETE FROM video_positions WHERE user_id = ?').run(u.id);\n",
+    replacement: "",
+    expected: "Account loeschen: offene Ordner und Stellen im Video gehen mit"
+  },
+  {
+    nr: '3157', name: "Reste frueher geloeschter Accounts bleiben stehen",
+    file: 'db.js',
+    search: "for (const table of ['folder_open', 'video_positions'])",
+    replacement: "for (const table of [])",
+    expected: "Account loeschen: offene Ordner und Stellen im Video gehen mit"
+  },
+  {
+    nr: '3158', name: "AVIF wird als Foto abgewiesen",
+    file: 'server.js',
+    search: " || (m.format === 'heif' && attachments.typeFromBytes(buf) === 'image/avif');",
+    replacement: ";",
+    expected: "Fotos: AVIF wird angenommen, HEIC nicht"
+  },
+  {
+    nr: '3159', name: "HEIC gilt als lesbar",
+    file: 'server.js',
+    search: "(m.format === 'heif' && attachments.typeFromBytes(buf) === 'image/avif')",
+    replacement: "m.format === 'heif'",
+    expected: "Fotos: AVIF wird angenommen, HEIC nicht"
+  },
+  {
+    nr: '3160', name: "Der Papierkorb legt die Angaben der Dateien nicht mit ab",
+    file: 'server.js',
+    search: "...(withIds ? { created_at: a2.created_at,",
+    replacement: "...(false ? { created_at: a2.created_at,",
+    expected: "Papierkorb: die Dateien eines Eintrags behalten ihre Angaben"
+  },
+  {
+    nr: '3161', name: "Auch der Export nennt die Angaben aus dem Papierkorb",
+    file: 'server.js',
+    search: "...(withIds ? { created_at: a2.created_at,",
+    replacement: "...(true ? { created_at: a2.created_at,",
+    expected: "Papierkorb: die Dateien eines Eintrags behalten ihre Angaben"
+  },
+  {
+    nr: '3162', name: "Ein Import nimmt Datum und Speicherungen aus der Datei an",
+    file: 'server.js',
+    search: "...(bytesSource ? { createdAt: a2.created_at,",
+    replacement: "...(true ? { createdAt: a2.created_at,",
+    expected: "Papierkorb: die Dateien eines Eintrags behalten ihre Angaben"
+  },
+  {
+    nr: '3163', name: "Nach dem Zurueckholen gilt der Tag des Zurueckholens als Tag des Hochladens",
+    file: 'server.js',
+    search: "          a2.createdAt ?? null);",
+    replacement: "          null);",
+    expected: "Papierkorb: die Dateien eines Eintrags behalten ihre Angaben"
+  },
+  {
+    nr: '3164', name: "Zurueckgeholt bekommt der Editor einen alten Schluessel",
+    file: 'server.js',
+    search: "(f.revision ?? f.saves) + 1;",
+    replacement: "(f.revision ?? f.saves);",
+    expected: "Bearbeiten: Export und Papierkorb"
+  },
+  {
+    nr: '3165', name: "Der Papierkorb nennt den Zaehler des Editors nicht",
+    file: 'server.js',
+    search: "revision: a2.revision || 0, saves: a2.saves || 0,",
+    replacement: "saves: a2.saves || 0,",
+    expected: "Bearbeiten: Export und Papierkorb"
+  },
+  {
+    nr: '3166', name: "Eine spaete Speicherung laesst den Schluessel des Editors stehen",
+    file: 'server.js',
+    search: "(current ? sessionEnds : first) ? 1 : 0",
+    replacement: "current && sessionEnds ? 1 : 0",
+    expected: "Bearbeiten: Export und Papierkorb"
+  },
+  {
+    nr: '3167', name: "AVIF mit der Hauptmarke mif1 wird nicht erkannt",
+    file: 'attachments.js',
+    search: "    if (others.includes('avif')) return 'image/avif';\n",
+    replacement: "",
+    expected: "Fotos: AVIF wird angenommen, HEIC nicht"
   }
 ];
 
@@ -17926,7 +20750,7 @@ if (require.main !== module) return;
   if (foreign.length || busy.length) {
     console.error(`\nIm Portfenster des Prueflaufs ist etwas los -- ` +
                   `${foreign.length} fremde(r) Server, ${busy.length} weitere(r) ` +
-                  `horchende(r) Port (Stolperstein 139).`);
+                  `horchende(r) Port.`);
     for (const f of foreign)
       console.error(`  PID ${f.pid}  ${f.script}${f.port ? `  PORT=${f.port}` : ''}` +
                     `${f.wo ? `  in ${f.wo}` : ''}`);

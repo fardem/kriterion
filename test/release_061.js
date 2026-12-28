@@ -366,15 +366,19 @@ async function run() {
     const w = d.w;
     await until(w, (x) => !!x.document.getElementById('count') && openRequests(x) === 0, 3000, 'die Uebersicht').catch(() => {});
     const long = 'A'.repeat(5 * 1024 * 1024);
-    const doc = { exported_at: '2026-10-09T08:00:00.000Z', title: 'Prüfüng "Ä" \\ ✓', version: 23, items: [
-      { title: 'Eins', photos: [{ kind: 'image', data_base64: 'QUJD' }], attachments: [], comments: [], extra: { items: [{}, {}] } },
-      { title: 'Zwei', photos: [{ kind: 'video', data_base64: long }], attachments: [], comments: [{ text: 'x', images: [] }] },
+    const doc = { exported_at: '2026-10-09T08:00:00.000Z', title: 'Prüfüng "Ä" \\ ✓', version: 24, items: [
+      { title: 'Eins', author: 'anna', photos: [{ kind: 'image', data_base64: 'QUJD' }], attachments: [], comments: [], extra: { items: [{}, {}] } },
+      { title: 'Zwei', photos: [{ kind: 'video', data_base64: long }], attachments: [], comments: [{ text: 'x', author: 'bernd', images: [] }] },
       { title: 'Drei', photos: [{ kind: 'audio', data_base64: '' }], attachments: [], comments: [] }] };
-    const old = (j) => ({ count: (j.items || []).length, date: j.exported_at, title: j.title,
+    const old = (j) => ({ count: (j.items || []).length, items: true, version: String(j.version), date: j.exported_at, title: j.title,
+      authors: [...new Set((j.items || []).flatMap(i => [i.author, ...(i.comments || []).map(c => c.author)]).filter(Boolean))],
       withPhotos: (j.items || []).some(i => (i.photos || []).some(p => p.data_base64 && p.kind !== 'video')),
       withVideos: (j.items || []).some(i => (i.photos || []).some(p => p.data_base64 && (p.kind === 'video' || p.kind === 'audio'))),
       withFiles: (j.items || []).some(i => (i.attachments || []).length || (i.comments || []).some(c => (c.images || []).length)) });
-    const scan = (text) => w.scanExport(new w.File([text], 'export.json'));
+    const scan = async (text) => {
+      const info = await w.scanExport(new w.File([text], 'export.json'));
+      return info && { ...info, authors: [...info.authors] };
+    };
     const a = await scan(JSON.stringify(doc));
     const withFile = { ...doc, items: [...doc.items, { title: 'Vier', attachments: [{ filename: 'x' }] }] };
     const b = await scan(JSON.stringify(withFile, null, 2));

@@ -55,7 +55,7 @@ async function run() {
       back?.querySelector('.back-word')?.textContent === DE['entry.menuBack'] && !!back.querySelector('svg') &&
       back.title === DE['list.backToList'] && back.getAttribute('aria-label') === DE['list.backToList'], back?.outerHTML.slice(0, 200));
     d.w.close();
-    const menu = css.slice(css.indexOf('@media (max-width: 700px), (max-height: 500px) and (max-width: 960px)'));
+    const menu = css.slice(css.indexOf('@media (max-width: 860px), (max-height: 500px) and (max-width: 960px)'));
     const block = menu.slice(0, menu.indexOf('\n}\n'));
     check('Breite Fläche mit Wort; im Menü-Layout nur der Pfeil auf 36 px',
       /width: auto; gap: 6px;/.test(rule('.sub-back')) && /\.sub-back \{ width: 36px; padding: 0; \}/.test(block) &&
@@ -284,7 +284,7 @@ async function run() {
     check('Nur das Passwort: Name und Adresse bleiben',
       changed.status === 200 && changed.content?.passwordChanged === true && account?.username === 'eigner' &&
       account?.email === 'eigner@beispiel.de', JSON.stringify([changed.content, account?.username, account?.email]));
-    check('Ein falsches Passwort lehnt ab', wrong.status === 400 && (await as('GET', '/api/account')).content?.username === 'eigner',
+    check('Ein falsches Passwort lehnt ab', wrong.status === 403 && (await as('GET', '/api/account')).content?.username === 'eigner',
       JSON.stringify(wrong));
   }
 

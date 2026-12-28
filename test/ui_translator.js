@@ -17,7 +17,7 @@ async function run() {
   try { ({ JSDOM } = require('jsdom')); }
   catch { console.log('  … uebersprungen: jsdom fehlt (npm install)'); return; }
 
-  group('Der Sprachhelfer und die Ladung — 0.24.0');
+  group('Der Sprachhelfer und die Ladung');
   {
     /* `t.x` hiesse, dass eine lokale Variable `t` den Sprachhelfer verdeckt. */
     const HELPER_REACH = /(?<![A-Za-z0-9_$])(?<!(?<!\.)\.)t\.([A-Za-z_$][\w$]*)/g;
@@ -150,9 +150,9 @@ async function run() {
     const spApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const spSrv = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     check('api() liest seinen Rückfallsatz über t()',
-      /let m = t\('error\.serverStatus', \{ status: res\.status \}\);/.test(spApp)
+      /const statusText = \(status\) => proxyAnswer\(status\) \|\| t\('error\.serverStatus', \{ status \}\);/.test(spApp)
         && !/Der Server meldet einen Fehler/.test(spApp),
-      (spApp.match(/let m = [^\n]*/) || ['(nicht gefunden)'])[0]);
+      (spApp.match(/const statusText = [^\n]*/) || ['(nicht gefunden)'])[0]);
     check('Der Fehler-Handler übersetzt seine zwei Sätze',
       /t\(locale, 'server\.error'\)/.test(spSrv)
         && /t\(locale, 'server\.errorUnknown'\)/.test(spSrv)
@@ -219,7 +219,7 @@ async function run() {
 
 
   /* Die Sprachen sind die Dateien in public/languages/. */
-  group('Die Fremddatei und der Dateiname — 0.24.3');
+  group('Die Fremddatei und der Dateiname');
   {
     const ffCopy = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-fremd-'));
     for (const e of fs.readdirSync(__dirname, { withFileTypes: true })) {
@@ -299,13 +299,13 @@ async function run() {
     fs.rmSync(ffCopy, { recursive: true, force: true });
   }
 
-  group('Die Serverseite spricht aus der Datei — 0.24.0');
+  group('Die Serverseite spricht aus der Datei');
   {
     const sdDe = JSON.parse(fs.readFileSync(
       path.join(__dirname, 'public', 'languages', 'de.json'), 'utf8'));
     const sdAccount = await call('PUT', '/api/account', { oldPassword: 'falsch-falsch-falsch' });
     check('Eine Meldung aus auth.js kommt als error mit Satz und Status heraus',
-      sdAccount.status === 400 && sdAccount.content?.error === 'Das bisherige Passwort stimmt nicht.',
+      sdAccount.status === 403 && sdAccount.content?.error === 'Das bisherige Passwort stimmt nicht.',
       `Status ${sdAccount.status} · ${JSON.stringify(sdAccount.content)}`);
     const sdToken = await call('POST', '/api/token/check', { token: 'a'.repeat(64) });
     check('Und eine über eine Absagekonstante ebenso',

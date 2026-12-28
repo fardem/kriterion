@@ -1,15 +1,13 @@
-node_modules
-data
-.env
-.env.before-key-change-*
-*.log
-.git
-.DS_Store
+# Nur was hier wieder zugelassen ist, kommt ins Image.
+*
+!*.js
+!package.json
+!package-lock.json
+!public
+!keytool.sh
+!backuptool.sh
+!LICENSE
+!THIRD-PARTY.md
 testbench.js
 counterproof.js
-keytool.sh
-backuptool.sh
-Doku
-kriterion-backup
-kriterion-sicherung
-test
+**/.DS_Store

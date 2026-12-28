@@ -149,6 +149,19 @@ function readKey() {
   return hex.toLowerCase();
 }
 
+/* Tabellen, die eine aeltere Datenbank noch nicht hat, stehen leer in der TEMP-Datenbank der
+   Verbindung: die Abfragen gelten dann auch dort, die Datei bleibt unveraendert. */
+const LATER_TABLES = {
+  disk_files: 'id, name, size, chunk, attachment_id, previous_of, trash_id',
+  attachment_previous: 'attachment_id, size', attachment_folders: 'attachment_id, folder_id',
+  folders: 'id, name', trash: 'id'
+};
+function addLaterTables(db) {
+  const present = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(z => z.name));
+  for (const [name, columns] of Object.entries(LATER_TABLES))
+    if (!present.has(name)) db.exec(`CREATE TEMP TABLE ${name} (${columns})`);
+}
+
 function openLive(key, readonly) {
   if (!fs.existsSync(DB_FILE)) return { db: null, error: null };
   let db = null;
@@ -156,7 +169,7 @@ function openLive(key, readonly) {
     db = new Database(DB_FILE, { readonly, fileMustExist: true });
     db.pragma("cipher='sqlcipher'");
     db.pragma(`key="x'${key}'"`);
-    db.prepare('SELECT COUNT(*) AS n FROM sqlite_master').get();
+    addLaterTables(db);
     return { db, error: null };
   } catch (e) {
     if (db) try { db.close(); } catch {}
@@ -231,6 +244,7 @@ function inspect(folder, d, key) {
   const info = { list: backup.readList(folder, d.name), probe: null, schema: null };
   try { info.probe = backup.openBackup(path.join(folder, d.name), key); } catch { return info; }
   try { info.schema = schemaDifferences(info.probe); } catch {}
+  addLaterTables(info.probe);
   return info;
 }
 
@@ -539,11 +553,21 @@ function setAside() {
   return aside;
 }
 
+/* Setzt dieser Lauf einen abgebrochenen fort, hat jener das Backup davor angelegt. Ein juengeres
+   katalog.sqlite.vor-<Zeit> heisst: dort war die Datenbank unlesbar, das Backup ist aelter. */
+function earlierBackup(folder, files, chosen) {
+  const name = files.find(d => (backup.readList(folder, d.name) || {}).before === chosen)?.name;
+  const prefix = `${path.basename(DB_FILE)}.vor-`;
+  if (!name || fs.readdirSync(DATA_DIR).some(n => n.startsWith(prefix) && n.slice(prefix.length) >= nameTime(name))) return null;
+  return name;
+}
+
 function verifyResult(key, rows) {
   const db = new Database(DB_FILE, { readonly: true, fileMustExist: true });
   try {
     db.pragma("cipher='sqlcipher'");
     db.pragma(`key="x'${key}'"`);
+    addLaterTables(db);
     const quick = String(db.pragma('quick_check', { simple: true }));
     const absent = new Set(rows.filter(z => z.absent).map(z => z.name));
     const missing = [];
@@ -587,8 +611,8 @@ async function commandRestore(selection, options) {
     if (verdict.problems.length) throw new Refusal('Nicht zurückgespielt. Nichts geändert.');
     if (!options.yes) {
       const answer = (await ask('\nZurückspielen? Was seit dem Backup geschah, fehlt danach im laufenden Stand. [ja/nein] '))
-        .trim().toLowerCase();
-      if (answer !== 'ja') { out('Abgebrochen, nichts geändert.'); return; }
+        .trim();
+      if (!/^(ja|yes|evet)$/i.test(answer)) { out('Abgebrochen, nichts geändert.'); return; }
     }
     step = 3;
     if (!verdict.same && ctx.live.db) {
@@ -602,7 +626,7 @@ async function commandRestore(selection, options) {
       if (written.error)
         throw new Refusal(`Das Backup davor ist nicht entstanden: ${text(written.error, written.values)} Nichts geändert.`);
       before = written.name;
-    } else before = (ctx.files.find(d => (backup.readList(folder, d.name) || {}).before === chosen.d.name) || {}).name || null;
+    } else if (verdict.same) before = earlierBackup(folder, ctx.files, chosen.d.name);
     benchStop(3);
     step = 4;
     if (!verdict.same) {

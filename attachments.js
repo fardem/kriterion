@@ -85,7 +85,7 @@ function previewKind(filename) {
 function dispositionHeader(filename, inline) {
   const raw = String(filename || 'datei').replace(/[\r\n]/g, ' ');
   const plain = raw.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const encoded = encodeURIComponent(raw).replace(/['()*]/g, c =>
+  const encoded = encodeURIComponent(raw.toWellFormed()).replace(/['()*]/g, c =>
     '%' + c.charCodeAt(0).toString(16).toUpperCase());
   return `${inline ? 'inline' : 'attachment'}; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }
@@ -173,9 +173,10 @@ function typeFromBytes(buf) {
     if (ISO_BRANDS_MP4.has(brand)) return 'video/mp4';
     // Die QuickTime-Marke endet auf zwei Leerzeichen.
     if (brand === 'qt  ') return 'video/quicktime';
-    const end = Math.min(b.readUInt32BE(0), b.length, FTYP_MAX);
-    for (let at = 16; at + 4 <= end; at += 4)
-      if (ISO_BRANDS_MP4.has(b.slice(at, at + 4).toString('latin1'))) return 'video/mp4';
+    const end = Math.min(b.readUInt32BE(0), b.length, FTYP_MAX), others = [];
+    for (let at = 16; at + 4 <= end; at += 4) others.push(b.slice(at, at + 4).toString('latin1'));
+    if (others.includes('avif')) return 'image/avif';
+    if (others.some(x => ISO_BRANDS_MP4.has(x))) return 'video/mp4';
   }
   // WebM ist Matroska und beginnt mit dem EBML-Kopf.
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'video/webm';
@@ -239,8 +240,21 @@ function rangeOut(header, size) {
 
 const PREVIEW_CHARS = 200 * 1024;   // textPreview: Bytes, docxPreview: Zeichen
 
+// Steuerzeichen, die in keiner Textdatei stehen; Tabulator, Zeilenende und Escape sind erlaubt.
+const isBinary = (buf) => buf.some(b => b < 9 || (b > 13 && b < 32 && b !== 27));
+
+/* UTF-16 an seiner Kennung, sonst UTF-8, sonst Windows-1252; Binaeres bleibt UTF-8 mit Ersatzzeichen.
+   `cut`: `buf` endet vor dem Ende der Datei, vielleicht mitten in einem Zeichen. */
+function decodeText(buf, cut) {
+  const mark = buf.length > 1 ? buf.readUInt16BE(0) : 0;
+  if (mark === 0xfffe || mark === 0xfeff)
+    return new TextDecoder(mark === 0xfffe ? 'utf-16le' : 'utf-16be').decode(buf, { stream: cut });
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf, { stream: cut }); }
+  catch { return isBinary(buf) ? buf.toString('utf8') : new TextDecoder('windows-1252').decode(buf); }
+}
+
 function textPreview(buf) {
-  const raw = buf.slice(0, PREVIEW_CHARS).toString('utf8');
+  const raw = decodeText(buf.subarray(0, PREVIEW_CHARS), buf.length > PREVIEW_CHARS);
   const text = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   return { text, shortened: buf.length > PREVIEW_CHARS };
 }
@@ -254,7 +268,8 @@ const xmlText = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>
 // Die Schrift installiert das Dockerfile; ohne sie zeichnet sharp Kaesten.
 function textTileSvg(buf) {
   const { lines, chars, size, font, step } = TEXT_TILE;
-  const rows = buf.subarray(0, TEXT_TILE.bytes).toString('utf8').split(/\r\n|\r|\n/).slice(0, lines)
+  // Der Aufrufer liest oft nur den Anfang der Datei; ein voller Kopf kann abgeschnitten sein.
+  const rows = decodeText(buf.subarray(0, TEXT_TILE.bytes), buf.length >= TEXT_TILE.bytes).split(/\r\n|\r|\n/).slice(0, lines)
     .map(l => [...l.replace(/\t/g, '    ').replace(XML_UNFIT, '')].slice(0, chars).join(''));
   const spans = rows.map((l, i) =>
     `<tspan x="${font}" y="${font + 16 + i * step}">${xmlText(l)}</tspan>`).join('');

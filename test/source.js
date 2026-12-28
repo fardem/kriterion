@@ -50,10 +50,10 @@ async function run() {
     fAuth.EVENTS.includes('backup.delete'), fAuth.EVENTS.join(' '));
   check('Und der zweiundzwanzigste heisst backup.fetch',
     fAuth.EVENTS.includes('backup.fetch'), fAuth.EVENTS.join(' '));
-  check('Und die beiden aus 0.9.1 heissen anfrage.frei und anfrage.ab',
+  check('Und die beiden der Registrierung heissen anfrage.frei und anfrage.ab',
     fAuth.EVENTS.includes('request.approve') && fAuth.EVENTS.includes('request.reject'),
     fAuth.EVENTS.join(' '));
-  check('Und die drei aus 0.10.0 heissen zweifaktor.an, .aus und .wieder',
+  check('Und die drei des zweiten Faktors heissen zweifaktor.an, .aus und .wieder',
     ['twofactor.on', 'twofactor.off', 'twofactor.reset']
       .every(v => fAuth.EVENTS.includes(v)),
     fAuth.EVENTS.join(' '));
@@ -441,7 +441,7 @@ async function run() {
       .filter(Boolean).map(nr => nr.replace(/\.$/, '').replace(/\./g, '')))];
   const fMigrations = [...new Set([...(fDbSource.match(/function (migration\w+)\s*\(/g) || [])
     .map(m => (m.match(/function (migration\w+)/) || [])[1])])];
-  check('Es gibt keine Migrationsfunktion mehr — 0.33.0',
+  check('Es gibt keine Migrationsfunktion mehr',
     fMigrations.length === 0, fMigrations.join(' · ') || 'keine');
   check('Und keine Marke „ENTFAELLT MIT 1.0", hinter der nichts mehr liegt',
     fMarkNumbers.length === 0, fMarkNumbers.join(' · ') || 'keine');
@@ -623,7 +623,7 @@ async function run() {
     PROT_FILES.length === 13 && PROT_FILES.every(n => fs.existsSync(path.join(__dirname, n))),
     JSON.stringify(PROT_FILES.filter(n => !fs.existsSync(path.join(__dirname, n)))));
   // Das eine Vorkommen meint das Containerprotokoll nach einem gescheiterten Backup.
-  check('Das alleinstehende Wort steht in genau einer ausgelieferten Zeile — 0.22.0',
+  check('Das alleinstehende Wort steht in genau einer ausgelieferten Zeile',
     fProt.reduce((n, [, k]) => n + k, 0) === 1, fProt.map(([d, n]) => `${d} (${n}x)`).join(' · '));
   check('Und sie meint den Containerlog, in der Sprachdatei',
     equal(fProt.map(([d]) => d), ['public/languages/de.json']), JSON.stringify(fProt));
@@ -754,11 +754,9 @@ async function run() {
     return fs.existsSync(p)
       ? languageHit(onlyComments(fs.readFileSync(p, 'utf8')), n) : [];
   });
-  const languageDocsFiles = (fs.existsSync(path.join(__dirname, 'Doku'))
-    ? fs.readdirSync(path.join(__dirname, 'Doku')).filter(n => n.endsWith('.md')) : [])
-    // Auftrag_*.md nennt die Woerter der Liste als Beispiele.
-    .filter(n => !/^Auftrag_/.test(n))
+  const languageDocsFiles = fs.readdirSync(path.join(__dirname, 'Doku')).filter(n => n.endsWith('.md'))
     .map(n => path.join('Doku', n))
+    // CLAUDE.md fehlt: es nennt die Woerter der Liste als Beispiele.
     .concat(['README.md', 'README-de.md', 'README-tr.md', 'CHANGELOG.md', 'manual.md', 'manual-de.md', 'manual-tr.md']);
   const languageDocs = languageDocsFiles.flatMap(n => {
     const p = path.join(__dirname, n);
@@ -777,19 +775,10 @@ async function run() {
       .split('\n').filter(z => z.trim()).length, 0);
   check('Und aus ihnen bleiben mehr als tausend Kommentarzeilen uebrig',
     languageCommentRows > 1000, `${languageCommentRows} Zeilen`);
-  /* Der oeffentliche Stand hat kein Doku/, und diese Datei laeuft in beiden
-     Repositories. */
-  check('Die drei Dokumente im Wurzelverzeichnis sind dabei, und jede Doku-Datei daneben',
-    languageDocsFiles.length >= 3
-    && (!fs.existsSync(path.join(__dirname, 'Doku'))
-        || languageDocsFiles.filter(n => n.startsWith('Doku')).length
-           === fs.readdirSync(path.join(__dirname, 'Doku'))
-                .filter(n => n.endsWith('.md') && !/^Auftrag_/.test(n)).length),
-    `${languageDocsFiles.length} Dokumente`);
-  check('Darunter namentlich README und Anleitung in drei Sprachen und CHANGELOG.md',
-    ['README.md', 'README-de.md', 'README-tr.md', 'CHANGELOG.md', 'manual.md', 'manual-de.md', 'manual-tr.md']
+  check('Gelesen werden README und Anleitung in drei Sprachen, CHANGELOG.md und beide Dokumente unter Doku/',
+    ['Doku/Entwicklung.md', 'Doku/Entscheidungen.md', 'README.md', 'README-de.md', 'README-tr.md', 'CHANGELOG.md', 'manual.md', 'manual-de.md', 'manual-tr.md']
       .every(n => languageDocsFiles.includes(n)),
-    languageDocsFiles.filter(n => !n.startsWith('Doku')).join(' '));
+    languageDocsFiles.join(' '));
   check('Die Kommentare des Quelltextes benutzen die heutigen Fachwoerter',
     languageSource.length === 0, languageSource.slice(0, 12).join(' · '));
   check('Die Dokumente ebenso',
@@ -843,7 +832,7 @@ async function run() {
     ? fs.readFileSync(path.join(__dirname, n), 'utf8') : ''));
   const guideRaw = guideTexts.join('\n');
   const handbookRaw = guideTexts[GUIDES.indexOf('manual-de.md')];
-  const readmeNumbers = guideRaw.match(/\b0\.\d+\.\d+\b/g) || [];
+  const readmeNumbers = guideRaw.replace(/fardem\/kriterion:0\.\d+\.\d+|127\.0\.0\.1/g, '').match(/\b0\.\d+\.\d+\b/g) || [];
   // Ueber leeren Dateien waere die Verneinung darunter immer wahr.
   check('Der Waechter liest alle sechs Dateien wirklich',
     guideTexts.every(x => x.length > 10000), guideTexts.map(x => x.length).join(' / ') + ' Zeichen');
@@ -897,15 +886,15 @@ async function run() {
       identifiers.size > 2000 && SHIPPED.length === 19, `${identifiers.size} Bezeichner aus ${SHIPPED.length} Dateien`);
 
     // Englische Namen, die das Woerterbuch als deutsch kennt.
-    const FALSE_FRIENDS = ['MAILTEST_KEY', 'cleanNote', 'liesIn', 'note', 'noteFailure', 'noteSuccess'];
+    const FALSE_FRIENDS = ['MAILTEST_KEY', 'altKey', 'cleanNote', 'liesIn', 'note', 'noteFailure', 'noteSuccess'];
     const NAMED = [...FALSE_FRIENDS].sort();
     const germanNames = [...identifiers].filter(isGerman).sort();
     check('Namensprobe: kein deutscher Bezeichner ausser den benannten',
       equal(germanNames, NAMED),
       `zu viel: ${germanNames.filter(n => !NAMED.includes(n)).join(' ') || '—'} · fehlt: ${NAMED.filter(n => !germanNames.includes(n)).join(' ') || '—'}`);
     // Feste Zahl: sonst macht ein neuer Name in FALSE_FRIENDS die Probe gruen.
-    check('Und es sind genau sechs — die falschen Freunde und sonst nichts',
-      germanNames.length === 6 && FALSE_FRIENDS.length === 6,
+    check('Und es sind genau sieben — die falschen Freunde und sonst nichts',
+      germanNames.length === 7 && FALSE_FRIENDS.length === 7,
       `${germanNames.length} deutsch, ${FALSE_FRIENDS.length} falsche Freunde`);
     const OLD_STORED_NAMES = ['absender', 'anbieter', 'benutzer', 'marke', 'passwort', 'vorlage'];
     const oldElsewhere = [];
@@ -994,8 +983,8 @@ async function run() {
     /* Sonst bliebe die Gestaltprobe gruen, wenn die Zeile mit `.id = '…'`
        fehlte: `f-cat-none` steht nur dort. */
     const setIds = [...appSource.matchAll(/\.id = ['"]([\w-]+)['"]/g)].map(m => '#' + m[1]);
-    check('Und die vierzehn id, die das Skript selbst setzt, stehen alle in der Gestaltliste',
-      setIds.length === 14 && setIds.every(n => shapes.has(n)),
+    check('Und die sechzehn id, die das Skript selbst setzt, stehen alle in der Gestaltliste',
+      setIds.length === 16 && setIds.every(n => shapes.has(n)),
       setIds.filter(n => !shapes.has(n)).join(' ') || `${setIds.length} gesetzte id`);
 
     /* ---- Kuerzeprobe ---- */
@@ -1020,10 +1009,10 @@ async function run() {
     const overTheBar = languageKeys.filter(k => nameWords(k).length > 3
       || k.split('.').pop().length > 24).sort();
     const NAMED_EXCEPTIONS = DICTIONARY.exceptions.map(e => e.name).sort();
-    check('Und ueber der Latte stehen nur die vier begruendeten',
+    check('Und ueber der Latte stehen nur die drei begruendeten',
       equal(overTheBar, NAMED_EXCEPTIONS), overTheBar.join(' '));
-    check('Und jede der vier traegt ihren Satz im Woerterbuch',
-      DICTIONARY.exceptions.length === 4 &&
+    check('Und jede der drei traegt ihren Satz im Woerterbuch',
+      DICTIONARY.exceptions.length === 3 &&
       DICTIONARY.exceptions.every(e => typeof e.reason === 'string' && e.reason.length > 40),
       DICTIONARY.exceptions.map(e => `${e.name}: ${e.reason.length}`).join(' · '));
     const longestKey = languageKeys.map(k => k.split('.').pop())
@@ -1039,21 +1028,21 @@ async function run() {
         if (part.kind === CODE)
           for (const m of part.value.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*/g)) benchNames.add(m[0]);
     check('Der Waechter sieht wirklich den ganzen Pruefstand',
-      benchNames.size > 2000 && BENCH.length === 48,
+      benchNames.size > 2000 && BENCH.length === 58,
       `${benchNames.size} Bezeichner aus ${BENCH.length} Dateien`);
 
     /* Keine Benennungen, sondern Gegenstaende von Pruefungen: abgelegte
        Woerter, alte Feldnamen, Funktionen, deren Fehlen geprueft wird, und
        Werte im gestellten Bestand. */
-    const BENCH_NAMED = ['Abbild', 'Faden', 'Haptik', 'PORT_VERSATZ', 'absender', 'anbieter',
+    const BENCH_NAMED = ['Abbild', 'Faden', 'Haptik', 'PORT_VERSATZ', 'absender', 'altKey', 'anbieter',
       'ausschnitt', 'benutzer', 'fokus', 'marke', 'passwort', 'standbild_base64', 'vorlage'];
     const benchGerman = [...benchNames].filter(isGerman).sort();
     check('Namensprobe des Pruefstands: kein deutscher Bezeichner ausser den benannten',
       equal(benchGerman, BENCH_NAMED),
       `zu viel: ${benchGerman.filter(n => !BENCH_NAMED.includes(n)).join(' ') || '—'} · ` +
       `fehlt: ${BENCH_NAMED.filter(n => !benchGerman.includes(n)).join(' ') || '—'}`);
-    check('Und es sind genau dreizehn — 131 waren es vor 0.34.1',
-      benchGerman.length === 13 && BENCH_NAMED.length === 13,
+    check('Und es sind genau vierzehn',
+      benchGerman.length === 14 && BENCH_NAMED.length === 14,
       `${benchGerman.length} deutsch, ${BENCH_NAMED.length} benannt`);
     check('Und jeder benannte steht wirklich im Code — keine Karteileiche',
       BENCH_NAMED.every(n => benchNames.has(n)),
@@ -1067,7 +1056,7 @@ async function run() {
       'der Leser trennt die beiden Sprachen nicht');
   }
 
-  group('Kein Stolpersteinverweis mehr — 0.34.3');
+  group('Kein Stolpersteinverweis mehr');
   {
     const SHIPPED = ['server.js', 'auth.js', 'db.js', 'mail.js', 'keys.js', 'attachments.js',
       'images.js', 'batchrun.js', 'log.js', 'usertool.js', 'twofactor.js', 'keytool.js',
@@ -1077,8 +1066,8 @@ async function run() {
     const readShipped = (f) => fs.readFileSync(path.join(__dirname, ...f.split('/')), 'utf8');
     const stWord = 'Stolper' + 'stein';
     const stAll = [...BENCH, ...SHIPPED];
-    check('Der Waechter sieht alle achtundsechzig Dateien',
-      stAll.length === 68, `${stAll.length} Dateien`);
+    check('Der Waechter sieht alle achtundsiebzig Dateien',
+      stAll.length === 78, `${stAll.length} Dateien`);
     /* Die SQL-Kommentare im SCHEMA von schema.js stehen in einem Template-String,
        den segment() als Text liefert; hier zaehlen sie als Kommentar. */
     const stSqlRow = /^\s*--/;
@@ -1097,7 +1086,7 @@ async function run() {
     /* Ein Leser, der nichts findet, macht jede Verneinung darauf wahr. */
     check('Und er liest wirklich Kommentarzeilen',
       stRows > 5000, `${stRows} Zeilen`);
-    check('Kein Kommentar nennt mehr einen Stolperstein — 1061 waren es vor 0.34.1',
+    check('Kein Kommentar nennt einen Stolperstein',
       stHits.length === 0, stHits.slice(0, 8).join(' · '));
     // Sonst bliebe die Pruefung gruen, wenn sie eine der beiden Quellen nicht liest.
     check('Und er liest das Stilblatt und die SQL-Kommentare des Schemas',
@@ -1112,13 +1101,12 @@ async function run() {
     check('Der Leser wuerde einen Verweis melden',
       new RegExp(stWord, 'i').test(`/* Wie in 0.19.1 (${stWord} 81). */`),
       'der Leser sieht den gestellten Text nicht');
-    /* Herkunft der 3: eine Meldung des Treibers in counterproof.js und zwei
-       Rueckbauten, die den Namen ihrer Gruppe nennen. */
+    // Herkunft der 2: zwei Rueckbauten in counterproof.js nennen den Namen ihrer Gruppe.
     const stText = segment(readShipped('counterproof.js'), 'counterproof.js')
       .filter(q => q.kind !== COMMENT)
       .reduce((n, q) => n + (q.value.match(new RegExp(stWord, 'gi')) || []).length, 0);
-    check('Ausserhalb der Kommentare steht das Wort noch genau dreimal',
-      stText === 3, `${stText} Vorkommen in counterproof.js`);
+    check('Ausserhalb der Kommentare steht das Wort noch genau zweimal',
+      stText === 2, `${stText} Vorkommen in counterproof.js`);
   }
 
   group('Keine Versionsnummer als Herkunft');
@@ -1139,13 +1127,16 @@ async function run() {
       'public/languages/en.json': 0, 'public/languages/tr.json': 0,
       'public/favicon.svg': 0,
       // Im Dockerfile die Version von ffmpeg.
-      'log.js': 0, 'Dockerfile': 1, 'docker-compose.example.yml': 0, 'videoproxy.js': 0,
-      'LICENSE': 0, 'schema.js': 0, 'backup.js': 0, 'backuptool.js': 0
+      'log.js': 0, 'Dockerfile': 1, 'videoproxy.js': 0,
+      // Das Image auf Docker Hub; ffmpeg und die Adresse seines Quelltexts.
+      'docker-compose.example.yml': 1, 'THIRD-PARTY.md': 2, 'DOCKERHUB.md': 0,
+      'LICENSE': 0, 'schema.js': 0, 'backup.js': 0, 'backuptool.js': 0,
+      'docserver.js': 0, 'keytool.sh': 0, 'backuptool.sh': 0
     };
-    const VN_TOTAL = 4;
+    const VN_TOTAL = 7;
     const vnFiles = Object.keys(VN_CEILING);
-    check('Der Waechter sieht alle achtundzwanzig Dateien, und jede liegt da',
-      vnFiles.length === 28
+    check('Der Waechter sieht alle dreiunddreissig Dateien, und jede liegt da',
+      vnFiles.length === 33
       && vnFiles.every(f => fs.existsSync(path.join(__dirname, ...f.split('/')))),
       vnFiles.filter(f => !fs.existsSync(path.join(__dirname, ...f.split('/')))).join(' ') || `${vnFiles.length} Dateien`);
     const vnCount = {};
@@ -1158,8 +1149,8 @@ async function run() {
       vnOver.length === 0,
       vnOver.map(f => `${f}: ${vnCount[f]} statt ${VN_CEILING[f]}`).join(' · ') || 'alle darunter');
     const vnZero = vnFiles.filter(f => VN_CEILING[f] === 0);
-    check('Fuenfundzwanzig Dateien tragen keine einzige Versionsnummer',
-      vnZero.length === 25 && vnZero.every(f => vnCount[f] === 0),
+    check('Achtundzwanzig Dateien tragen keine einzige Versionsnummer',
+      vnZero.length === 28 && vnZero.every(f => vnCount[f] === 0),
       vnZero.filter(f => vnCount[f] !== 0).map(f => `${f}: ${vnCount[f]}`).join(' · ') || `${vnZero.length} auf null`);
     const vnNow = vnFiles.reduce((n, f) => n + vnCount[f], 0);
     check(`Und zusammen sind es ${VN_TOTAL} -- die Zahl steht hier und nicht in einem Papier`,
@@ -1174,7 +1165,7 @@ async function run() {
       'der Leser sieht in einer IP eine Version');
   }
 
-  group('Zugeklappt heisst: die ersten Zeilen — 0.24.1');
+  group('Zugeklappt heisst: die ersten Zeilen');
   {
     const zzApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const zzLimit = (zzApp.match(/function limitLinks\(\)[\s\S]*?\n  \}/) || [''])[0];
@@ -1274,7 +1265,7 @@ async function run() {
   }
 
   // Der Start schreibt keine Vorgabesprache; ohne Einstellung gilt Englisch.
-  group('Die Vorgabesprache — 0.24.3, umgedreht');
+  group('Die Vorgabesprache');
   {
     const bdSetting = (dir, key) => {
       const d = open(path.join(dir, 'katalog.sqlite'));
@@ -1320,7 +1311,7 @@ async function run() {
     fs.rmSync(bdFresh, { recursive: true, force: true });
   }
 
-  group('Der Stempel der Datenbank — 0.33.0');
+  group('Der Stempel der Datenbank');
   {
     const stVersion = require('./package.json').version;
     const stDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kriterion-stempel-'));
@@ -1398,10 +1389,10 @@ async function run() {
     // Beide Schreibstellen und die Abweisung rechnen mit EXCHANGE_FORMAT.
     check('Die Formatnummer steht genau einmal als Zahl im Quelltext',
       (stServer.match(/EXCHANGE_FORMAT = \d+/g) || []).length === 1 &&
-      /const EXCHANGE_FORMAT = 23;/.test(stServer),
+      /const EXCHANGE_FORMAT = 24;/.test(stServer),
       (stServer.match(/EXCHANGE_FORMAT = \d+/g) || []).join(' · '));
     check('Und die aelteste gelesene daneben, unter ihr',
-      /const EXCHANGE_FORMAT_MIN = 14;/.test(stServer) && 14 < 23,
+      /const EXCHANGE_FORMAT_MIN = 14;/.test(stServer) && 14 < 24,
       (stServer.match(/EXCHANGE_FORMAT_MIN = \d+/g) || []).join(' · '));
     // Die Formatnummer steht nur im Server, damit keine zweite Angabe veraltet.
     check('Das Handbuch nennt keine Formatnummer',
@@ -1411,7 +1402,7 @@ async function run() {
 
   /* Bildschirmtexte aus public/app.js, de.json und den Serverdateien gegen
      SCREEN_BAN aus test/dom.js. */
-  group('Der Bildschirmtext-Waechter — 0.22.0');
+  group('Der Bildschirmtext-Waechter');
   {
     /* Erst der Leser: haelt er Kommentare fuer Text, meldet er Falsches, haelt
        er Text fuer Code, meldet er nichts. */
@@ -1521,7 +1512,7 @@ async function run() {
 
   /* errorText() zeigt ohne Schluessel „Unbekannter Fehler"; der echte Fehler
      muss dann ins Protokoll. */
-  group('Ein gefangener Fehler bleibt nicht stumm — 0.35.0');
+  group('Ein gefangener Fehler bleibt nicht stumm');
   {
     const efSource = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     const efBody = (efSource.match(/const errorText = \(req, e\) => \{[\s\S]*?\n\};/) || [''])[0];
@@ -1543,7 +1534,7 @@ async function run() {
   /* Liest der Server einen Parameter unter anderem Namen, ist er dort
      undefined; der Mock in test/dom.js merkt das nicht, wenn er den Namen des
      Browsers liest. */
-  group('Jeder Abfrageparameter des Browsers hat einen Leser — 0.35.0');
+  group('Jeder Abfrageparameter des Browsers hat einen Leser');
   {
     const qpApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
     const qpServer = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
@@ -1594,7 +1585,7 @@ async function run() {
       (qpDom.match(/.*\[\?&\]grou?p?p?e?=.*/) || ['(nicht gefunden)'])[0].trim());
   }
 
-  group('Jede Route hat einen Rufer — 0.35.2');
+  group('Jede Route hat einen Rufer');
   {
     const rrRead = (f) => fs.readFileSync(path.join(__dirname, ...f.split('/')), 'utf8');
     const rrServer = rrRead('server.js');
@@ -1637,20 +1628,21 @@ async function run() {
       'der Waechter sieht eine gestellte Route nicht');
   }
 
-  // Der oeffentliche Stand hat kein Doku/; ein Pfad darunter zeigt dort auf nichts.
-  group('Kein Verweis auf Doku/ geht mit hinaus — 0.35.2');
+  // Doku/ steht nicht im Image; ein Pfad darunter zeigt dort auf nichts.
+  group('Kein Verweis auf Doku/ in ausgelieferten Dateien');
   {
     // Der Pruefstand fehlt hier, weil er den Ordner nennen muss.
     const dvFiles = [
       'server.js', 'auth.js', 'db.js', 'mail.js', 'keys.js', 'attachments.js',
       'images.js', 'batchrun.js', 'log.js', 'usertool.js', 'twofactor.js',
       'keytool.js', 'schema.js', 'backup.js', 'backuptool.js', 'videoproxy.js', 'public/app.js', 'public/theme.js',
+      'docserver.js', 'keytool.sh', 'backuptool.sh',
       'public/index.html', 'public/style.css', 'public/favicon.svg',
-      '.env.example', 'docker-compose.example.yml', 'Dockerfile',
+      '.env.example', 'docker-compose.example.yml', 'Dockerfile', 'DOCKERHUB.md', 'THIRD-PARTY.md',
       'README.md', 'README-de.md', 'README-tr.md', 'manual.md', 'manual-de.md', 'manual-tr.md',
       'CHANGELOG.md', 'package.json', 'LICENSE'];
-    check('Der Waechter sieht alle dreiunddreissig Dateien, und jede liegt da',
-      dvFiles.length === 33
+    check('Der Waechter sieht alle achtunddreissig Dateien, und jede liegt da',
+      dvFiles.length === 38
       && dvFiles.every(f => fs.existsSync(path.join(__dirname, ...f.split('/')))),
       dvFiles.filter(f => !fs.existsSync(path.join(__dirname, ...f.split('/')))).join(' ')
       || `${dvFiles.length} Dateien`);
@@ -1671,17 +1663,18 @@ async function run() {
 
   /* Gelesen wird der rohe Text: segment() liefert die SQL-Kommentare im
      SCHEMA-String von schema.js als Text. */
-  group('Kein Papierverweis geht mit hinaus');
+  group('Kein Papierverweis in ausgelieferten Dateien');
   {
     // CHANGELOG.md fehlt, weil es die Dokumente nennen darf, die es fortschreibt.
     const pvFiles = [
       'server.js', 'auth.js', 'db.js', 'mail.js', 'keys.js', 'attachments.js',
       'images.js', 'batchrun.js', 'log.js', 'usertool.js', 'twofactor.js',
       'keytool.js', 'schema.js', 'backup.js', 'backuptool.js', 'videoproxy.js', 'public/app.js', 'public/theme.js',
+      'docserver.js', 'keytool.sh', 'backuptool.sh',
       'public/style.css', 'public/index.html',
       'public/languages/de.json', 'public/languages/en.json',
       'public/languages/tr.json',
-      '.env.example', 'docker-compose.example.yml', 'Dockerfile',
+      '.env.example', 'docker-compose.example.yml', 'Dockerfile', 'DOCKERHUB.md', 'THIRD-PARTY.md',
       'README.md', 'README-de.md', 'README-tr.md', 'manual.md', 'manual-de.md', 'manual-tr.md', 'LICENSE'];
     /* Befund, Auftrag und Konzept zaehlen nur mit Nummer, die Namen einzelner
        Dokumente auch ohne. */
@@ -1704,8 +1697,8 @@ async function run() {
       ['BA <Zahl>', /\bBA\s+\d/g],
       ['(F<Zahl>)', /\(F\d+[a-z]?\)/g],
       ['Punkt <Zahl>', /\bPunkt\s+\d/g]];
-    check('Der Waechter sieht alle dreiunddreissig Dateien, und jede liegt da',
-      pvFiles.length === 33
+    check('Der Waechter sieht alle achtunddreissig Dateien, und jede liegt da',
+      pvFiles.length === 38
       && pvFiles.every(f => fs.existsSync(path.join(__dirname, ...f.split('/')))),
       pvFiles.filter(f => !fs.existsSync(path.join(__dirname, ...f.split('/')))).join(' ')
       || `${pvFiles.length} Dateien`);
@@ -1738,7 +1731,6 @@ async function run() {
       'der Waechter faerbt sich am blossen Wort');
   }
 
-  // Der Pruefstand wird mit veroeffentlicht, ein Auftrag nicht.
   group('Auch der Pruefstand nennt keinen Auftrag');
   {
     const paBench = [...benchFiles(), 'counterproof.js'];
@@ -1772,12 +1764,12 @@ async function run() {
 
   /* Den Grund liest der Admin, der den Versand ausloest; uebersetzt wird er
      in dessen Sprache, nicht in der des Empfaengers. */
-  group('Der Grund eines Versands reist als Schluessel — 0.35.2');
+  group('Der Grund eines Versands reist als Schluessel');
   {
     const vgMail = fs.readFileSync(path.join(__dirname, 'mail.js'), 'utf8');
     const vgServer = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     check('send() bekommt keine Sprache mehr',
-      /async function send\(raw, to, subject, text\)/.test(vgMail),
+      /async function send\(raw, to, subject, text, senderName\)/.test(vgMail),
       (vgMail.match(/async function send\([^)]*\)/) || ['(nicht gefunden)'])[0]);
     check('Und shortReason() ebenso wenig',
       /function shortReason\(e\)/.test(vgMail),
@@ -1815,7 +1807,7 @@ async function run() {
   }
 
   // tools/comments.js zaehlt nur JavaScript; das Stilblatt prueft diese Gruppe.
-  group('Das Stilblatt traegt weniger Kommentar als vorher — 0.35.0');
+  group('Das Stilblatt traegt weniger Kommentar als vorher');
   {
     const ssRaw = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
     const ssBlocks = ssRaw.match(/\/\*[\s\S]*?\*\//g) || [];
@@ -1841,8 +1833,8 @@ async function run() {
       }
       if (has) ssCode++;
     }
-    check('Und es stehen genau 2271 Regelzeilen da',
-      ssCode === 2271, `${ssCode} Zeilen`);
+    check('Und es stehen genau 2303 Regelzeilen da',
+      ssCode === 2303, `${ssCode} Zeilen`);
     // Laenger als drei Zeilen darf nur eine Tabelle gemessener Werte sein.
     const ssLines = ssBlocks.map(b => b.split('\n').length);
     const ssOver = ssLines.filter(n => n > 3).length;
@@ -1853,7 +1845,7 @@ async function run() {
       ssLongest <= 15, `der laengste misst ${ssLongest} Zeilen`);
   }
 
-  group('Die Zahl der eigenen Suchplaetze steht an einer Stelle — 0.35.0');
+  group('Die Zahl der eigenen Suchplaetze steht an einer Stelle');
   {
     const osServer = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     const osApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
@@ -1880,7 +1872,7 @@ async function run() {
 
   /* multer bricht bei mehr als PHOTO_COUNT Bildern die ganze Anfrage ab; der
      Browser schickt deshalb in Buendeln. */
-  group('Die Fotogrenzen haben Namen — 0.35.2');
+  group('Die Fotogrenzen haben Namen');
   {
     const fgServer = fs.readFileSync(path.join(__dirname, 'server.js'), 'utf8');
     const fgApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
@@ -1915,8 +1907,8 @@ async function run() {
       && /'server\.uploadSize'/.test(fgServer),
       'beide Codes');
     check('Und der Browser schickt in Buendeln von PHOTO_COUNT',
-      /for \(let at = 0; at < images\.length; at \+= PHOTO_COUNT\)/.test(fgApp),
-      (fgApp.match(/.*at \+= PHOTO_COUNT.*/) || ['(keine Schleife)'])[0].trim());
+      /for \(const bundle of photoBundles\(images\)\)/.test(fgApp) && /last\.length < PHOTO_COUNT &&/.test(fgApp),
+      (fgApp.match(/.*last\.length.*/) || ['(keine Grenze)'])[0].trim());
     check('Und er sagt vorher ab, was ueber der Grenze je Foto liegt',
       /overLimit\(images, 'photo'\)/.test(fgApp),
       (fgApp.match(/.*overLimit\(images, 'photo'\).*/) || ['(keine Pruefung)'])[0].trim());
@@ -1929,7 +1921,7 @@ async function run() {
 
   /* `docker compose logs -t` stempelt nur auf Anfrage und in UTC; log.js
      stempelt jede Zeile selbst. */
-  group('Das Containerprotokoll traegt seine Zeit — 0.35.2');
+  group('Das Containerprotokoll traegt seine Zeit');
   {
     const zpFiles = ['server.js', 'db.js', 'auth.js', 'keys.js',
                      'batchrun.js', 'images.js', 'backup.js'];
@@ -1969,8 +1961,8 @@ async function run() {
     // Feste Zahl: auf einer leeren Menge waere die Pruefung darueber immer gruen.
     const zpCount = zpFiles.reduce((n, f) =>
       n + (zpRead(f).match(/\blog(?:Line|Warn|Fail)\(/g) || []).length, 0);
-    check('Und es sind 90 Protokollzeilen in den sieben Dateien',
-      zpCount === 90, `${zpCount} Zeilen`);
+    check('Und es sind 100 Protokollzeilen in den sieben Dateien',
+      zpCount === 100, `${zpCount} Zeilen`);
     // Ohne TZ laeuft der Container auf UTC, und der Versatz waere immer +00:00.
     const zpCompose = fs.readFileSync(
       path.join(__dirname, 'docker-compose.example.yml'), 'utf8');
@@ -1986,7 +1978,7 @@ async function run() {
 
   /* Die Gegenrichtung, jeder t()-Aufruf hat einen Schluessel, prueft die
      Gruppe „Der Sprachwaechter". */
-  group('Jeder Schluessel der Sprachdatei hat einen Leser — 0.35.0');
+  group('Jeder Schluessel der Sprachdatei hat einen Leser');
   {
     const lkRead = (name) => fs.readFileSync(path.join(__dirname, ...name.split('/')), 'utf8');
     // Dieselbe Liste wie in tools/comments.js, ohne public/theme.js, mit public/index.html.
@@ -2231,7 +2223,7 @@ async function run() {
   const hAll = assignments(hSource);
   // Feste Zahl: ueber null Zuweisungen waere die Pruefung immer gruen.
   check('Der Waechter sieht alle Zuweisungen an innerHTML',
-    hAll.length === 209, `${hAll.length} Zuweisungen`);
+    hAll.length === 204, `${hAll.length} Zuweisungen`);
   const hNaked = [];
   const hUsed = new Set();
   for (const one of hAll)
@@ -2305,9 +2297,9 @@ async function run() {
     (/\bdata\b/.test(x) || /SELECT (\w+\.)?\* FROM (attachments|attachment_previous)\b/.test(x)))
     .map(x => x.slice(0, 120)).sort();
   const DATA_ROWS = [
-    'INSERT INTO attachments (item_id, filename, mime_type, size, data, sort_order, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO attachments (id, item_id, filename, mime_type, size, data, sort_order, user_id, created_at) VALUES (?, ?, ?,',
     'INSERT INTO attachments (item_id, filename, mime_type, size, data, sort_order, user_id) VALUES (?, ?, ?, ?, x\'\', ?, ?)',
-    'INSERT INTO attachments (item_id, filename, mime_type, size, data, sort_order, user_id, created_at) VALUES (?, ?, ?, ?, ',
+    'INSERT INTO attachments (id, item_id, filename, mime_type, size, data, sort_order, user_id, created_at) VALUES (?, ?, ?,',
     'INSERT INTO trash_bytes (trash_id, part, data) SELECT ?, ?, data FROM attachments WHERE id = ?',
     'INSERT OR REPLACE INTO attachment_previous (attachment_id, session_key, filename, mime_type, size, data) SELECT id, ?, f',
     'SELECT * FROM attachments WHERE id = ?',

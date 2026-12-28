@@ -69,7 +69,7 @@ async function confirmImDom(d, password = 'chefinnen-langes-wort', cancel = fals
     await new Promise(r => setTimeout(r, 20));
     return true;
   }
-  await until(d.w, (x) => x.document.getElementById('confirm-pass') !== field &&
+  await until(d.w, (x) => (x.document.getElementById('confirm-pass') !== field || !!field.closest('.modal').querySelector('.field-err')) &&
     d.sent.length > before && openRequests(x) === 0, 3000, 'die Antwort auf die Bestaetigung');
   return true;
 }
@@ -620,7 +620,7 @@ function buildDom(JSDOM, { withoutLanguage = false, settings = { filters: null }
     if (url === '/api/two-factor/codes' && opt.method === 'POST') {
       const k = JSON.parse(opt.body || '{}');
       if (k.password !== 'chefins-wort-100') return give({ error: 'Das Passwort stimmt nicht.' }, 403);
-      if (String(k.code) !== ZF_MOCK_CODE) return give({ error: 'Der Code stimmt nicht.' }, 403);
+      if (String(k.code) !== ZF_MOCK_CODE) return give({ error: 'Der Code stimmt nicht.', twoFactor: true }, 403);
       zfCodesMock = zfCodesMock.map((c, i) => `NEU${String(i)}A-BCDEF`);
       zfStatusMock = { ...zfStatusMock, codesOpen: 8, codesTotal: 8 };
       return give({ ...zfStatusMock, codes: zfCodesMock });
@@ -629,7 +629,7 @@ function buildDom(JSDOM, { withoutLanguage = false, settings = { filters: null }
       const k = JSON.parse(opt.body || '{}');
       if (!zfStatusMock.an) return give({ error: 'Der zweite Faktor ist nicht eingeschaltet.' }, 400);
       if (k.password !== 'chefins-wort-100') return give({ error: 'Das Passwort stimmt nicht.' }, 403);
-      if (String(k.code) !== ZF_MOCK_CODE) return give({ error: 'Der Code stimmt nicht.' }, 403);
+      if (String(k.code) !== ZF_MOCK_CODE) return give({ error: 'Der Code stimmt nicht.', twoFactor: true }, 403);
       zfStatusMock = { an: false, since: null, codesOpen: 0, codesTotal: 0 };
       return give({ ...zfStatusMock });
     }
@@ -931,6 +931,8 @@ function buildDom(JSDOM, { withoutLanguage = false, settings = { filters: null }
       const file = 'kriterion-2026-08-23-19-00-00.sqlite';
       backup.number = (backup.number || 0) + 1;
       backup.last = { file, bytes: 52428800, at: '2026-08-23 19:00:00', daysAgo: 0 };
+      if (backup.cleanup?.files) backup.cleanup.files = [{ nr: 1, ...backup.last, affected: false, outdated: false },
+        ...backup.cleanup.files.map(z => ({ ...z, nr: z.nr + 1 }))];
       backup.reachable = true;
       return give({ ok: true, file, filePath: backup.filePath, bytes: 52428800, ms: 512,
                    reachable: true, number: backup.number, last: backup.last,

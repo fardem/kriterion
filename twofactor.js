@@ -65,12 +65,14 @@ function code(secretBase32, counter) {
   return String(bin % 10 ** DIGITS).padStart(DIGITS, '0');
 }
 
+// Apps zeigen „123 456“ und kopieren es so.
+const typedCode = (input) => String(input || '').replace(/\s/g, '');
 // Trennt im selben Eingabefeld den Code vom Wiederherstellungscode.
-const isCodeForm = (input) => new RegExp(`^\\d{${DIGITS}}$`).test(String(input || '').trim());
+const isCodeForm = (input) => new RegExp(`^\\d{${DIGITS}}$`).test(typedCode(input));
 
 // Liefert den passenden Zaehler oder null.
 function checkCode(secretBase32, input, now = Date.now()) {
-  const typed = String(input || '').trim();
+  const typed = typedCode(input);
   if (!isCodeForm(typed)) return null;
   const middle = stepOf(now);
   for (let d = WINDOW; d >= -WINDOW; d--) {

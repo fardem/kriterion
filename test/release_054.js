@@ -96,9 +96,9 @@ async function run() {
     const kept = await rename('zweit', plain.id, '../ordner/Neu.pdf');
     const download = await fetch(`${B.base}/api/attachments/${plain.id}/raw`, { headers: withCsrf(cookies['zweit'], {}) });
     const after = inDb(d => d.prepare('SELECT updated_at FROM items WHERE id = ?').get(x).updated_at);
-    check('Die Endung bleibt, der Pfad faellt weg: „Neu.pdf.txt“, ausgeliefert als Text',
-      kept.status === 200 && (kept.content?.attachments || []).find(f => f.id === plain.id)?.filename === 'Neu.pdf.txt' &&
-      /Neu\.pdf\.txt/.test(download.headers.get('content-disposition') || '') &&
+    check('Die Endung bleibt, „/“ wird „-“: „..-ordner-Neu.pdf.txt“, ausgeliefert als Text',
+      kept.status === 200 && (kept.content?.attachments || []).find(f => f.id === plain.id)?.filename === '..-ordner-Neu.pdf.txt' &&
+      /\.\.-ordner-Neu\.pdf\.txt/.test(download.headers.get('content-disposition') || '') &&
       /^text\/plain/.test(download.headers.get('content-type') || ''),
       `${kept.status} ${download.headers.get('content-disposition')} ${download.headers.get('content-type')}`);
     check('Der Eintrag gilt als geaendert; kein Eintrag im Sicherheitsprotokoll',
@@ -113,7 +113,7 @@ async function run() {
     await as('zweit', 'DELETE', `/api/attachments/${plain.id}`);
     check('Der Papierkorb nennt den neuen Namen',
       inDb(d => d.prepare("SELECT title FROM trash WHERE json_extract(content, '$.kind') = 'file'").get()?.title) ===
-      'Neu.pdf.txt', 'Papierkorb');
+      '..-ordner-Neu.pdf.txt', 'Papierkorb');
   }
 
   group('Bilder: Format, Pixel, EXIF und das Nachlesen');

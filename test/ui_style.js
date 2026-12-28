@@ -24,7 +24,7 @@ async function run() {
   try { ({ JSDOM } = require('jsdom')); }
   catch { console.log('  … uebersprungen: jsdom fehlt (npm install)'); return; }
 
-  group('Der Filter „abgelehnt" — 0.15.0');
+  group('Der Filter „abgelehnt"');
 
   const fromEntry = (id, title, tested, rejected) => ({
     id, title: title, rejected: rejected, tested: tested, favorite: false,
@@ -147,7 +147,7 @@ async function run() {
   [fromAll, fromJa, fromNo, fromNone, fromBoth, fromAgainst, fromOnlyTested, fromOld, fromCrooked]
     .forEach(d => d.w.close());
 
-  group('Die Begruendung kommt zur Ruhe — 0.15.0');
+  group('Die Begruendung kommt zur Ruhe');
 
   const ruhIch = { id: 1, name: 'chefin', deleted: false };
   const ruhOther = { id: 2, name: 'Anna', deleted: false };
@@ -1072,7 +1072,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Der Zugangstext sagt, was gilt — 0.17.1');
+  group('Der Zugangstext sagt, was gilt');
 
   const zt = async (signup) => {
     const d = buildDom(JSDOM, { signup,
@@ -1093,16 +1093,16 @@ async function run() {
        Stelle der Karte mit. */
     const ztLabel = (d) => d.w.document.getElementById('acc-mail')
       ?.closest('.field')?.querySelector('label')?.textContent || '';
-    check('Ohne Registrierung steht am Adressfeld „(optional)" — 0.22.0',
+    check('Ohne Registrierung steht am Adressfeld „(optional)"',
       /\(optional\)/.test(ztLabel(dOut)), ztLabel(dOut));
-    check('Mit Registrierung steht dort „(erforderlich)" — 0.22.0',
+    check('Mit Registrierung steht dort „(erforderlich)"',
       /\(erforderlich\)/.test(ztLabel(dAn)) && !/optional/.test(ztLabel(dAn)),
       ztLabel(dAn));
     check('Ohne Registrierung sagt der Absatz, wofuer die Adresse gebraucht wird',
       /Link zum Zurücksetzen des Passworts geschickt werden/.test(tOut) &&
       /ohne Adresse gibt der Admin ihn persönlich weiter/.test(tOut),
       tOut.slice(0, 260));
-    check('Mit Registrierung sagt er, dass sie erforderlich IST — 0.22.0',
+    check('Mit Registrierung sagt er, dass sie erforderlich IST',
       /Die Adresse ist erforderlich/.test(tAn) && /solange die Registrierung erlaubt ist/.test(tAn),
       tAn.slice(0, 260));
     check('Die alte Behauptung „ohne sie fehlt nichts" steht nirgends mehr',
@@ -1138,7 +1138,7 @@ async function run() {
     await sysSection(d.w, 'personal');
     const mark = () => d.w.document.getElementById('acc-mail')
       ?.closest('.field')?.querySelector('label')?.textContent || '';
-    check('Vor dem Umlegen steht am Adressfeld „(optional)" — 0.22.0',
+    check('Vor dem Umlegen steht am Adressfeld „(optional)"',
       /\(optional\)/.test(mark()), mark());
     await sysSection(d.w, 'users');
     d.w.document.getElementById('signup-toggle')
@@ -1150,12 +1150,12 @@ async function run() {
       d.sent.some(x => x.method === 'PUT' && x.url === '/api/signup/toggle'),
       d.sent.slice(-2).map(x => `${x.method} ${x.url}`).join(' · '));
     await sysSection(d.w, 'personal');
-    check('Danach steht dort „(erforderlich)" -- ohne Neuladen — 0.22.0',
+    check('Danach steht dort „(erforderlich)" -- ohne Neuladen',
       /\(erforderlich\)/.test(mark()), mark());
     d.w.close();
   }
 
-  group('So hoch wie der Inhalt — 0.17.5');
+  group('So hoch wie der Inhalt');
 
   // Geprueft werden die Regeln im Stilblatt; Hoehen berechnet jsdom nicht.
   {
@@ -1260,7 +1260,7 @@ async function run() {
     check('Die Trennlinie sitzt an den Feldern',
       /border-bottom: 1px solid var\(--line\)/.test(khProtField), khProtField || '(keine Regel)');
     check('Und sie reisst nicht ab',
-      /align-self: end/.test(khProtField) && !/column-gap/.test(khProtList) &&
+      /align-self: stretch/.test(khProtField) && !/column-gap/.test(khProtList) &&
       !/ gap:/.test(khProtList), `${khProtField} || ${khProtList}`);
     check('Auf dem schmalen Schirm traegt die Zeile ihr Raster wieder selbst',
       /\.log-list \{ display: block; \}/.test(css123) &&
@@ -1288,7 +1288,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Der Mailversand im Stilblatt — 0.17.3');
+  group('Der Mailversand im Stilblatt');
 
   {
     // jsdom berechnet kein Layout; geprueft werden die Regeln.
@@ -1313,7 +1313,7 @@ async function run() {
       !/\.mail-alswer/.test(css123), (css123.match(/\.mail-alswer[^}]*\}/) || [''])[0]);
   }
 
-  group('Der fuenfte Abschnitt heisst „Installation" — 0.17.1, 0.19.1 und 0.19.2');
+  group('Der fuenfte Abschnitt heisst „Installation"');
 
   for (const oldAddress of ['anlage', 'instanz', 'scheune']) {
     const d = buildDom(JSDOM,
@@ -1333,7 +1333,7 @@ async function run() {
       !/const SYS_ALTE_ABSCHNITTE/.test(source),
       (source.match(/const SYS_ALTE_ABSCHNITTE[^\n]*/) || ['(keine Tafel — richtig)'])[0]);
     check('Und die Adresse wird ohne Umweg gelesen',
-      /const desired = fromAddress;/.test(source),
+      source.includes("const desired = (SYS_PATTERN.exec(location.hash || '') || [])[1] || '';"),
       (source.match(/const desired = [^\n]*/) || ['(nicht gefunden)'])[0]);
   }
   {
@@ -1359,7 +1359,7 @@ async function run() {
       `${(fs.readFileSync(path.join(__dirname, 'attachments.js'), 'utf8').match(/[Aa]nlage/g) || []).length}`);
   }
 
-  group('„Instanz" steht in keinem Bildschirmtext mehr — 0.19.1 und 0.19.3');
+  group('„Instanz" steht in keinem Bildschirmtext mehr');
 
   {
     const withoutEveryComment = (text) => {
@@ -1414,7 +1414,7 @@ async function run() {
       iServer.map(([n, z]) => `${n}: ${z.trim()}`).join(' · ') || 'keine');
   }
 
-  group('Die Zeitangaben stehen untereinander — 0.17.1');
+  group('Die Zeitangaben stehen untereinander');
 
   {
     const time = (withoutMedia.match(/\.mrow\.session \.session-time \{[^}]*\}/g) || []);
@@ -1439,7 +1439,7 @@ async function run() {
       (withoutMedia.match(/\.mrow\.session-mine \{[^}]*\}/) || ['(keine Regel)'])[0]);
   }
 
-  group('Genau ein Abspieler laeuft — 0.17.1');
+  group('Genau ein Abspieler laeuft');
 
   {
     const d = buildDom(JSDOM, { hash: '#/item/1' });
@@ -1577,7 +1577,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Die Klammer steht erst ab zwei Stimmen — 0.17.2');
+  group('Die Klammer steht erst ab zwei Stimmen');
 
   {
     const d = buildDom(JSDOM, { hash: '#/item/1',
@@ -1606,7 +1606,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Der Ruecksetzer fuer die Filterleiste — 0.17.3');
+  group('Der Ruecksetzer fuer die Filterleiste');
 
   const frTags = [{ id: 41, name: 'Alu', usage_count: 3, test_usage_count: 0 },
                   { id: 42, name: 'Stahl', usage_count: 2, test_usage_count: 0 }];
@@ -1720,7 +1720,7 @@ async function run() {
     d.w.close();
   }
 
-  group('Die Sortierung gibt den Status NICHT mehr vor — 0.32.1');
+  group('Die Sortierung gibt den Status NICHT mehr vor');
 
   const ksInventory = [
     { id: 1, title: 'Geprüft gut', rejected: false, tested: true, favorite: false, category: null,
@@ -1781,7 +1781,7 @@ async function run() {
 
   {
     const d = await ksBuild({ ...ksDefault, sort: 'potential_desc' });
-    check('Nach Potenzial absteigend stehen alle vier Eintraege da — 0.32.1',
+    check('Nach Potenzial absteigend stehen alle vier Eintraege da',
       equal(ksTitle(d), ksAll), JSON.stringify(ksTitle(d)));
     check('Und keine Pille des Teststatus ist markiert',
       !d.w.document.querySelector('#f-tested .pill.on'),
@@ -1869,7 +1869,7 @@ async function run() {
       .replace(/(^|[^:])\/\/[^\n]*/g, '$1 ');
     const reste = ['SORT_STATUS', 'STATUS_BY_HAND', 'defaultClosed', 'statusOutSort', 'statusIdle']
       .filter(n => new RegExp(`\\b${n}\\b`).test(appWithout));
-    check('Kein Rest der Ableitung steht mehr im Quelltext — 0.32.1',
+    check('Kein Rest der Ableitung steht mehr im Quelltext',
       reste.length === 0, reste.join(' ') || 'keiner');
     check('Und `statusEffective` liest nur noch das Feld',
       /const statusEffective = \(f\) => f\.tested;/.test(appWithout),
@@ -1891,7 +1891,7 @@ async function run() {
       (cssWithout.match(/\.pill-derived[^\n]*/) || ['weg'])[0]);
   }
 
-  group('Die Sortierung trennt Grundlage und Richtung — 0.28.1');
+  group('Die Sortierung trennt Grundlage und Richtung');
 
   /* Drei Eintraege haben sechs Anordnungen; jede der sechs Sortierungen ergibt
      eine andere. */
@@ -2138,7 +2138,7 @@ async function run() {
       soRules('.sys-toggle').join(' || ') || '(keine Regel)');
   }
 
-  group('Der Potenzialmodus — 0.26.0');
+  group('Der Potenzialmodus');
   {
     const pmInventory = ksInventory;
     const pmBuild = async (further = {}, hash = '') => {
@@ -2201,7 +2201,7 @@ async function run() {
     const pmOffSaved = await pmSaved(false);
     const pmTitles = (d) => [...d.w.document.querySelectorAll('.card .card-title')]
       .map(e => e.textContent).sort();
-    check('Mit Schalter stellt die gespeicherte Sortierung den Status NICHT — 0.32.1',
+    check('Mit Schalter stellt die gespeicherte Sortierung den Status NICHT',
       equal(pmTitles(pmOnSaved), ksAll), pmTitles(pmOnSaved).join(' · '));
     check('Ohne Schalter ebenso wenig — die Kopplung ist ganz gefallen',
       equal(pmTitles(pmOffSaved), ksAll), pmTitles(pmOffSaved).join(' · '));
@@ -2260,7 +2260,7 @@ async function run() {
       `${(mnRaw.match(/\[data-theme="light"\]/g) || []).length} Bloecke`);
   }
 
-  group('Kein Milchglas im Stilblatt — 0.22.0');
+  group('Kein Milchglas im Stilblatt');
   {
     const cssRaw = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
     const cssWithoutComments = cssRaw.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -2285,7 +2285,7 @@ async function run() {
       regel123('.backdrop') || '(keine Regel)');
   }
 
-  group('Das Farbschema — 0.23.0');
+  group('Das Farbschema');
   {
     const tHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'), 'utf8');
     const tApp = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');

@@ -341,7 +341,7 @@ async function run() {
     textList.includes('Status') && !textList.includes('Teststatus'));
   const sortWords = [...w2.document.querySelectorAll('#f-sort option')]
     .map(o => `${o.value}=${o.textContent}`);
-  check('Sortierung nennt Zeitpunkte und die Note artikellos — 0.32.0',
+  check('Sortierung nennt Zeitpunkte und die Note artikellos',
     sortWords.includes('tests=Sitzungen') && sortWords.includes('testlast=Zuletzt: Note')
     && sortWords.includes('testavg=Durchschnitt: Note'),
     JSON.stringify(sortWords));
@@ -361,11 +361,11 @@ async function run() {
 
   const fields = ['v1','v2','v3','v4','v5','v6','v7','v8','v9','v10','v11','v12','v13','v14','v15']
     .map(id => w3.document.getElementById(id));
-  check('Fuenfzehn Vokabelfelder stehen bereit — 0.32.0', fields.every(Boolean),
+  check('Fuenfzehn Vokabelfelder stehen bereit', fields.every(Boolean),
     fields.map((f, n) => f ? '' : `v${n + 1} fehlt`).filter(Boolean).join(' '));
   check('Felder sind vorbelegt', fields[0]?.value === 'Maschine' && fields[5]?.value === 'Sitzungen');
   const empties = [6, 7, 8, 9, 10, 11, 12, 13, 14];
-  check('Und was nicht eingetragen ist, steht leer da — 0.24.4',
+  check('Und was nicht eingetragen ist, steht leer da',
     empties.every(n => fields[n]?.value === ''),
     empties.map(n => `v${n + 1}=${JSON.stringify(fields[n]?.value)}`).join(' '));
   const hintOf = (n) => (w3.document.querySelector(`label[for=v${n + 1}] .hint`) || {}).textContent || '';
@@ -376,9 +376,9 @@ async function run() {
     /Bewertung/.test(hintOf(12)) && /Bewertungen/.test(hintOf(13)),
     [6, 7, 8, 10, 11, 12, 13].map(n => hintOf(n).trim()).join(' | '));
   check('Das Wort für den Potenzialkasten steht da', !!fields[11], 'v12 fehlt');
-  check('Das Paar für die Bewertung steht da — 0.22.0',
+  check('Das Paar für die Bewertung steht da',
     !!fields[12] && !!fields[13], 'v13/v14 fehlt');
-  check('Das Wort für die Zahl am Zeitpunkt steht da — 0.32.0',
+  check('Das Wort für die Zahl am Zeitpunkt steht da',
     !!fields[14] && /Vorgabe: Note/.test(
       (w3.document.querySelector('label[for=v15]') || {}).textContent || ''),
     'v15 fehlt');
@@ -397,7 +397,7 @@ async function run() {
 
   /* Eigene Gruppe, sonst zaehlte ein Gegenprobenbericht die Bloecke darunter zu
      „Favorit: der Knopf im Eintrag". */
-  group('Die Kacheln und der Leser — 0.24.4');
+  group('Die Kacheln und der Leser');
 
   /* ---- Die vier Umschalter ---- */
   {
@@ -494,7 +494,7 @@ async function run() {
       check('Sprachprobe: der Wechsel nimmt die Oberflaeche mit',
         /blocks/i.test(spHint()), spHint());
       // Mitten im Satz setzt Englisch das Vokabelwort klein ein.
-      check('Und die fuenfzehn Vokabelwoerter gehen mit — 0.24.4 (B9)',
+      check('Und die fuenfzehn Vokabelwoerter gehen mit',
         /\bentries\b/.test(spHint()) && !/Einträge/.test(spHint()), spHint());
     }
     wSp.close();
@@ -530,7 +530,7 @@ async function run() {
     wSt.close();
   }
 
-  group('Die Sprachpillen der Namenskarten — 0.24.5');
+  group('Die Sprachpillen der Namenskarten');
   {
     const npLanguages = [
       { code: 'de', name: 'Deutsch', isDefault: true, active: true },
@@ -727,7 +727,7 @@ async function run() {
         const rnField = wRn.document.querySelector('#mcats .medit');
         if (rnField) {
           rnField.value = 'Takım';
-          rnField.dispatchEvent(new wRn.Event('blur', { bubbles: true }));
+          rnField.blur();
           await until(wRn, (x) => rnDom.sent.some(g => g.method === 'PUT' &&
             g.url === '/api/product-categories/21') && openRequests(x) === 0, 2000, 'das Umbenennen');
         }
@@ -851,7 +851,7 @@ async function run() {
     rf.w.close();
   }
 
-  group('Die Karte sagt, wo Arbeit liegt — 0.25.0');
+  group('Die Karte sagt, wo Arbeit liegt');
   {
     const axName = { de: 'Deutsch', en: 'English', tr: 'Türkçe' };
     const axLanguages = (base, without = []) => ['de', 'en', 'tr'].map(code =>
@@ -1160,11 +1160,11 @@ async function run() {
       await axSetDefault(wAn, 'tr');
       /* Tuerkisch fehlen vier Namen: drei Kriterien und Kategorie 21. */
       check('Nach dem Wechsel: „ist jetzt", die Namen mit Ort, keine Vokabelwoerter',
-        anHint() === 'Türkçe ist jetzt Vorgabesprache — es fehlen 1 Name in Kategorien und 3 Namen in Kriterien.',
+        anHint() === 'Türkçe ist jetzt Vorgabesprache — es fehlt noch: 1 Name in Kategorien und 3 Namen in Kriterien.',
         JSON.stringify(anHint()));
       await sysSection(wAn, 'installation');
       check('Beim naechsten Besuch fehlt „ist jetzt"',
-        anHint() === 'Für Türkçe, die Vorgabesprache, fehlen 1 Name in Kategorien und 3 Namen in Kriterien.',
+        anHint() === 'Für Türkçe, die Vorgabesprache, fehlt noch: 1 Name in Kategorien und 3 Namen in Kriterien.',
         JSON.stringify(anHint()));
       /* `engine-name` wie in den beiden anderen Listen mit derselben Zeilenform. */
       {
@@ -1282,7 +1282,7 @@ async function run() {
       wGw.close();
     }
 
-    group('Jede Kachel zaehlt ihre eigene Arbeit — 0.25.1');
+    group('Jede Kachel zaehlt ihre eigene Arbeit');
     {
       const kzDom = buildDom(JSDOM, {
         settings: { filters: null, language: 'de', languages: axLanguages('de') },
@@ -1387,7 +1387,7 @@ async function run() {
     }
 
 
-    group('Ein Leser, der anders liest — 0.25.2');
+    group('Ein Leser, der anders liest');
     {
       /* 31 nur deutsch, 32 deutsch mit englischer Uebersetzung, 33 in allen dreien. */
       const alCats = [{ id: 31, name: 'Nur_de', usage_count: 0, language: 'de' },
@@ -1467,7 +1467,7 @@ async function run() {
         !/VOCABULARY_SHOWN\s*=/.test(alSource) && !/vocabularyLanguage\s*\(/.test(alSource),
         'im Quelltext steht noch eine zweite Angabe');
     }
-    group('„Backup" heisst auf Tuerkisch yedekleme — 0.25.1');
+    group('„Backup" heisst auf Tuerkisch yedekleme');
     {
       const ydFlat = [];
       const ydWalk = (o, p) => {
@@ -1508,7 +1508,7 @@ async function run() {
       /* Ausnahme: das Gegenbeispiel, an dem die Pruefung zeigt, dass sie etwas findet. */
       const TR_GUARD_NAMED = ['/\\bŞey\\b/'];
       const trGuardLeft = trGuardBad.filter(x => !TR_GUARD_NAMED.some(a => x.endsWith(a)));
-      check('Kein Waechter ueber tuerkischen Text arbeitet mit einer Wortgrenze — 0.32.0 (L4)',
+      check('Kein Waechter ueber tuerkischen Text arbeitet mit einer Wortgrenze',
         trGuardLeft.length === 0, trGuardLeft.slice(0, 4).join(' · ') || 'keiner');
       check('Und der Leser findet das eine benannte Gegenbeispiel',
         trGuardBad.length === TR_GUARD_NAMED.length &&
@@ -1516,7 +1516,7 @@ async function run() {
         trGuardBad.join(' · ') || 'keins');
     }
 
-    group('Zwei Felder in einer Zeile stehen auf einer Linie — 0.25.3');
+    group('Zwei Felder in einer Zeile stehen auf einer Linie');
     {
       const vzRaw = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8');
       /* Am Zeilenanfang verankert, sonst faende die Suche nach `.field` auch
@@ -1547,7 +1547,7 @@ async function run() {
         !!vzAllgemein && !/display:\s*flex/.test(vzAllgemein), String(vzAllgemein));
     }
 
-    group('Ein Satz, den jede Sprache selbst schneidet — 0.25.4');
+    group('Ein Satz, den jede Sprache selbst schneidet');
     {
       const vsFiles = {};
       for (const code of ['de', 'en', 'tr'])
@@ -1985,7 +1985,7 @@ async function run() {
 
   const favValue = await favBuild({ tested: 'all', favorite: false, sort: 'rating_desc' });
   const favVorClickable = favTitleFrom(favValue);
-  check('Bei Bewertungssortierung steht der ganze Bestand da — 0.32.1',
+  check('Bei Bewertungssortierung steht der ganze Bestand da',
     equal(favVorClickable,
       ['Alpha mit Wertung', 'Gamma mit Wertung', 'Beta mit Wertung', 'Zeta ohne Wertung']),
     JSON.stringify(favVorClickable));
@@ -2294,7 +2294,7 @@ async function run() {
 
   const offEmptyVok = await offBuild({ openInventory: [],
     settings: { ...ownFull, userCount: 3 } });
-  check('Der leere Satz ist kurz und kommt ohne Vokabelwort aus — 0.22.0',
+  check('Der leere Satz ist kurz und kommt ohne Vokabelwort aus',
     (offEmptyVok.w.document.getElementById('open-hint')?.textContent || '').trim() === 'Nichts offen.',
     offEmptyVok.w.document.getElementById('open-hint')?.textContent);
   offEmptyVok.w.close();
@@ -2332,7 +2332,7 @@ async function run() {
     /line-through/.test(ruleOff('.open-row.done .open-text')),
     ruleOff('.open-row.done .open-text'));
 
-  group('Die gestrichene Pille „Neu seit …" — 0.17.0');
+  group('Die gestrichene Pille „Neu seit …"');
 
   const nsCategory = { id: 21, name: 'Werkzeug' };
   const nsTag = { id: 1, name: 'Grün' };

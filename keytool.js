@@ -176,8 +176,8 @@ async function commandChange(options) {
   console.log(`\n  Vorher ein Backup angelegt? Datenverzeichnis UND ${options.env ? '.env' : 'Schlüsseldatei'}.`);
 
   if (!options.yes) {
-    const answer = (await ask('\nWirklich wechseln? [ja/nein] ')).trim().toLowerCase();
-    if (answer !== 'ja') { console.log('Abgebrochen, nichts geändert.'); return; }
+    const answer = (await ask('\nWirklich wechseln? [ja/nein] ')).trim();
+    if (!/^(ja|yes|evet)$/i.test(answer)) { console.log('Abgebrochen, nichts geändert.'); return; }
   }
 
   /* ---- Der Wechsel ---- */
