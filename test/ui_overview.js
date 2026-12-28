@@ -1,4 +1,4 @@
-/* Prüfstand der Oberflaeche: Uebersicht, mitwachsendes Feld, Einrichtungsseite,
+/* Pruefstand der Oberflaeche: Uebersicht, mitwachsendes Feld, Einrichtungsseite,
    Kacheln und Sprachpillen, Zeitleiste, Tagwolken, offene Aufgaben. */
 const H = require('./frame.js');
 const D = require('./dom.js');
@@ -1918,7 +1918,7 @@ async function run() {
   modeClick('and');
   await until(wf, (x) => mode('and')?.classList.contains('on') && openRequests(x) === 0, 2000,
     'die Verknuepfung UND');
-  markClick('Grün');          // abwählen
+  markClick('Grün');          // abwaehlen
   await until(wf, (x) => !!mark('Grün') && !mark('Grün').classList.contains('on') &&
     openRequests(x) === 0, 2000, 'der abgewaehlte Tag Grün');
   markClick('Leicht');        // Schwer + Leicht: kein Eintrag hat beide

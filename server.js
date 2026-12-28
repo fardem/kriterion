@@ -3028,10 +3028,9 @@ const qMyPins = db.prepare('SELECT item_id FROM item_pins WHERE user_id = ?');
 const qAllItems = db.prepare('SELECT * FROM items ORDER BY updated_at DESC');
 const qAttachmentCounts = db.prepare('SELECT item_id, COUNT(*) n FROM attachments GROUP BY item_id');
 
-/* Von hier bis markupPlain() Zeichen fuer Zeichen gleich mit public/app.js,
-   auch die Kommentare; test/ui_entry.js vergleicht beide. */
 /* ================= Auszeichnung ================= */
-/* Gleich in public/app.js und server.js halten; test/ui_entry.js prueft das. */
+/* Bis markupPlain() Zeichen fuer Zeichen gleich in public/app.js und server.js,
+   auch die Kommentare; test/ui_entry.js prueft das. */
 /* Teilmenge von CommonMark; was nicht darin liegt, bleibt Text. */
 
 // CommonMark zaehlt Symbole (\p{S}) zu den Satzzeichen; MARKUP_ASCII_MARK
@@ -3965,7 +3964,6 @@ app.post('/api/items/:id/photos', entryAuthorOnly,
 });
 
 /* ---- Videos ---- */
-/* Eigene Route, damit der fileFilter der Fotoroute bei ^image\/ bleibt. */
 /* In Sekunden, vom Browser gemeldet und nur angezeigt. Ungueltiges und mehr
    als 24 h wird NULL. */
 function durationValue(raw) {
@@ -3983,6 +3981,7 @@ const videoUpload = (bytes) => upload({
   }
 });
 
+// Eigene Route, damit der fileFilter der Fotoroute bei ^image\/ bleibt.
 // entryAuthorOnly vor multer, wie bei den Fotos.
 app.post('/api/items/:id/videos', entryAuthorOnly,
   cappedLive(bytes => videoUpload(bytes).fields([{ name: 'video', maxCount: 1 }, { name: 'stillFrame', maxCount: 1 }]),
@@ -5651,12 +5650,12 @@ app.delete('/api/test-days/:id/tags/:tagId', (req, res) => {
 });
 
 /* ---- Bewertungen ---- */
-// Keine Rechtepruefung: das ON CONFLICT auf (item_id, criterion_id, user_id)
-// trifft nur die eigene Zeile.
 /* Kriterien der Phase 'after' erst an einem getesteten Eintrag. */
 const qCritPhase = lateStatement('SELECT phase FROM rating_criteria WHERE id = ?');
 const qItemTested = db.prepare('SELECT tested FROM items WHERE id = ?');
 
+// Keine Rechtepruefung: das ON CONFLICT auf (item_id, criterion_id, user_id)
+// trifft nur die eigene Zeile.
 app.put('/api/items/:id/ratings', (req, res) => {
   const v = Math.max(0, Math.min(5, Number(req.body.value) || 0));
   const entry = qItemTested.get(req.params.id);
@@ -8127,10 +8126,10 @@ app.post('/api/import', ownerOnly, importFree, secondConfirmNeeded('import'), im
       file = exchangeFromFile(req.file.path);
       if (!file.items) reply = () => res.status(400).json({ error: t(localeOf(req), 'server.exportEmpty')});
       else {
-        // newIds geht nicht hinaus; die Oberflaeche braucht die Nummern nicht.
         /* Felder hinter items traegt head nach, sobald items gelesen ist. */
         file.head.items = file.items;
         file.head[SPILLED] = file.spilled;
+        // newIds geht nicht hinaus; die Oberflaeche braucht die Nummern nicht.
         const { newIds, ...response } = await importInto(file.head, req.user.id, mode, { own: ownAddresses(req) });
         auth.log('import', { actor: req.user.id, detail: mode });
         reply = () => res.json(response);

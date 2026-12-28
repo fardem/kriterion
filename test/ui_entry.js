@@ -18,7 +18,7 @@ async function run() {
   const { example } = buildDom(JSDOM);
   const shown = (sel) => (x) => !!x.document.querySelector(sel) && openRequests(x) === 0;
 
-  /* ---- Blöcke ---- */
+  /* ---- Bloecke ---- */
   group('Blöcke anordnen und einklappen');
 
   /* Die gespeicherte Ordnung kennt `potenzial` nicht; `sortArea` haengt ihn hinten an. */
@@ -1524,7 +1524,7 @@ async function run() {
   check('Beides ist unterscheidbar, nicht dasselbe',
     kmts[0].className !== kmts[1].className);
 
-  // Die drei Prüfungen darüber sehen nur die Klassennamen.
+  // Die drei Pruefungen darueber sehen nur die Klassennamen.
   const cssM = fs.readFileSync(path.join(__dirname, 'public', 'style.css'), 'utf8').replace(/\s+/g, ' ');
   const ruleM = (choice) => (cssM.match(new RegExp(choice.replace(/\./g, '\\.') + ' \\{[^}]*\\}')) || [''])[0];
   check('Die Art wird an der linken Kante markiert, in Orange',
@@ -1533,8 +1533,8 @@ async function run() {
   check('Die Anpinnung bewirkt im Stylesheet überhaupt etwas',
     /[a-z-]+:/.test(ruleM('.cmt.pinned')), ruleM('.cmt.pinned') || '(keine Regel)');
 
-  // Die beiden Kanäle dürfen sich nicht überschneiden, sonst sind nicht mehr
-  // alle vier Zustände unterscheidbar.
+  // Die beiden Kanaele duerfen sich nicht ueberschneiden, sonst sind nicht mehr
+  // alle vier Zustaende unterscheidbar.
   check('Es gibt ein gedämpftes Gold als eigene Farbe',
     // Die Farbe steht als Tripel: `rgba(var(--gold-rgb), .52)`.
     /--gold-line: rgba\(var\(--gold-rgb\),\s*\.\d+\)/.test(cssM)

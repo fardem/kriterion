@@ -81,9 +81,8 @@
   --on-photo: #b3bac1;
   --on-photo-strong: #e9ecef;
   --on-photo-dim: #616a73;
-  /* Gruen und Rot auf Fotos, ebenfalls fest. Auf dem Traeger ueber hellem
-     Foto: #3fd39a 5,89 : 1 statt 2,10 (#0c7a54), #f0555c 3,30 statt 2,10
-     (#cb2a32). */
+  /* Gruen und Rot auf Fotos, ebenfalls fest: die Toene des hellen Schemas
+     erreichen auf dem Traeger nur 2,10 : 1. */
   --badge-green: #3fd39a;
   --badge-green-rgb: 63,211,154;
   --badge-red: #f0555c;
@@ -194,8 +193,7 @@
   --timeline-line: var(--line-hover);
   --timeline-mid: #9aa5b0;
   --timeline-year: var(--muted);
-  /* #0a0c0e hinter Fotos maesse gegen die weisse Karte 19,59 : 1 und waere
-     der lauteste Fleck der Seite. */
+  /* Hell, denn #0a0c0e haette gegen die weisse Karte 19,59 : 1. */
   --image-bg: #e3e7ec;
   --image-bg-2: #dde2e8;
   --preview-bg: #f4f6f8;
@@ -455,8 +453,8 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 
 /* ---------- Filter ---------- */
 .filters { display: flex; flex-direction: column; gap: 10px; margin-bottom: 24px; }
-/* `baseline` statt `center`: die aufgeklappte Tagwolke ist drei bis fuenf
-   Zeilen hoch, `center` setzte die Beschriftung 32 bis 59 px zu tief. */
+/* `baseline` statt `center`: neben der aufgeklappten Tagwolke saesse die
+   Beschriftung sonst zu tief. */
 .frow { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 /* Ohne `margin-left: auto`: es naehme der Wolke den Platz, und sie
    rutschte darunter. */
@@ -514,7 +512,7 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
 .more-before { mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent); }
 .more-before.more-after { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .pill .n { margin-left: 4px; font-size: .7rem; }
-/* Punkt an einer vollständigen Sprachpille; bei Lücken steht die Zahl. */
+/* Punkt an einer vollstaendigen Sprachpille; bei Luecken steht die Zahl. */
 .pill .dot { opacity: .5; margin-left: 5px; font-size: .58rem; vertical-align: middle; }
 /* Ein `span` im Knopf, weil HTML keinen Knopf im Knopf erlaubt; den Klick
    faengt app.js ab. */
@@ -570,13 +568,9 @@ button { cursor: pointer; background: none; border: none; padding: 0; }
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r);
   overflow: hidden; display: flex; flex-direction: column; position: relative;
   transition: border-color .18s var(--ease), transform .18s var(--ease), box-shadow .18s var(--ease);
-  /* Der Engpass ist das Zeichnen, nicht das Laden (GET /api/items: 0,52 MB
-     bei 1000 Eintraegen). Jede Rasterstufe setzt ihre Hoehe; `auto` gilt bis
-     zum ersten Zeichnen. */
-  /* Kachelgroesse je Schirmbreite, 250 Kacheln in Chromium:
-       390 px    178x305
-       834 px    255x374
-       1440 px   301x399 */
+  /* Der Engpass bei vielen Eintraegen ist das Zeichnen, nicht das Laden. Die
+     Hoehe gilt bis zum ersten Zeichnen; jede Rasterstufe setzt ihre eigene.
+     Gemessen bei 1440 px Fensterbreite: 301 x 399 px. */
   content-visibility: auto;
   contain-intrinsic-size: auto 400px;
 }
@@ -661,8 +655,8 @@ mark {
   border-radius: 3px; padding: 0 1px;
 }
 
-/* Zahlen am Kommentarblock („12 · ⚑3 · ☐3 · ☑2"). Das Zeichen trägt den
-   Sinn, die Farbe verstärkt ihn nur. */
+/* Zahlen am Kommentarblock („12 · ⚑3 · ☐3 · ☑2"). Das Zeichen traegt den
+   Sinn, die Farbe verstaerkt ihn nur. */
 .cnum { white-space: nowrap; }
 .cnum .icon { vertical-align: -.13em; margin-right: 2px; }
 .cnum[data-kind="report"] { color: var(--accent-text); }
@@ -1266,7 +1260,7 @@ mark {
 .sys-card > .btn { align-self: flex-start; }
 /* Die Klasse setzt und entfernt `saved()` in app.js. */
 .sys-card.saved { animation: card-saved .4s var(--ease); }
-/* Karte mit Lücken: nur Rand und Hof, keine Fläche; Rot bleibt Fehlern vorbehalten. */
+/* Karte mit Luecken: nur Rand und Hof, keine Flaeche; Rot bleibt Fehlern vorbehalten. */
 .sys-card.gaps { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-dim); }
 @keyframes card-saved {
   0% { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-dim); }
@@ -1338,8 +1332,8 @@ mark {
 /* ---- Faelligkeitsdatum ---- */
 .cmt-due { font-size: .76rem; color: var(--muted); }
 .cmt-due.on { color: var(--text); font-family: var(--mono); }
-/* Blau offen, Rot überschritten, Grün in der Frist erledigt. „Heute" ist
-   ein Termin und nicht rot; zu spät erledigt bleibt rot. */
+/* Blau offen, Rot ueberschritten, Gruen in der Frist erledigt. „Heute" ist
+   ein Termin und nicht rot; zu spaet erledigt bleibt rot. */
 .cmt-due.due-overdue { color: var(--red); }
 .cmt-due.due-today { color: var(--blue); font-weight: 600; }
 .cmt-due.due-later { color: var(--blue); }
@@ -1442,20 +1436,20 @@ mark {
 /* So breit wie `.mweight-field`, rechtsbuendig an dessen Rand. */
 .mweight-head { width: 3.8em; display: flex; justify-content: flex-end; white-space: nowrap;
   font-family: var(--mono); font-size: .78rem; color: var(--faint); }
-/* Vermerk, dass für die gezeigte Sprache nichts eingetragen ist. Eigene
-   Zeile: in 280 px verdrängte er sonst den Namen. */
+/* Vermerk, dass fuer die gezeigte Sprache nichts eingetragen ist. Eigene
+   Zeile: in 280 px verdraengte er sonst den Namen. */
 .mrow.withback { flex-wrap: wrap; row-gap: 1px; }
 .mrow .mfallback { flex: 0 0 100%; font-size: .68rem; color: var(--faint); font-style: italic;
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Name aus der Rückfallsprache; --muted statt --faint: geliehen, nicht
-   unwichtig. */
+/* Name aus der Rueckfallsprache. --muted, weil --faint ihn wie eine
+   Nebenangabe aussehen liesse. */
 .mrow .mname.back { color: var(--muted); font-style: italic; }
 /* Nachfrage zur unbekannten Erstellungssprache; ohne Signalfarbe, weil
    keine Warnung. */
 .namegap { border: 1px dashed var(--line-2); border-radius: var(--r-sm);
   padding: 10px 12px; margin-bottom: 12px; }
 .namegap .desc { font-size: .82rem; }
-/* In Listen der Einstellungen halb sichtbar; der Text der Karte kündigt die Knöpfe an.
+/* In Listen der Einstellungen halb sichtbar; der Text der Karte kuendigt die Knoepfe an.
    `:not(:disabled)`: sonst saehe ein deaktivierter Knopf aus wie ein ruhender. */
 .mrow .mact:where(:not(:disabled)) { opacity: .5; }
 .mrow:hover .mact:where(:not(:disabled)), .mrow .mact:focus-visible { opacity: 1; }
@@ -1568,7 +1562,7 @@ mark {
 .log-time { font-family: var(--mono); font-size: .74rem; color: var(--muted); white-space: nowrap; }
 .log-event { font-weight: 560; }
 .log-actor, .log-target { color: var(--muted); min-width: 0; overflow-wrap: anywhere; }
-/* Der Name behält die Farbe der Zeile; die Unterstreichung zeigt den Link. */
+/* Der Name behaelt die Farbe der Zeile; die Unterstreichung zeigt den Link. */
 .log-actor .log-jump, .log-target .log-jump { color: inherit; font-size: inherit; min-width: 0; }
 .log-target { gap: .35em; }
 .log-actor .log-jump:hover, .log-target .log-jump:hover { color: var(--accent-text); }
@@ -1677,7 +1671,7 @@ mark {
 .lb-btn.whole .lb-phone .icon { width: 15px; height: 15px; }
 .lb-btn.still.wanted { color: var(--accent); border-color: var(--accent); }
 .lb-source .pill { height: 34px; padding: 0 8px; font-size: .8rem; display: flex; align-items: center; }
-/* --muted erreicht im hellen Schema auf --surface nur 4,1 : 1. */
+/* --muted des Vollbilds erreicht im hellen Schema auf --surface nur 4,1 : 1. */
 .lb-source .pill:not(.on) { color: var(--text-2); }
 /* ✕ steht ausserhalb der Leiste und bleibt oben rechts, auch wenn sie umbricht. */
 .lb-top > .close { flex-shrink: 0; align-self: flex-start; order: 2; }
@@ -1914,7 +1908,7 @@ body .toast.top, body:has(.backdrop) .toast { top: calc(16px + env(safe-area-ins
 .timeline-hint strong { font-size: .83rem; font-weight: 600; }
 .timeline-hint span { font-family: var(--mono); font-size: .7rem; color: var(--muted); }
 
-/* ================= Blöcke: Griff, Einklappen ================= */
+/* ================= Bloecke: Griff, Einklappen ================= */
 #blocks-side { display: flex; flex-direction: column; gap: 16px; }
 .block-head-x { cursor: pointer; user-select: none; }
 .block-head-x:hover .label { color: var(--text-2); }
@@ -2188,7 +2182,7 @@ body .toast.top, body:has(.backdrop) .toast { top: calc(16px + env(safe-area-ins
 .atile.missing .anote { color: var(--red); }
 .atile.making .anote { color: var(--faint); }
 .alist .amore { position: static; flex-shrink: 0; width: 44px; height: 44px; background: none; color: var(--muted); }
-/* Eine Spalte gleicher Breite in jeder Zeile, sonst stehen Art, Größe und Datum nicht untereinander. */
+/* Eine Spalte gleicher Breite in jeder Zeile, sonst stehen Art, Groesse und Datum nicht untereinander. */
 .aacts { display: none; }
 .alist .aacts { display: grid; grid-template-columns: 36px 36px; flex-shrink: 0; }
 .aact {
@@ -2326,18 +2320,18 @@ input[type=checkbox] { accent-color: var(--accent); }
 .fmenu.sheet .fmenu-item { padding: 13px 12px; }
 .fmenu-shade { position: fixed; inset: 0; z-index: var(--z-file-menu); background: var(--scrim); }
 
-/* ================= Verknüpfung der Tagfilter ================= */
+/* ================= Verknuepfung der Tagfilter ================= */
 .tagmode { display: inline-flex; flex-shrink: 0; margin-right: 4px; }
 /* Wie `.pills.seg`, ohne die Klasse `pills`: am Telefon gaelten sonst die Regeln der Filterreihen. */
 .tagmode .pill { border-radius: 0; margin-left: -1px; white-space: nowrap; }
 .tagmode .pill:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
 .tagmode .pill:last-child { border-radius: 0 999px 999px 0; }
 .tagmode .pill.on { position: relative; }
-/* Unter zwei gewählten Tags wirkt der Umschalter nicht, bleibt aber sichtbar. */
+/* Unter zwei gewaehlten Tags wirkt der Umschalter nicht, bleibt aber sichtbar. */
 .tagmode.idle { opacity: .45; }
 .tagmode.idle:hover { opacity: 1; }
 .pill-mode { padding: 3px 9px; font-size: .7rem; font-family: var(--mono); }
-/* Pillen, die mit der Auswahl null Treffer brächten; gilt für jede Pille, nicht nur Tags. */
+/* Pillen, die mit der Auswahl null Treffer braechten; gilt fuer jede Pille, nicht nur Tags. */
 .pill.blank { opacity: .34; }
 @media (hover: hover) { .pill.blank:hover:where(:not(:disabled)) { opacity: .7; } }
 
@@ -2461,7 +2455,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
 }
 .open-check { flex: 0 0 auto; color: var(--faint); font-size: .95rem; line-height: 1; }
 .open-check:hover { color: var(--green); }
-/* Erledigt bleibt stehen, damit sich der Haken sofort wieder entfernen lässt. */
+/* Erledigt bleibt stehen, damit sich der Haken sofort wieder entfernen laesst. */
 .open-row.done .open-text { text-decoration: line-through; color: var(--faint); }
 .open-row.done .open-check { color: var(--green); }
 
@@ -2518,12 +2512,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .log-time { grid-column: 1 / -1; }
   /* Zwei Spalten Formularfelder sind hier zu schmal. */
   .vocabulary-grid { grid-template-columns: 1fr; }
-  /* Gemessen in Chromium bei 390 x 844, Hoehe und umbrechende Beschriftungen:
-       einspaltig                   1203 px   2 von 14
-       zwei Spalten                  733 px  14 von 14, zwei dreizeilig
-       Beschriftung neben dem Feld   982 px  14 von 14, drei dreizeilig
-       daneben und enger             853 px  14 von 14, zwei dreizeilig
-       einspaltig, weniger Abstand  1056 px   2 von 14, keine dreizeilig */
+  /* Weniger Abstand: 1056 statt 1203 px hoch bei 390 px Fensterbreite. */
   .vocabulary-grid .field { margin-bottom: 4px; }
   .vocabulary-grid .field label { line-height: 1.25; }
   .vocabulary-grid .field label .hint { display: inline; margin-left: 4px; }
@@ -2611,7 +2600,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   /* Liegt in einem Link: daneben tippen oeffnet den Eintrag. */
   .pick-box { width: 28px; height: 28px; }
 
-  /* 1.25rem und 3px: rund 40 px je Kriterienzeile; 1.45rem und 5px kosten 50. */
+  /* 1.25rem und 3px: rund 40 px je Kriterienzeile. */
   .star { font-size: 1.25rem; }
   .stars { gap: 3px; }
   .stars .star { padding: 3px 4px; }
@@ -2687,7 +2676,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
 /* ---- Tablett ---- */
 @media (max-width: 1024px) {
   .shell { padding: 0 18px 84px; }
-  /* 200px: bei 768 px Fenster drei Spalten; 240px ergaeben zwei zu breite Karten. */
+  /* 200px: bei 768 px Fenster drei Spalten. */
   .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
   /* Gemessen bei 834 px Fensterbreite: 255 x 374 px. */
   .card { contain-intrinsic-size: auto 375px; }
@@ -2940,7 +2929,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .agrid { --file-tile: 96px; gap: 10px 8px; }
   .amore { top: 0; right: 0; width: 44px; height: 44px; border-radius: 0 8px 0 8px; }
   /* Zweizeilig: der Name, darunter Groesse, bei Video und Audio die Dauer, und Datum. */
-  /* 42 px: 32 px Bild und 10 px Abstand zum Namen; `margin-right` am Bild wirkte in der Spalte nicht. */
+  /* 42 px: 32 px Bild und 10 px Abstand zum Namen; `margin-right` am Bild wirkt in der Spalte nicht. */
   .alist .aface { grid-template-columns: 42px auto auto auto minmax(0, 1fr); column-gap: 0; }
   .alist .apic { grid-row: span 2; }
   .alist .aname { grid-column: 2 / -1; }
@@ -2955,12 +2944,12 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
   .alist .amore { border-radius: 6px; }
   .alist .aacts, .alist .acols { display: none; }
   .asort { min-height: 44px; }
-  /* 8px: Datum, Verfasser, Knopf, Sterne und Papierkorb brauchen 311 von 344 px.
-     `row-gap` muss nach `gap` stehen, das beide Richtungen setzt. */
-  /* Ordnerkopf: die Angabe unter dem Namen; in einer Zeile blieb fuer beide zu wenig Platz. */
+  /* Ordnerkopf: die Angabe unter dem Namen; in einer Zeile reicht der Platz nicht fuer beide. */
   .afolder-face { flex-wrap: wrap; row-gap: 0; }
   .afolder-name { flex: 1 1 0; }
   .afolder-meta { flex: 1 1 calc(100% - 46px); margin-left: 46px; }
+  /* 8px: Datum, Verfasser, Knopf, Sterne und Papierkorb brauchen 311 von 344 px.
+     `row-gap` muss nach `gap` stehen, das beide Richtungen setzt. */
   .trow { flex-wrap: wrap; gap: 8px; row-gap: 4px; }
   .trow .tend { gap: 8px; margin-left: auto; }
   /* Ohne Wochentag (51 von 344 px). `1 1 auto` statt `flex: 1`: ohne Tags nimmt der
@@ -3016,7 +3005,7 @@ body.login .login-screen { flex: 1 0 auto; min-height: 0; }
 }
 
 /* ---- Telefon quer ---- */
-/* Der Streifen kostete 92 von 360 px Hoehe; geblaettert wird mit den Pfeilen und durch Wischen. */
+/* Der Streifen braeuchte 92 von 360 px Hoehe; geblaettert wird mit den Pfeilen und durch Wischen. */
 @media (max-height: 500px) and (max-width: 960px) {
   .lb-strip { display: none; }
   .lb-top { padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }

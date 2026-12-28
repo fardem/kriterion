@@ -793,7 +793,7 @@ function passwordDialog(title, event, reason, withCode, send) {
   });
 }
 
-// Ob das Codefeld erscheint, meldet der Server über TWO_FACTOR.
+// Ob das Codefeld erscheint, meldet der Server ueber TWO_FACTOR.
 const confirmField = (title, event, send) => passwordDialog(title, event,
   confirmReason() + (TWO_FACTOR ? ' ' + t('dialog.twoFactorOn') : ''), TWO_FACTOR, send);
 
@@ -1127,7 +1127,7 @@ function showRequestThanks(message) {
   document.getElementById('req-back2').onclick = (e) => { e.preventDefault(); showLogin(); };
 }
 
-/* Der Bestätigungslink aus der Selbstanmeldung. */
+/* Der Bestaetigungslink aus der Selbstanmeldung. */
 async function showConfirm(key) {
   document.body.classList.add('login');
   document.documentElement.style.fontSize = '';
@@ -1189,7 +1189,7 @@ function openLink() {
   return true;
 }
 
-/* Der Link aus einer Einladung oder einer Rücksetzung. */
+/* Der Link aus einer Einladung oder einer Ruecksetzung. */
 async function showInvite(key) {
   document.body.classList.add('login');
   document.documentElement.style.fontSize = '';
@@ -1267,7 +1267,7 @@ async function showInvite(key) {
   }
 }
 
-/* ================= Blöcke der Detailansicht ================= */
+/* ================= Bloecke der Detailansicht ================= */
 // Reihenfolge und Einklappzustand gelten global, nicht je Eintrag, und liegen
 // auf dem Server.
 const BLOCK_DEFAULT = {
@@ -1348,7 +1348,7 @@ function commentNumbers(comments) {
   return { html: marks.join(' · '), text: words.join(' · ') };
 }
 
-// Kurzfassung des Inhalts für die eingeklappte Kopfzeile.
+// Kurzfassung des Inhalts fuer die eingeklappte Kopfzeile.
 // Zugeklappt nur die Zahlen; eine Art ohne Datei faellt weg, die Groesse wie in #acount.
 function filesSummary(item) {
   const files = item.attachments || [];
@@ -1837,7 +1837,7 @@ function trimLinkEnd(address) {
 }
 
 /* Wie searchFold() in db.js, mit der der Server sucht. toLocaleLowerCase() macht aus „İ“ zwei Zeichen
-   und in Türkisch aus „I“ ein „ı“. */
+   und in Tuerkisch aus „I“ ein „ı“. */
 const searchFold = (s) => String(s).toLowerCase().replace(/\u0307/g, '').replace(/\u0131/g, 'i')
   .replace(/\u00df/g, 'ss');
 
@@ -2024,7 +2024,8 @@ function highlightInNode(el, text, term) {
 }
 
 /* ================= Auszeichnung ================= */
-/* Gleich in public/app.js und server.js halten; test/ui_entry.js prueft das. */
+/* Bis markupPlain() Zeichen fuer Zeichen gleich in public/app.js und server.js,
+   auch die Kommentare; test/ui_entry.js prueft das. */
 /* Teilmenge von CommonMark; was nicht darin liegt, bleibt Text. */
 
 // CommonMark zaehlt Symbole (\p{S}) zu den Satzzeichen; MARKUP_ASCII_MARK
@@ -2864,8 +2865,6 @@ function markupFolderRef(a, row, term, name) {
 }
 
 /* ---- Kleiner Betrachter am Verweis ---- */
-/* Laedt erst auf Klick: jeder Betrachter laedt das Programm des Document
-   Servers, und der holt und wandelt die Datei. */
 // Betrachter nach ihrem Kasten; `null`, solange er laedt oder gescheitert ist.
 const REF_VIEWERS = new Map();
 let REF_VIEWER_NO = 0;
@@ -2881,6 +2880,8 @@ function endRefViewers(onlyGone = false) {
   }
 }
 
+/* Laedt erst auf Klick: jeder Betrachter laedt das Programm des Document
+   Servers, und der holt und wandelt die Datei. */
 function refViewerToggle(a, row) {
   const shown = a.nextElementSibling;
   if (shown && REF_VIEWERS.has(shown)) {
@@ -4570,7 +4571,7 @@ function drawSearchFailed(body) {
 }
 
 /* ---- Zeitleiste der Testtage ---- */
-// Ein Punkt je Testtag über einer gemeinsamen Zeitachse.
+// Ein Punkt je Testtag ueber einer gemeinsamen Zeitachse.
 const TIMELINE_FROM = 5;   // bei weniger Punkten keine Zeitleiste
 
 function timelinePoints(list) {
@@ -9771,7 +9772,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   const kindOrder = (x, y) => (x === 'other') - (y === 'other') || byName(t(KIND_WORDS[x]), t(KIND_WORDS[y]));
   const shownFiles = (files) => (FILES_GROUP === 'type'
     ? sortedFiles(files).sort((a, b) => kindOrder(kindOf(a), kindOf(b))) : sortedFiles(files));
-  // Die Ordner kommen vom Server neueste zuerst (Testtag oder Erstelldatum); nach Größe zählt die Summe ihrer Dateien.
+  // Die Ordner kommen vom Server neueste zuerst (Testtag oder Erstelldatum); nach Groesse zaehlt die Summe ihrer Dateien.
   function sortedFolders(folders) {
     const { key, asc } = FILES_SORT;
     if (key === 'date') return asc ? folders.slice().reverse() : folders;
@@ -10999,7 +11000,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   };
   document.getElementById('ctext').addEventListener('paste', (e) => {
     const images = imagesFromClipboard(e);
-    if (!images.length) return;   // Text weiterhin normal einfügen
+    if (!images.length) return;   // Text weiterhin normal einfuegen
     e.preventDefault();
     takeImages(images);
   });
@@ -11114,7 +11115,7 @@ async function renderDetail(id, termAddress, commentWanted, photoWanted = 0, fil
   redrawCloud = drawCloud;
   redrawLinks = limitLinks;
 
-  // Gespeicherte Anordnung anwenden, bevor die Blöcke gefüllt werden.
+  // Gespeicherte Anordnung anwenden, bevor die Bloecke gefuellt werden.
   sortBlocks();
   drawViewer(); drawThumbs(); drawSwitches(); drawAuthor(); drawCat(); drawTags();
   catchUpPhotoWaves();
@@ -11301,8 +11302,6 @@ function watchMore(root) {
   MORE_WATCH.observe(root);
 }
 
-/* `key` ist der Schluessel in PUT /api/settings; `apply` zeigt den Wert vor dem
-   Speichern, `mark` gibt saved() den Knopf fuer das Aufleuchten mit. */
 /* Leiste, solange sie in eine Zeile passt; sonst umbrechende Pillen oder die Auswahlliste `data-list`. */
 function fitBar(box) {
   const list = box.dataset.list ? document.getElementById(box.dataset.list) : null;
@@ -11316,6 +11315,8 @@ function fitBar(box) {
 const refitBars = () => document.querySelectorAll('[data-bar]').forEach(fitBar);
 window.addEventListener('resize', refitBars);
 
+/* `key` ist der Schluessel in PUT /api/settings; `apply` zeigt den Wert vor dem
+   Speichern, `mark` gibt saved() den Knopf fuer das Aufleuchten mit. */
 function pillRow({ boxId, levels, get, set, label, apply, key, mark }) {
   const box = document.getElementById(boxId);
   if (!box) return;
@@ -13415,7 +13416,7 @@ function setUpUsersOut() {
     drawTombstoneButton();
   }
 
-  /* ---- Gelöschte Benutzer ---- */
+  /* ---- Geloeschte Benutzer ---- */
   let userTombstones = [];
   function drawTombstoneButton() {
     const row = document.getElementById('user-remove-row');
@@ -13979,7 +13980,6 @@ const IMAGE_FORMATS = [
   { key: 'other', name: () => t('card.otherFormat'), hint: () => '' }
 ];
 
-/* Die Schluessel kommen vom Server. */
 /* Spalte „Standard“ in „Sprachen“, „Suchmaschinen“ und „Bildformate“: ein Auswahlpunkt je Zeile.
    Der unsichtbare Haken haelt im Kopf den Platz der Haken in den Zeilen. */
 const defaultHead = (withCheck) => `<div class="engine engine-head" aria-hidden="true">${

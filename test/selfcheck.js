@@ -396,7 +396,7 @@ async function run() {
       ['test/release_063j.js', 3],
       ['test/roundtrip.js', 1308],
       ['test/selfcheck.js', 81],
-      ['test/source.js', 216],
+      ['test/source.js', 215],
       ['test/ui_entry.js', 263],
       ['test/ui_export.js', 186],
       ['test/ui_inventory.js', 80],
@@ -406,7 +406,7 @@ async function run() {
       ['test/ui_system.js', 188],
       ['test/ui_translator.js', 24],
       ['counterproof.js', 351],
-      ['server.js', 1204],
+      ['server.js', 1203],
       ['auth.js', 162],
       ['db.js', 62],
       ['mail.js', 20],
@@ -425,11 +425,11 @@ async function run() {
       ['videoproxy.js', 25],
       ['public/app.js', 1480],
       ['public/theme.js', 2],
-      ['public/style.css', 575],
+      ['public/style.css', 564],
     ];
-    const COMMENT_TOTAL = { comment: 7994, code: 113742 };
+    const COMMENT_TOTAL = { comment: 7981, code: 113994 };
     // Ausgelieferte Dateien: Bloecke ueber drei Zeilen und Bloecke mit Betonung in Grossbuchstaben.
-    const COMMENT_LIMITS = { longBlocks: 3, emphasis: 6 };
+    const COMMENT_LIMITS = { longBlocks: 1, emphasis: 6 };
     check('Der Waechter sieht alle achtundsiebzig Dateien',
       crAll.each.length === 78 && COMMENT_ROWS.length === 78,
       `${crAll.each.length} gemessen, ${COMMENT_ROWS.length} genannt`);
