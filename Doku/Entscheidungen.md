@@ -501,9 +501,9 @@ Grenzen, die bekannt sind:
 
 Nicht geprüft:
 
-- Image für arm64, `release.yml` auf GitHub, Quick Sync mit den Rechten der
-  Compose-Datei, das Datumsfeld in Firefox und Safari, ein echter Document Server
-  am Telefon, HDR-Videos und `mkv` mit mehreren Spuren im Proxy.
+- Quick Sync mit den Rechten der Compose-Datei, das Datumsfeld in Firefox und
+  Safari, ein echter Document Server am Telefon, HDR-Videos und `mkv` mit mehreren
+  Spuren im Proxy.
 - Die türkischen Texte hat kein Muttersprachler gelesen. „küçük resim“ und „kapak
   resmi“, „özgün“ und „orijinal“ stehen nebeneinander; je Sache soll ein Wort
   bleiben.

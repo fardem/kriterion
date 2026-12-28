@@ -206,8 +206,12 @@ async function run() {
   group('Dateien: Vorschaubild ueber den Document Server');
   await as('owner', 'PUT', '/api/settings', { documentServer: true });
   const docItem = (await as('uploader', 'POST', '/api/items', { title: 'Buero' })).content.id;
+  let answerTiles = null;
+  fake.hold = new Promise(r => { answerTiles = r; });
   const officeUp = await upload('uploader', docItem, [{ name: 'bericht.docx', content: 'PK\u0003\u0004 bericht' },
     { name: 'handbuch.pdf', content: '%PDF-1.4 handbuch' }]);
+  fake.hold = null;
+  answerTiles();
   const officeFiles = byName(officeUp.content);
   check('Office und PDF: in der Antwort auf den Upload steht das Bild aus, noch ohne thumb',
     officeUp.status === 201 && officeFiles['bericht.docx']?.thumbSoon === true && !officeFiles['bericht.docx']?.thumb &&
