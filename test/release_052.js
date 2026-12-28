@@ -1,5 +1,5 @@
 /* Kriterion — Pruefstand: „Dateien" sortieren mit Richtung und gruppieren, Kopfzeile, Zeile und
-   Menü „…", Erweiterte Infos zu Bildern und Videos, Video ganz laden. */
+   Menue „…", Erweiterte Infos zu Bildern und Videos, Video ganz laden. */
 const H = require('./frame.js');
 const D = require('./dom.js');
 const { buildDom, until, openRequests } = D;
